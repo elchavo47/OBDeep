@@ -19,25 +19,31 @@ struct Dashboard: View {
                 Text(app.vehicle?.title ?? "Gösterge paneli").font(.system(.largeTitle, design: .default).weight(.bold)).tracking(-1.25)
                 Text(app.vehicle?.subtitle ?? "Canlı araç verileri").font(.subheadline).foregroundStyle(theme.muted)
             }
-            HStack(spacing: 10) {
-                Image(systemName: app.connected ? "dot.radiowaves.left.and.right" : "cable.connector")
-                    .foregroundStyle(theme.accent).frame(width: 31)
+            HStack(spacing: 12) {
+                IconTile(symbol: app.connected ? "dot.radiowaves.left.and.right" : (app.demo ? "play.circle.fill" : "cable.connector"),
+                         color: app.connected ? theme.green : (app.demo ? theme.amber : theme.muted), size: 38)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(app.connected ? app.adapterName : (app.working ? "Adaptör hazırlanıyor" : "OBD-II bağlantısı yok")).font(.subheadline.bold())
-                    if app.connected {
+                    Text(app.demo ? "Demo modu" : (app.connected ? app.adapterName : (app.working ? "Adaptör hazırlanıyor" : "OBD-II bağlantısı yok")))
+                        .font(.subheadline.bold())
+                    if app.demo {
+                        Text("Simüle edilmiş veriler, araç bağlı değil").font(.caption).foregroundStyle(theme.muted)
+                    } else if app.connected {
                         Text("Protokol \(app.protocolID) · \(app.lastLatency) ms").font(.caption).foregroundStyle(theme.muted)
                     } else {
                         Text("Canlı veriler için adaptör seç").font(.caption).foregroundStyle(theme.muted)
                     }
                 }
                 Spacer()
-                Button(app.connected || app.working ? "Kes" : "Bağlan") {
-                    if app.connected || app.working { app.disconnect() } else { pairing = true }
-                }.buttonStyle(.bordered)
+                if app.demo {
+                    Button("Demodan çık") { app.disconnect() }.buttonStyle(.bordered)
+                } else {
+                    Button(app.connected || app.working ? "Kes" : "Bağlan") {
+                        if app.connected || app.working { app.disconnect() } else { pairing = true }
+                    }.buttonStyle(.borderedProminent)
+                }
             }.panel()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { speed.frame(minWidth: 147); rpm.frame(minWidth: 147) }
-                VStack(spacing: 12) { speed; rpm }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                speed; rpm; coolant; oil
             }
             graph
             Text("Sensörler").font(.headline)
@@ -71,13 +77,25 @@ struct Dashboard: View {
     private var speed: some View {
         let speed = app.garage.preferences.speed
         return Dial(title: "HIZ", unit: speed, value: value(13).map { app.converted($0, unit: "km/h").0 },
-                    maximum: speed == "mph" ? 160 : 260, divisor: 1, redline: nil, animate: animate).panel()
+                    maximum: speed == "mph" ? 160 : 260, step: 5, redline: nil, tint: theme.accent, animate: animate).panel(10)
     }
     private var rpm: some View {
         let redline = app.vehicle.flatMap { Double($0.redline) }.flatMap { $0.isFinite && (1000...12000).contains($0) ? $0 : nil }
         let maximum = redline.map { max(4000, ceil(($0 + 500) / 1000) * 1000) } ?? 8000
-        return Dial(title: "MOTOR DEVRİ", unit: "rpm", value: value(12), maximum: maximum, divisor: 1000,
-                    redline: redline, animate: animate).panel()
+        return Dial(title: "MOTOR DEVRİ", unit: "rpm", value: value(12), maximum: maximum, step: 250, divisor: 1000,
+                    redline: redline, tint: theme.violet, animate: animate).panel(10)
+    }
+    private var coolant: some View { temperature(title: "SU SICAKLIĞI", pid: 0x05, hotC: 110) }
+    private var oil: some View { temperature(title: "YAĞ SICAKLIĞI", pid: 0x5C, hotC: 130) }
+
+    /// Temperature dials run 40–140 °C (100–290 °F); the bar turns red past `hotC`.
+    private func temperature(title: LocalizedStringKey, pid: Int, hotC: Double) -> some View {
+        let fahrenheit = app.garage.preferences.temperature == "°F"
+        return Dial(title: title, unit: fahrenheit ? "°F" : "°C",
+                    value: value(pid).map { app.converted($0, unit: "°C").0 },
+                    minimum: fahrenheit ? 100 : 40, maximum: fahrenheit ? 290 : 140, step: fahrenheit ? 10 : 5,
+                    redline: app.converted(hotC, unit: "°C").0, tint: theme.cyan, animate: animate,
+                    unsupported: (app.connected || app.demo) && !app.supported.contains(pid)).panel(10)
     }
     private var graph: some View {
         let selection = app.garage.preferences.sensor
@@ -97,7 +115,12 @@ struct Dashboard: View {
             } else {
                 let chart = zip(points, values).map { ChartSample(id: $0.0.id, time: $0.0.date, value: $0.1) }
                 Chart(chart) { sample in
-                    LineMark(x: .value("Zaman", sample.time), y: .value("Ölçüm", sample.value)).foregroundStyle(theme.accent)
+                    AreaMark(x: .value("Zaman", sample.time), y: .value("Ölçüm", sample.value))
+                        .foregroundStyle(.linearGradient(colors: [theme.accent.opacity(0.28), theme.accent.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.catmullRom)
+                    LineMark(x: .value("Zaman", sample.time), y: .value("Ölçüm", sample.value))
+                        .foregroundStyle(theme.accent).interpolationMethod(.catmullRom)
+                        .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
                 }.frame(height: 125)
                 if let minimum = values.min(), let maximum = values.max() {
                     Text("Min \(minimum.formatted(.number.precision(.fractionLength(0...1))))  ·  Maks \(maximum.formatted(.number.precision(.fractionLength(0...1))))  ·  Ort \((values.reduce(0, +) / Double(values.count)).formatted(.number.precision(.fractionLength(0...1))))")
@@ -112,54 +135,84 @@ struct Dial: View {
     let title: LocalizedStringKey
     let unit: String
     let value: Double?
+    var minimum: Double = 0
     let maximum: Double
-    let divisor: Double
+    /// Value between two minor ticks; every 4th tick is labelled.
+    let step: Double
+    var divisor: Double = 1
     let redline: Double?
+    var tint: Color = .blue
     let animate: Bool
+    var unsupported = false
     @Environment(\.colorScheme) private var scheme
     var theme: Palette { Palette(night: scheme == .dark) }
 
+    private var span: Double { max(1, maximum - minimum) }
+    private var fraction: Double { min(1, max(0, ((value ?? minimum) - minimum) / span)) }
+    private var hot: Bool { value.map { v in redline.map { v >= $0 } ?? false } ?? false }
+
     var body: some View {
         VStack(spacing: 3) {
-            Text(title).font(.caption2.weight(.heavy)).tracking(1.4).foregroundStyle(theme.muted)
+            Text(title).font(.caption2.weight(.heavy)).tracking(1.2).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7)
             ZStack {
-                Circle().fill(.linearGradient(colors: [theme.muted, theme.raised, theme.muted.opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().fill(.radialGradient(colors: [theme.panel, theme.raised], center: .topLeading, startRadius: 0, endRadius: 220)).padding(4)
+                Circle().fill(.radialGradient(colors: [theme.panel, theme.raised], center: .topLeading, startRadius: 0, endRadius: 220))
+                // Fill bar: track + animated arc over the same 270° sweep as the scale.
+                GaugeArc(fraction: 1).stroke(theme.raised, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                GaugeArc(fraction: value == nil ? 0 : fraction)
+                    .stroke(AngularGradient(colors: [tint.opacity(0.45), hot ? theme.red : tint], center: .center,
+                                            startAngle: .degrees(135), endAngle: .degrees(405)),
+                            style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    .shadow(color: (hot ? theme.red : tint).opacity(scheme == .dark ? 0.6 : 0.25), radius: 5)
+                    .animation(animate ? .easeOut(duration: 0.35) : nil, value: fraction)
                 Canvas { context, size in
                     let center = CGPoint(x: size.width / 2, y: size.height / 2)
                     let radius = min(size.width, size.height) / 2
-                    let marks = divisor == 1000 ? Int(maximum / 1000) * 4 : Int(maximum / 5)
+                    let marks = max(1, Int((span / step).rounded()))
                     func point(_ index: Int, _ distance: Double) -> CGPoint {
                         let angle = (135 + Double(index) * 270 / Double(marks)) * .pi / 180
                         return CGPoint(x: center.x + cos(angle) * radius * distance, y: center.y + sin(angle) * radius * distance)
                     }
                     for index in 0...marks {
                         let major = index % 4 == 0 || index == marks
-                        let fraction = Double(index) / Double(marks)
-                        let high = redline.map { fraction * maximum >= $0 } ?? false
+                        let mark = minimum + Double(index) * step
+                        let high = redline.map { mark >= $0 } ?? false
                         var tick = Path()
-                        tick.move(to: point(index, 0.88))
-                        tick.addLine(to: point(index, major ? 0.76 : 0.82))
+                        tick.move(to: point(index, 0.8))
+                        tick.addLine(to: point(index, major ? 0.68 : 0.74))
                         context.stroke(tick, with: .color(high ? theme.red : (major ? theme.text : theme.muted)), lineWidth: major ? 1.6 : 0.65)
                         if major && (index != marks || marks.isMultiple(of: 4)) {
-                            context.draw(Text(String(Int((fraction * maximum / divisor).rounded()))).font(.system(size: max(8, radius * 0.115), weight: .semibold, design: .monospaced)).foregroundColor(theme.text), at: point(index, 0.65))
+                            context.draw(Text(String(Int((mark / divisor).rounded()))).font(.system(size: max(7, radius * 0.11), weight: .semibold, design: .monospaced)).foregroundColor(theme.muted), at: point(index, 0.56))
                         }
                     }
                 }
-                Needle(fraction: min(1, max(0, (value ?? 0) / maximum)))
-                    .fill(theme.red)
-                    .shadow(color: theme.red.opacity(scheme == .dark ? 0.65 : 0.23), radius: 3)
+                Needle(fraction: fraction)
+                    .fill(hot ? theme.red : theme.text)
+                    .shadow(color: theme.red.opacity(scheme == .dark ? 0.5 : 0.2), radius: 3)
                     .opacity(value == nil ? 0 : 1)
                     .animation(animate ? .easeOut(duration: 0.22) : nil, value: value)
-                Circle().fill(.linearGradient(colors: [theme.muted, theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 13, height: 13)
+                Circle().fill(.linearGradient(colors: [theme.muted, theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 11, height: 11)
                 VStack(spacing: 1) {
-                    Text(value.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—")
-                        .font(.system(.title3, design: .monospaced).weight(.bold)).contentTransition(.identity)
-                    Text(unit).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
-                }.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 15)
+                    Text(unsupported ? "—" : (value.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—"))
+                        .font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit())
+                        .foregroundStyle(hot ? theme.red : theme.text)
+                    Text(unsupported ? "Desteklenmiyor" : LocalizedStringKey(unit)).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
+                }.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
             }.aspectRatio(1, contentMode: .fit)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// 270° arc starting bottom-left (135°), the same sweep the dial scale uses. Animatable for the fill bar.
+struct GaugeArc: Shape {
+    var fraction: Double
+    var animatableData: Double { get { fraction } set { fraction = newValue } }
+    func path(in rect: CGRect) -> Path {
+        let radius = min(rect.width, rect.height) / 2 - 6
+        var path = Path()
+        path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: radius,
+                    startAngle: .degrees(135), endAngle: .degrees(135 + 270 * max(0.0001, fraction)), clockwise: false)
+        return path
     }
 }
 

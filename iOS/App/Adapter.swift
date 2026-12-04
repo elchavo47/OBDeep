@@ -6,6 +6,20 @@ import Network
 struct AdapterChoice: Identifiable {
     let id: UUID
     let name: String
+    /// Last advertised signal strength in dBm; nil when CoreBluetooth reports it as unavailable (127).
+    var rssi: Int?
+    var seen = Date()
+
+    /// 1–4 bars. Thresholds follow common BLE practice: ≥ −60 excellent, ≥ −70 good, ≥ −80 fair, else weak.
+    var bars: Int {
+        guard let rssi else { return 0 }
+        switch rssi {
+        case (-60)...: return 4
+        case (-70)...: return 3
+        case (-80)...: return 2
+        default: return 1
+        }
+    }
 }
 
 @MainActor
@@ -32,7 +46,8 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func scan() {
         discoveryRequested = true
         if central.state == .poweredOn {
-            central.scanForPeripherals(withServices: nil)
+            // Duplicates on, so RSSI keeps updating while the list is open; updates are throttled below.
+            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
             bluetooth = "BLE adaptörü seç."
         }
     }
@@ -54,10 +69,18 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name,
-              found[peripheral.identifier] == nil else { return }
+        guard let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name else { return }
+        let strength = RSSI.intValue == 127 ? nil : RSSI.intValue
+        if let index = choices.firstIndex(where: { $0.id == peripheral.identifier }) {
+            let old = choices[index]
+            let changed = (old.rssi ?? 0) - (strength ?? 0)
+            guard Date().timeIntervalSince(old.seen) > 0.8 || abs(changed) >= 4 else { return }
+            choices[index].rssi = strength ?? old.rssi
+            choices[index].seen = Date()
+            return
+        }
         found[peripheral.identifier] = peripheral
-        choices.append(.init(id: peripheral.identifier, name: name))
+        choices.append(.init(id: peripheral.identifier, name: name, rssi: strength))
     }
 
     func openBLE(_ id: UUID) async throws {

@@ -23,7 +23,9 @@ Cihaz derlemesinde Xcode'dan geliştirme takımını seç. Depodaki GitHub Actio
 - Kodlama sekmesi seçili profili ve yapılandırılmış HTTPS sunucusunun durumunu gösterir. Sunucu, izinli kurallar için işlem hazırlama, yetkilendirme ve okuma sonucu doğrulama akışını sunar. Depoda gerçek bir ECU kuralı yoktur ve mobil istemci ECU’ya kodlama yazmaz.
 - iOS, üreticinin izin verdiği ve uygulamada belirtilen MFi protokolleriyle External Accessory bağlantısını destekleyecek taşıma katmanına sahiptir. `project.yml` içindeki `UISupportedExternalAccessoryProtocols` listesini gerçek üretici bilgisiyle doldur.
 - iOS araç düzenleme ekranında izinle VIN okunabilir. Kullanıcı ayrıca onay verirse VIN, NHTSA vPIC hizmetinde çözümlenir; yalnızca dönen, boş profil alanları doldurulur.
-- iOS araç profili ekranında vPIC marka/model kataloğu üzerinden arama yapılabilir. Çevrimdışı ortamda manuel profil girişi çalışır.
+- iOS araç profili yalnızca katalogdan seçilir; serbest metinli manuel form yoktur. Marka/model kataloğu uygulamaya gömülüdür (`iOS/App/VehicleCatalog.json`) ve çevrimdışı çalışır. İnternet varken seçilen markanın vPIC modelleri listeye eklenir ve cihazda önbelleğe alınır. Gömülü listeyi vPIC ile genişletmek için `python3 scripts/extend_vehicle_catalog.py`.
+- Adaptör ekranındaki demo modu, araca bağlanmadan simüle edilmiş canlı verilerle gösterge panelini çalıştırır. Demo modunda DTC tarama, silme ve VIN okuma kapalıdır.
+- Kodlama tanımları sunucudadır; kodlama internet bağlantısı olmadan çalışmaz.
 
 ## Android derleme
 

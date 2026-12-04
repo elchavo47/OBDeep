@@ -36,28 +36,67 @@ struct Palette {
     var accent: Color { night ? hex(0x60A5FA) : hex(0x2563EB) }
     var border: Color { night ? hex(0x263244) : hex(0xE2E8F0) }
     var red: Color { hex(0xE54652) }
+    var green: Color { night ? hex(0x34D399) : hex(0x059669) }
+    var amber: Color { night ? hex(0xFBBF24) : hex(0xD97706) }
+    var cyan: Color { night ? hex(0x22D3EE) : hex(0x0891B2) }
+    var violet: Color { night ? hex(0xA78BFA) : hex(0x7C3AED) }
+    var hero: LinearGradient {
+        LinearGradient(colors: night ? [hex(0x0F1B33), hex(0x1E3A8A)] : [hex(0x1D4ED8), hex(0x0EA5E9)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
     func hex(_ value: UInt32) -> Color {
         Color(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
     }
 }
 
 struct Panel: ViewModifier {
+    var padding: CGFloat = 16
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let theme = Palette(night: scheme == .dark)
         content
-            .padding(16)
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.panel, in: RoundedRectangle(cornerRadius: 22))
             .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(theme.border, lineWidth: 1).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.05), radius: 12, y: 4)
     }
 }
 
-extension View { func panel() -> some View { modifier(Panel()) } }
+extension View { func panel(_ padding: CGFloat = 16) -> some View { modifier(Panel(padding: padding)) } }
+
+/// Rounded, tinted square behind an SF Symbol — used as the leading icon of premium rows and section headers.
+struct IconTile: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 30
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(LinearGradient(colors: [color.opacity(0.8), color], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+struct SectionHeader: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let color: Color
+    var body: some View {
+        HStack(spacing: 10) {
+            IconTile(symbol: symbol, color: color, size: 28)
+            Text(title).font(.headline)
+        }
+    }
+}
 
 enum Page: String, CaseIterable, Identifiable {
     case home = "Ana Sayfa", diagnostics = "DTC", coding = "Kodlama", settings = "Ayarlar"
     var id: String { rawValue }
+    var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     var symbol: String {
         switch self {
         case .home: return "speedometer"
@@ -73,9 +112,12 @@ struct MainView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = Page.home
+    @State private var forward = true
     @State private var pairing = false
     @State private var revealed = false
+    @Namespace private var tabs
     var theme: Palette { Palette(night: scheme == .dark) }
+    private var motion: Bool { !reduceMotion && app.garage.preferences.animations }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -86,25 +128,36 @@ struct MainView: View {
                 Button {
                     pairing = true
                 } label: {
-                    Label(app.connected ? "ECU bağlı" : "Bağlan", systemImage: app.connected ? "link" : "link.badge.plus")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(theme.raised, in: Capsule())
+                    HStack(spacing: 6) {
+                        Circle().fill(app.connected ? theme.green : (app.demo ? theme.amber : theme.muted)).frame(width: 8, height: 8)
+                        Text(app.connected ? "ECU bağlı" : (app.demo ? "Demo modu" : "Bağlan"))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(theme.raised, in: Capsule())
                 }
             }.padding(.horizontal, 22).padding(.vertical, 10)
-            ScrollView {
-                Group {
-                    switch page {
-                    case .home: Dashboard(app: app, pairing: $pairing)
-                    case .diagnostics: DiagnosticsScreen(app: app)
-                    case .coding: CodingScreen(app: app)
-                    case .settings: SettingsScreen(app: app, pairing: $pairing)
+            ZStack {
+                ScrollView {
+                    Group {
+                        switch page {
+                        case .home: Dashboard(app: app, pairing: $pairing)
+                        case .diagnostics: DiagnosticsScreen(app: app)
+                        case .coding: CodingScreen(app: app)
+                        case .settings: SettingsScreen(app: app, pairing: $pairing)
+                        }
                     }
+                    .frame(maxWidth: 900)
+                    .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 18)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 900)
-                .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 18)
-                .frame(maxWidth: .infinity)
+                .id(page)
+                .transition(motion ? .asymmetric(
+                    insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                    removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)
+                ) : .identity)
             }
+            .clipped()
             if let message = app.message {
                 HStack {
                     Text(message).font(.footnote.weight(.medium))
@@ -115,19 +168,31 @@ struct MainView: View {
             HStack(spacing: 3) {
                 ForEach(Page.allCases) { tab in
                     Button {
+                        guard tab != page else { return }
                         app.feedback()
-                        withAnimation(reduceMotion || !app.garage.preferences.animations ? nil : .easeInOut(duration: 0.18)) { page = tab }
+                        forward = tab.index > page.index
+                        withAnimation(motion ? .spring(response: 0.38, dampingFraction: 0.86) : nil) { page = tab }
                     } label: {
                         VStack(spacing: 5) {
                             Image(systemName: tab.symbol).font(.system(size: 19, weight: .semibold))
+                                .scaleEffect(tab == page && motion ? 1.08 : 1)
                             Text(LocalizedStringKey(tab.rawValue)).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.65)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
                         .foregroundStyle(tab == page ? theme.accent : theme.muted)
-                        .background(tab == page ? theme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 15))
+                        .background {
+                            if tab == page {
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .fill(theme.accent.opacity(0.13))
+                                    .matchedGeometryEffect(id: "selection", in: tabs)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(tab == page ? .isSelected : [])
                 }
-            }.padding(.horizontal, 12).padding(.vertical, 6).background(theme.panel)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(theme.panel.shadow(.drop(color: .black.opacity(scheme == .dark ? 0.4 : 0.06), radius: 10, y: -2)))
         }
         .tint(theme.accent).foregroundStyle(theme.text)
         .background(theme.background.ignoresSafeArea())
