@@ -1,0 +1,514 @@
+{
+ "version": 1,
+ "makes": [
+  {
+   "name": "Alfa Romeo",
+   "models": [
+    "Giulia",
+    "Giulietta",
+    "MiTo",
+    "Stelvio",
+    "Tonale"
+   ]
+  },
+  {
+   "name": "Audi",
+   "models": [
+    "A1",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "A7",
+    "A8",
+    "e-tron",
+    "Q2",
+    "Q3",
+    "Q4 e-tron",
+    "Q5",
+    "Q7",
+    "Q8",
+    "TT"
+   ]
+  },
+  {
+   "name": "BMW",
+   "models": [
+    "1 Serisi",
+    "2 Serisi",
+    "3 Serisi",
+    "4 Serisi",
+    "5 Serisi",
+    "6 Serisi",
+    "7 Serisi",
+    "i4",
+    "iX",
+    "iX1",
+    "X1",
+    "X2",
+    "X3",
+    "X4",
+    "X5",
+    "X6",
+    "X7",
+    "Z4"
+   ]
+  },
+  {
+   "name": "BYD",
+   "models": [
+    "Atto 3",
+    "Dolphin",
+    "Han",
+    "Seal",
+    "Seal U"
+   ]
+  },
+  {
+   "name": "Chery",
+   "models": [
+    "Omoda 5",
+    "Tiggo 7 Pro",
+    "Tiggo 8 Pro"
+   ]
+  },
+  {
+   "name": "Chevrolet",
+   "models": [
+    "Aveo",
+    "Captiva",
+    "Cruze",
+    "Kalos",
+    "Lacetti",
+    "Spark"
+   ]
+  },
+  {
+   "name": "Citroën",
+   "models": [
+    "Berlingo",
+    "C-Elysée",
+    "C3",
+    "C3 Aircross",
+    "C4",
+    "C4 Picasso",
+    "C4 X",
+    "C5 Aircross",
+    "Jumper",
+    "Jumpy",
+    "Nemo"
+   ]
+  },
+  {
+   "name": "Cupra",
+   "models": [
+    "Born",
+    "Formentor",
+    "Leon"
+   ]
+  },
+  {
+   "name": "Dacia",
+   "models": [
+    "Dokker",
+    "Duster",
+    "Jogger",
+    "Lodgy",
+    "Logan",
+    "Sandero",
+    "Sandero Stepway",
+    "Spring"
+   ]
+  },
+  {
+   "name": "DS",
+   "models": [
+    "DS 3",
+    "DS 4",
+    "DS 7"
+   ]
+  },
+  {
+   "name": "Fiat",
+   "models": [
+    "500",
+    "500X",
+    "Albea",
+    "Bravo",
+    "Doblo",
+    "Ducato",
+    "Egea",
+    "Egea Cross",
+    "Fiorino",
+    "Freemont",
+    "Fullback",
+    "Grande Punto",
+    "Linea",
+    "Palio",
+    "Panda",
+    "Punto",
+    "Siena",
+    "Tipo"
+   ]
+  },
+  {
+   "name": "Ford",
+   "models": [
+    "C-Max",
+    "EcoSport",
+    "Fiesta",
+    "Focus",
+    "Kuga",
+    "Mondeo",
+    "Mustang",
+    "Puma",
+    "Ranger",
+    "S-Max",
+    "Tourneo Connect",
+    "Tourneo Courier",
+    "Tourneo Custom",
+    "Transit",
+    "Transit Connect",
+    "Transit Courier",
+    "Transit Custom"
+   ]
+  },
+  {
+   "name": "Honda",
+   "models": [
+    "Accord",
+    "City",
+    "Civic",
+    "CR-V",
+    "HR-V",
+    "Jazz",
+    "ZR-V"
+   ]
+  },
+  {
+   "name": "Hyundai",
+   "models": [
+    "Accent",
+    "Accent Blue",
+    "Accent Era",
+    "Bayon",
+    "Elantra",
+    "Getz",
+    "i10",
+    "i20",
+    "i30",
+    "Ioniq",
+    "Ioniq 5",
+    "ix35",
+    "Kona",
+    "Santa Fe",
+    "Staria",
+    "Tucson"
+   ]
+  },
+  {
+   "name": "Isuzu",
+   "models": [
+    "D-Max"
+   ]
+  },
+  {
+   "name": "Jeep",
+   "models": [
+    "Avenger",
+    "Cherokee",
+    "Compass",
+    "Grand Cherokee",
+    "Renegade",
+    "Wrangler"
+   ]
+  },
+  {
+   "name": "Kia",
+   "models": [
+    "Ceed",
+    "Cerato",
+    "EV6",
+    "Niro",
+    "Picanto",
+    "Rio",
+    "Sorento",
+    "Sportage",
+    "Stinger",
+    "Stonic",
+    "XCeed"
+   ]
+  },
+  {
+   "name": "Land Rover",
+   "models": [
+    "Defender",
+    "Discovery",
+    "Discovery Sport",
+    "Range Rover",
+    "Range Rover Evoque",
+    "Range Rover Sport",
+    "Range Rover Velar"
+   ]
+  },
+  {
+   "name": "Mazda",
+   "models": [
+    "2",
+    "3",
+    "6",
+    "CX-3",
+    "CX-30",
+    "CX-5"
+   ]
+  },
+  {
+   "name": "Mercedes-Benz",
+   "models": [
+    "A-Serisi",
+    "B-Serisi",
+    "C-Serisi",
+    "Citan",
+    "CLA",
+    "CLS",
+    "E-Serisi",
+    "EQA",
+    "EQE",
+    "G-Serisi",
+    "GLA",
+    "GLB",
+    "GLC",
+    "GLE",
+    "GLS",
+    "S-Serisi",
+    "Sprinter",
+    "Vito"
+   ]
+  },
+  {
+   "name": "MG",
+   "models": [
+    "HS",
+    "Marvel R",
+    "MG4",
+    "ZS"
+   ]
+  },
+  {
+   "name": "Mini",
+   "models": [
+    "Clubman",
+    "Cooper",
+    "Countryman"
+   ]
+  },
+  {
+   "name": "Mitsubishi",
+   "models": [
+    "ASX",
+    "Colt",
+    "L200",
+    "Lancer",
+    "Outlander",
+    "Space Star"
+   ]
+  },
+  {
+   "name": "Nissan",
+   "models": [
+    "Almera",
+    "Juke",
+    "Leaf",
+    "Micra",
+    "Navara",
+    "Note",
+    "Qashqai",
+    "X-Trail"
+   ]
+  },
+  {
+   "name": "Opel",
+   "models": [
+    "Astra",
+    "Combo",
+    "Corsa",
+    "Crossland",
+    "Grandland",
+    "Insignia",
+    "Meriva",
+    "Mokka",
+    "Vectra",
+    "Vivaro",
+    "Zafira"
+   ]
+  },
+  {
+   "name": "Peugeot",
+   "models": [
+    "2008",
+    "206",
+    "207",
+    "208",
+    "3008",
+    "301",
+    "307",
+    "308",
+    "407",
+    "408",
+    "5008",
+    "508",
+    "Boxer",
+    "Expert",
+    "Partner",
+    "Rifter"
+   ]
+  },
+  {
+   "name": "Porsche",
+   "models": [
+    "911",
+    "Cayenne",
+    "Macan",
+    "Panamera",
+    "Taycan"
+   ]
+  },
+  {
+   "name": "Renault",
+   "models": [
+    "Austral",
+    "Captur",
+    "Clio",
+    "Fluence",
+    "Kadjar",
+    "Kangoo",
+    "Koleos",
+    "Laguna",
+    "Latitude",
+    "Master",
+    "Megane",
+    "Scenic",
+    "Symbol",
+    "Taliant",
+    "Talisman",
+    "Trafic",
+    "Twingo",
+    "Zoe"
+   ]
+  },
+  {
+   "name": "Seat",
+   "models": [
+    "Arona",
+    "Ateca",
+    "Ibiza",
+    "Leon",
+    "Tarraco",
+    "Toledo"
+   ]
+  },
+  {
+   "name": "Skoda",
+   "models": [
+    "Enyaq",
+    "Fabia",
+    "Kamiq",
+    "Karoq",
+    "Kodiaq",
+    "Octavia",
+    "Rapid",
+    "Scala",
+    "Superb"
+   ]
+  },
+  {
+   "name": "Subaru",
+   "models": [
+    "Forester",
+    "Impreza",
+    "Outback",
+    "XV"
+   ]
+  },
+  {
+   "name": "Suzuki",
+   "models": [
+    "Baleno",
+    "Jimny",
+    "Swift",
+    "SX4 S-Cross",
+    "Vitara"
+   ]
+  },
+  {
+   "name": "Tesla",
+   "models": [
+    "Model 3",
+    "Model S",
+    "Model X",
+    "Model Y"
+   ]
+  },
+  {
+   "name": "Togg",
+   "models": [
+    "T10X"
+   ]
+  },
+  {
+   "name": "Toyota",
+   "models": [
+    "Auris",
+    "Avensis",
+    "C-HR",
+    "Camry",
+    "Corolla",
+    "Hilux",
+    "Land Cruiser",
+    "Prius",
+    "Proace City",
+    "RAV4",
+    "Verso",
+    "Yaris",
+    "Yaris Cross"
+   ]
+  },
+  {
+   "name": "Volkswagen",
+   "models": [
+    "Amarok",
+    "Arteon",
+    "Beetle",
+    "Bora",
+    "Caddy",
+    "Golf",
+    "ID.4",
+    "Jetta",
+    "Passat",
+    "Polo",
+    "Scirocco",
+    "T-Cross",
+    "T-Roc",
+    "Taigo",
+    "Tiguan",
+    "Touareg",
+    "Touran",
+    "Transporter",
+    "Up!"
+   ]
+  },
+  {
+   "name": "Volvo",
+   "models": [
+    "EX30",
+    "S60",
+    "S90",
+    "V40",
+    "V60",
+    "XC40",
+    "XC60",
+    "XC90"
+   ]
+  }
+ ]
+}

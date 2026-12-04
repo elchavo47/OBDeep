@@ -6,6 +6,7 @@
 | Xcode proje tarifi ve varlık yapısı | Statik doğrulama |
 | Swift, iOS hedefi ve simülatör | XCTest ve CI tanımlı. CI kaydını kontrol et. |
 | Android APK ve Java parser | Derleme ve parser CI’da çalışır |
+| Kayıtlı ELM327 oturumları (`Tests/Fixtures/elm`) | Çoklu ECU, CAN ve ISO 9141 VIN, DTC, K-line `BUS INIT`, hata yanıtları iki decoder’da da oynatılır |
 | Fiziksel BLE ve Wi-Fi ELM/STN adaptörleri | Doğrulama bekliyor |
 | Gerçek CAN ve eski OBD protokolleri | Doğrulama bekliyor |
 | OBD Mode 04 ve son tarama | Kontrollü düzenek ve fiziksel araç doğrulaması bekliyor |

@@ -25,6 +25,9 @@ final class Session: ObservableObject {
     @Published private(set) var voltage: Double?
     @Published private(set) var report: Report?
     @Published var message: String? = nil
+    /// Simulated live data with no adapter. Never true together with `connected`.
+    @Published private(set) var demo = false
+    private var demoTask: Task<Void, Never>?
     let adapter = Adapter()
     let codingAccount = CodingAccount()
     private let store: URL
@@ -47,7 +50,7 @@ final class Session: ObservableObject {
         } else {
             garage = Garage()
             if FileManager.default.fileExists(atPath: file.path) {
-                message = "Garaj dosyası okunamadı."
+                message = "Araç profili dosyası okunamadı."
             }
         }
     }
@@ -193,6 +196,10 @@ final class Session: ObservableObject {
     }
 
     func disconnect() {
+        if demo { adapterName = "" }
+        demoTask?.cancel()
+        demoTask = nil
+        demo = false
         if clearInProgress { message = "Silme sonucu belirsiz. Bağlantıyı doğrulayıp yeniden tara." }
         clearInProgress = false
         scanTitle = nil
@@ -401,6 +408,72 @@ final class Session: ObservableObject {
     }
 
     func cancelDiagnostics() { cancelScan = true }
+
+    // MARK: Demo mode
+
+    func startDemo() {
+        disconnect()
+        demo = true
+        adapterName = "Demo"
+        protocolID = "DEMO"
+        supported = Set(PID.registry.map(\.id))
+        let started = Date()
+        demoTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.foreground { self.demoStep(Date().timeIntervalSince(started)) }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+
+    /// One frame of a repeating 60 s city/highway cycle with a cold start warming up over a few minutes.
+    private func demoStep(_ t: Double) {
+        func ease(_ x: Double) -> Double { x <= 0 ? 0 : (x >= 1 ? 1 : x * x * (3 - 2 * x)) }
+        func noise(_ amount: Double) -> Double { Double.random(in: -amount...amount) }
+        let p = t.truncatingRemainder(dividingBy: 60)
+        let speed: Double
+        let throttle: Double
+        switch p {
+        case ..<15: speed = 112 * ease(p / 15); throttle = 48 - p
+        case ..<35: speed = 112 + 6 * sin((p - 15) / 20 * 2 * .pi); throttle = 19 + 4 * sin(p)
+        case ..<48: speed = 112 * (1 - ease((p - 35) / 13)); throttle = 0
+        default: speed = 0; throttle = 0
+        }
+        let ratios: [Double] = [120, 68, 46, 35, 28]
+        let gear = min(ratios.count - 1, Int(speed / 24))
+        let rpm = speed < 2 ? 790 + noise(25) : max(1150, speed * ratios[gear]) + noise(40)
+        let maf = rpm / 1000 * 2.6 + throttle * 0.22
+        let readings: [Int: Double] = [
+            0x0D: max(0, speed.rounded()),
+            0x0C: rpm,
+            0x05: 24 + 66 * (1 - exp(-t / 95)) + noise(0.3),
+            0x5C: 22 + 76 * (1 - exp(-t / 170)) + noise(0.3),
+            0x04: min(100, 18 + throttle * 1.3 + noise(2)),
+            0x11: max(0, throttle + noise(1)),
+            0x0F: 27 + 4 * sin(t / 40) + noise(0.4),
+            0x0B: 31 + throttle * 1.1 + noise(1.5),
+            0x10: maf,
+            0x2F: max(5, 64 - t / 900),
+            0x1F: t.rounded(),
+            0x42: 14.1 + noise(0.08),
+            0x33: 101,
+            0x46: 18,
+            0x0A: 380 + noise(6),
+            0x06: 2.5 * sin(t * 1.7) + noise(0.6),
+            0x07: 1.6,
+            0x5E: maf * 0.33,
+            0x14: 0.45 + 0.38 * sin(t * 5.3)
+        ]
+        for (id, value) in readings {
+            let sample = Measurement(value: value)
+            samples[id] = sample
+            series[id, default: []].append(sample)
+            if let count = series[id]?.count, count > 150 { series[id]?.removeFirst(count - 150) }
+        }
+        voltage = 14.1 + noise(0.05)
+        lastLatency = 0
+    }
 
     func converted(_ value: Double, unit: String) -> (Double, String) {
         let settings = garage.preferences

@@ -1,0 +1,32 @@
+# OBDeep test session: Mode 01 support masks 00/20/40 with headers off, then status, NO DATA and two sensor reads.
+@include can11_detect.txt
+@service 01
+TX 0100
+RX 41 00 BF BE B8 93
+RX 41 00 80 00 00 00
+>
+@status CONNECTED
+TX 0120
+RX 41 20 A0 07 F1 19
+>
+TX 0140
+RX 41 40 FE D0 85 00
+>
+TX 0101
+RX 41 01 82 07 65 04
+>
+TX 0103
+RX NO DATA
+>
+@status NODATA
+TX ATSP0
+RX OK
+>
+TX 0104
+RX 41 04 80
+>
+@status CONNECTED
+TX 0105
+RX 41 05 87
+>
+TX 0106

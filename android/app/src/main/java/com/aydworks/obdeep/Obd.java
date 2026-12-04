@@ -23,6 +23,8 @@ final class Obd {
         for (String row : rows) {
             String line = row.replaceAll("\\s+", "");
             if (line.isEmpty() || line.equals(request)) continue;
+            // K-line (ISO 9141 / KWP) adapters print "BUS INIT: ...OK" before the first reply.
+            if (line.matches("BUSINIT:\\.*OK")) continue;
             if (line.equals("NODATA")) {
                 if (values.isEmpty() && frame == null) throw new NoData();
                 throw new IOException("Mixed response");

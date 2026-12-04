@@ -1,124 +1,256 @@
 import SwiftUI
 
+// MARK: - Adapter
+
+struct SignalBars: View {
+    let bars: Int
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let theme = Palette(night: scheme == .dark)
+        let color = bars >= 3 ? theme.green : (bars == 2 ? theme.amber : theme.red)
+        HStack(alignment: .bottom, spacing: 2.5) {
+            ForEach(1...4, id: \.self) { level in
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(level <= bars ? color : theme.border)
+                    .frame(width: 4.5, height: 5 + CGFloat(level) * 3.5)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(Text("Sinyal gücü"))
+        .accessibilityValue(Text(verbatim: "\(bars)/4"))
+    }
+}
+
+/// Text field styled as a filled, rounded box — used across the premium screens.
+struct FieldBox<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        content
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .background(Palette(night: scheme == .dark).raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
 struct AdapterScreen: View {
     @ObservedObject var app: Session
     @ObservedObject var adapter: Adapter
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var accessories = AccessoryLink.available()
+    @State private var advanced = false
+    var theme: Palette { Palette(night: scheme == .dark) }
+
     var body: some View {
         NavigationStack {
-            Form {
-                if app.connected || app.working {
-                    Section {
-                        Button("Bağlantıyı kes", role: .destructive) { app.disconnect() }
-                    }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    status
+                    bluetooth
+                    if !accessories.isEmpty { accessory }
+                    wifi
+                    protocolCard
+                    demo
                 }
-                Section("Wi-Fi TCP") {
-                    TextField("IP adresi", text: $app.garage.preferences.host).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Port", text: $app.garage.preferences.port).keyboardType(.numberPad)
-                    Button("Wi-Fi ile bağlan") { app.connectTCP(); dismiss() }.disabled(app.working)
-                }
-                Section("Protokol") {
-                    Picker("OBD protokolü", selection: Binding(
-                        get: { app.garage.preferences.protocolOverride ?? "0" },
-                        set: { app.garage.preferences.protocolOverride = $0 }
-                    )) {
-                        Text("Otomatik").tag("0")
-                        Text("SAE J1850 PWM").tag("1")
-                        Text("SAE J1850 VPW").tag("2")
-                        Text("ISO 9141-2").tag("3")
-                        Text("ISO 14230-4 · 5 baud").tag("4")
-                        Text("ISO 14230-4 · fast").tag("5")
-                        Text("CAN · 11 bit / 500 kbps").tag("6")
-                        Text("CAN · 29 bit / 500 kbps").tag("7")
-                        Text("CAN · 11 bit / 250 kbps").tag("8")
-                        Text("CAN · 29 bit / 250 kbps").tag("9")
-                    }.disabled(app.working || app.connected)
-                }
-                if !accessories.isEmpty {
-                    Section("MFi Bluetooth Classic") {
-                        ForEach(accessories) { item in
-                            Button(item.name) { app.connectAccessory(item); dismiss() }.disabled(app.working)
-                        }
-                    }
-                }
-                Section("Bluetooth LE") {
-                    Button("Adaptörleri tara") { adapter.scan() }
-                    Text(adapter.bluetooth).font(.footnote).foregroundStyle(.secondary)
-                    ForEach(adapter.choices) { choice in
-                        Button(choice.name) { app.connectBLE(choice); dismiss() }.disabled(app.working)
-                    }
-                }
+                .padding(18).frame(maxWidth: 700).frame(maxWidth: .infinity)
             }
+            .background(theme.background.ignoresSafeArea())
             .navigationTitle("OBD-II adaptörü")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } } }
-        }.onDisappear { adapter.stopScan() }
+        }
+        .tint(theme.accent)
+        .onAppear { adapter.scan() }
+        .onDisappear { adapter.stopScan() }
+    }
+
+    private var status: some View {
+        HStack(spacing: 14) {
+            Image(systemName: app.connected ? "checkmark.seal.fill" : (app.working ? "hourglass" : "cable.connector.horizontal"))
+                .font(.system(size: 26, weight: .semibold))
+                .frame(width: 52, height: 52)
+                .background(.white.opacity(0.16), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.connected ? "Bağlı" : (app.working ? "Bağlanıyor…" : (app.demo ? "Demo modu" : "Bağlı değil")))
+                    .font(.title3.bold())
+                Text(app.connected ? app.adapterName : "Aşağıdan bir adaptör seç")
+                    .font(.subheadline).opacity(0.85).lineLimit(1)
+            }
+            Spacer()
+            if app.connected || app.working || app.demo {
+                Button(app.demo ? "Demodan çık" : "Kes", role: .destructive) { app.disconnect() }
+                    .buttonStyle(.borderedProminent).tint(.white.opacity(0.22))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .background(theme.hero, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var bluetooth: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionHeader(title: "Bluetooth LE", symbol: "antenna.radiowaves.left.and.right", color: theme.accent)
+                Spacer()
+                ProgressView().opacity(adapter.choices.isEmpty ? 1 : 0)
+                Button { adapter.stopScan(); adapter.scan() } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("Adaptörleri tara")
+            }
+            Text(LocalizedStringKey(adapter.bluetooth)).font(.footnote).foregroundStyle(theme.muted)
+            if adapter.choices.isEmpty {
+                Text("Yakındaki adaptörler aranıyor…").font(.subheadline).foregroundStyle(theme.muted).padding(.vertical, 6)
+            }
+            ForEach(adapter.choices) { choice in
+                Button { app.connectBLE(choice); dismiss() } label: {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "dot.radiowaves.right", color: theme.accent, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: choice.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if let rssi = choice.rssi {
+                                Text(verbatim: "\(rssi) dBm").font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
+                            } else {
+                                Text("Sinyal bilinmiyor").font(.caption).foregroundStyle(theme.muted)
+                            }
+                        }
+                        Spacer()
+                        SignalBars(bars: choice.bars)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: choice.bars)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                    }
+                    .padding(10)
+                    .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(app.working)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: adapter.choices.count)
+        .panel()
+    }
+
+    private var accessory: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "MFi Bluetooth Classic", symbol: "link", color: theme.violet)
+            ForEach(accessories) { item in
+                Button { app.connectAccessory(item); dismiss() } label: {
+                    HStack {
+                        Text(verbatim: item.name).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                    }.padding(10).background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }.buttonStyle(.plain).disabled(app.working)
+            }
+        }.panel()
+    }
+
+    private var wifi: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Wi-Fi TCP", symbol: "wifi", color: theme.cyan)
+            HStack(spacing: 10) {
+                FieldBox { TextField("IP adresi", text: $app.garage.preferences.host).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                FieldBox { TextField("Port", text: $app.garage.preferences.port).keyboardType(.numberPad) }.frame(width: 100)
+            }
+            Button { app.connectTCP(); dismiss() } label: {
+                Text("Wi-Fi ile bağlan").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 4)
+            }.buttonStyle(.borderedProminent).disabled(app.working)
+        }.panel()
+    }
+
+    private var protocolCard: some View {
+        DisclosureGroup(isExpanded: $advanced) {
+            Picker("OBD protokolü", selection: Binding(
+                get: { app.garage.preferences.protocolOverride ?? "0" },
+                set: { app.garage.preferences.protocolOverride = $0 }
+            )) {
+                Text("Otomatik").tag("0")
+                Text("SAE J1850 PWM").tag("1")
+                Text("SAE J1850 VPW").tag("2")
+                Text("ISO 9141-2").tag("3")
+                Text("ISO 14230-4 · 5 baud").tag("4")
+                Text("ISO 14230-4 · fast").tag("5")
+                Text("CAN · 11 bit / 500 kbps").tag("6")
+                Text("CAN · 29 bit / 500 kbps").tag("7")
+                Text("CAN · 11 bit / 250 kbps").tag("8")
+                Text("CAN · 29 bit / 250 kbps").tag("9")
+            }
+            .pickerStyle(.menu)
+            .disabled(app.working || app.connected)
+            .padding(.top, 8)
+        } label: {
+            SectionHeader(title: "Protokol", symbol: "slider.horizontal.3", color: theme.muted)
+        }.panel()
+    }
+
+    private var demo: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Adaptörün yok mu?", symbol: "play.circle", color: theme.amber)
+            Text("Demo modu, uygulamayı araca bağlanmadan simüle edilmiş canlı verilerle gösterir.")
+                .font(.subheadline).foregroundStyle(theme.muted)
+            Button {
+                if app.demo { app.disconnect() } else { app.startDemo(); dismiss() }
+            } label: {
+                Text(app.demo ? "Demodan çık" : "Demo modunu başlat").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 4)
+            }.buttonStyle(.bordered).disabled(app.working)
+        }.panel()
+    }
+}
+
+// MARK: - Settings
+
+private struct ChevronRow: View {
+    let title: LocalizedStringKey
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+        }.contentShape(Rectangle())
     }
 }
 
 struct SettingsScreen: View {
     @ObservedObject var app: Session
     @Binding var pairing: Bool
+    @Environment(\.colorScheme) private var scheme
     @State private var editor: Vehicle?
     @State private var pendingDelete: Vehicle?
     @State private var filter = ""
     @State private var reset = false
+    var theme: Palette { Palette(night: scheme == .dark) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Ayarlar").font(.largeTitle.bold())
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Garajım", systemImage: "car.side").font(.headline)
-                    Spacer()
-                    Button { editor = Vehicle() } label: { Label("Araç ekle", systemImage: "plus") }.font(.subheadline)
-                }
-                if app.garage.vehicles.isEmpty {
-                    Text("Garajına bir araç ekle. Genel OBD-II teşhisi araç profili seçmeden de çalışır.").font(.subheadline).foregroundStyle(.secondary)
-                }
-                if app.garage.vehicles.count > 1 {
-                    TextField("Marka, model veya araç adı ara", text: $filter).textFieldStyle(.roundedBorder)
-                }
-                ForEach(app.garage.vehicles.filter { filter.isEmpty || ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(filter) }
-                    .sorted { $0.favorite != $1.favorite ? $0.favorite : $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { vehicle in
-                    HStack {
-                        Button {
-                            app.activate(vehicle.id)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(vehicle.title).fontWeight(.semibold)
-                                Text(vehicle.subtitle).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.buttonStyle(.plain)
-                        if vehicle.id == app.vehicle?.id {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).accessibilityLabel("Aktif araç")
-                        }
-                        Spacer()
-                        Menu {
-                            Button { editor = vehicle } label: { Label("Düzenle", systemImage: "pencil") }
-                            Button(role: .destructive) { pendingDelete = vehicle } label: { Label("Sil", systemImage: "trash") }
-                        } label: { Image(systemName: "ellipsis.circle").font(.title3).padding(6) }
-                    }
-                }
-            }.panel()
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Bağlantı", systemImage: "link").font(.headline)
-                Button("Adaptör ayarları") { pairing = true }
+            Text("Ayarlar").font(.largeTitle.bold()).tracking(-1)
+            profiles
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Bağlantı", symbol: "link", color: theme.cyan)
+                Button { pairing = true } label: { ChevronRow(title: "Adaptör ayarları") }.buttonStyle(.plain)
+                Divider()
                 Toggle("Otomatik yeniden bağlan", isOn: $app.garage.preferences.reconnect)
                 Toggle("Açılışta son Wi-Fi adaptörüne bağlan", isOn: Binding(
                     get: { app.garage.preferences.autoConnect ?? false },
                     set: { app.garage.preferences.autoConnect = $0 }
                 ))
-                TextField("Sunucu URL’si (HTTPS)", text: $app.garage.preferences.backend)
-                    .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
-                TextField("Sertifika SHA-256 (Base64)", text: Binding(
-                    get: { app.garage.preferences.fingerprints ?? "" },
-                    set: { app.garage.preferences.fingerprints = $0 }
-                )).autocorrectionDisabled().textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
+                Divider()
+                FieldBox {
+                    TextField("Sunucu URL’si (HTTPS)", text: $app.garage.preferences.backend)
+                        .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                }
+                FieldBox {
+                    TextField("Sertifika SHA-256 (Base64)", text: Binding(
+                        get: { app.garage.preferences.fingerprints ?? "" },
+                        set: { app.garage.preferences.fingerprints = $0 }
+                    )).autocorrectionDisabled().textInputAutocapitalization(.never)
+                }
                 Text("Hesap bağlantısı için güncel sertifika parmak izini gir. Yedek izi virgülle ekleyebilirsin.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(theme.muted)
             }.panel()
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Görünüm", systemImage: "circle.lefthalf.filled").font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Görünüm", symbol: "circle.lefthalf.filled", color: theme.violet)
                 Picker("Tema", selection: $app.garage.preferences.theme) {
                     Text("Gündüz").tag("light")
                     Text("Gece").tag("dark")
@@ -134,29 +266,29 @@ struct SettingsScreen: View {
                 Toggle("Animasyonlar", isOn: $app.garage.preferences.animations)
                 Toggle("Dokunsal geri bildirim", isOn: $app.garage.preferences.haptics)
             }.panel()
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Ölçü birimleri", systemImage: "ruler").font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Ölçü birimleri", symbol: "ruler", color: theme.amber)
                 Picker("Hız", selection: $app.garage.preferences.speed) {
                     Text("km/h").tag("km/h"); Text("mph").tag("mph")
-                }
+                }.pickerStyle(.segmented)
                 Picker("Sıcaklık", selection: $app.garage.preferences.temperature) {
                     Text("°C").tag("°C"); Text("°F").tag("°F")
-                }
+                }.pickerStyle(.segmented)
                 Picker("Basınç", selection: $app.garage.preferences.pressure) {
                     ForEach(["kPa", "bar", "PSI"], id: \.self) { Text($0).tag($0) }
-                }
+                }.pickerStyle(.segmented)
             }.panel()
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Yerel veriler", systemImage: "lock.shield").font(.headline)
-                Text("Araç profilleri ve DTC geçmişi cihazda saklanır.").font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Yerel veriler", symbol: "lock.shield", color: theme.green)
+                Text("Araç profilleri ve DTC geçmişi cihazda saklanır.").font(.subheadline).foregroundStyle(theme.muted)
                 Menu {
                     Button("Aktif profilin tarama geçmişini sil", role: .destructive) { app.clearHistory() }
-                } label: { Text("Tarama geçmişini yönet") }
+                } label: { ChevronRow(title: "Tarama geçmişini yönet") }
             }.panel()
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Uygulama", systemImage: "info.circle").font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Uygulama", symbol: "info.circle", color: theme.muted)
                 let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-                Text("OBDeep \(appVersion)").font(.subheadline).foregroundStyle(.secondary)
+                Text(verbatim: "OBDeep \(appVersion)").font(.subheadline).foregroundStyle(theme.muted)
                 NavigationLink {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
@@ -165,7 +297,8 @@ struct SettingsScreen: View {
                             Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                     }.navigationTitle("Gizlilik").toolbar(.visible, for: .navigationBar)
-                } label: { Text("Gizlilik") }
+                } label: { ChevronRow(title: "Gizlilik") }.buttonStyle(.plain)
+                Divider()
                 Button("Ayarları sıfırla", role: .destructive) { reset = true }
             }.panel()
         }
@@ -177,7 +310,57 @@ struct SettingsScreen: View {
             Button("Aracı sil", role: .destructive) { app.deleteVehicle(vehicle); pendingDelete = nil }
         }
     }
+
+    private var profiles: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionHeader(title: "Araç Profili", symbol: "car.side.fill", color: theme.accent)
+                Spacer()
+                Button { editor = Vehicle() } label: { Label("Araç ekle", systemImage: "plus") }
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+            }
+            if app.garage.vehicles.isEmpty {
+                Text("Bir araç profili ekle. Genel OBD-II teşhisi araç profili seçmeden de çalışır.")
+                    .font(.subheadline).foregroundStyle(theme.muted)
+            }
+            if app.garage.vehicles.count > 1 {
+                FieldBox {
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
+                        TextField("Marka, model veya araç adı ara", text: $filter)
+                    }
+                }
+            }
+            ForEach(app.garage.vehicles.filter { filter.isEmpty || ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(filter) }
+                .sorted { $0.favorite != $1.favorite ? $0.favorite : $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { vehicle in
+                let active = vehicle.id == app.vehicle?.id
+                HStack(spacing: 12) {
+                    Button { app.activate(vehicle.id) } label: {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: vehicle.favorite ? "star.fill" : "car.fill", color: active ? theme.accent : theme.muted, size: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: vehicle.title).fontWeight(.semibold)
+                                Text(verbatim: vehicle.subtitle).font(.caption).foregroundStyle(theme.muted)
+                            }
+                            Spacer(minLength: 4)
+                            if active {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.accent).accessibilityLabel("Aktif araç")
+                            }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Menu {
+                        Button { editor = vehicle } label: { Label("Düzenle", systemImage: "pencil") }
+                        Button(role: .destructive) { pendingDelete = vehicle } label: { Label("Sil", systemImage: "trash") }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3).padding(6) }
+                }
+                .padding(10)
+                .background(active ? theme.accent.opacity(0.1) : theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }.panel()
+    }
 }
+
+// MARK: - Vehicle profile editor (catalog only, no free-text form)
 
 struct VehicleEditor: View {
     @State var vehicle: Vehicle
@@ -189,18 +372,44 @@ struct VehicleEditor: View {
     @State private var status: String?
     let save: (Vehicle) -> Void
     @Environment(\.dismiss) private var dismiss
+
+    private var years: [String] {
+        let current = Calendar.current.component(.year, from: Date())
+        var list = (1996...(current + 1)).reversed().map(String.init)
+        if !vehicle.year.isEmpty && !list.contains(vehicle.year) { list.insert(vehicle.year, at: 0) }
+        return list
+    }
+    private var redlines: [String] {
+        var list = stride(from: 4000, through: 9500, by: 250).map(String.init)
+        if !vehicle.redline.isEmpty && !list.contains(vehicle.redline) { list.append(vehicle.redline) }
+        return list.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
+    }
+    private var chosen: Bool { !vehicle.brand.isEmpty && !vehicle.model.isEmpty }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("Araç kimliği") {
-                    TextField("Araç adı", text: $vehicle.name)
-                    TextField("Marka", text: $vehicle.brand)
-                    TextField("Model", text: $vehicle.model)
-                    Button("Çevrimiçi katalogdan seç") { showingCatalog = true }
-                    TextField("Nesil", text: $vehicle.generation)
-                    TextField("Model yılı", text: $vehicle.year).keyboardType(.numberPad)
-                    TextField("Platform", text: $vehicle.platform)
-                }
+                Section {
+                    Button { showingCatalog = true } label: {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: "car.side.fill", color: .blue, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if chosen {
+                                    Text(verbatim: "\(vehicle.brand) \(vehicle.model)").font(.headline)
+                                } else {
+                                    Text("Marka ve model seç").font(.headline)
+                                }
+                                Text("Katalog internet olmadan da çalışır").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Picker("Model yılı", selection: $vehicle.year) {
+                        Text("Belirtilmedi").tag("")
+                        ForEach(years, id: \.self) { Text(verbatim: $0).tag($0) }
+                    }
+                } header: { Text("Araç") }
                 Section("VIN") {
                     if let vin = vehicle.vin {
                         Text(vin).font(.system(.body, design: .monospaced)).privacySensitive()
@@ -211,14 +420,13 @@ struct VehicleEditor: View {
                     if finding { ProgressView() }
                     if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
                 }
-                Section("Motor ve şanzıman") {
-                    TextField("Motor tipi", text: $vehicle.engine)
-                    TextField("Motor kodu", text: $vehicle.engineCode)
-                    TextField("Yakıt", text: $vehicle.fuel)
-                    TextField("Şanzıman", text: $vehicle.transmission)
-                    TextField("Kırmızı bölge başlangıcı (rpm)", text: $vehicle.redline).keyboardType(.numberPad)
+                Section {
+                    Picker("Kırmızı bölge başlangıcı", selection: $vehicle.redline) {
+                        Text("Otomatik").tag("")
+                        ForEach(redlines, id: \.self) { Text(verbatim: "\($0) rpm").tag($0) }
+                    }
                     Toggle("Favori araç", isOn: $vehicle.favorite)
-                }
+                } header: { Text("Gösterge") }
             }
             .sheet(isPresented: $showingCatalog) {
                 CatalogPicker(year: Int(vehicle.year)) { make, model in
@@ -241,7 +449,7 @@ struct VehicleEditor: View {
             } message: {
                 Text("NHTSA’ya yalnızca VIN gönderilir. Servisin sağladığı alanlar, boşsa profil taslağına yazılır.")
             }
-            .navigationTitle("Araç profili")
+            .navigationTitle("Araç Profili")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -249,9 +457,7 @@ struct VehicleEditor: View {
                         vehicle.brand = vehicle.brand.trimmingCharacters(in: .whitespacesAndNewlines)
                         vehicle.model = vehicle.model.trimmingCharacters(in: .whitespacesAndNewlines)
                         save(vehicle); dismiss()
-                    }.disabled(vehicle.brand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                               vehicle.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                               (!vehicle.redline.isEmpty && !(1000...12000).contains(Int(vehicle.redline) ?? 0)))
+                    }.disabled(!chosen)
                 }
             }
         }
@@ -274,8 +480,9 @@ struct VehicleEditor: View {
             status = error.localizedDescription
         }
     }
-
 }
+
+// MARK: - Diagnostics
 
 struct DiagnosticsScreen: View {
     @ObservedObject var app: Session
@@ -447,31 +654,101 @@ struct ReportView: View {
     }
 }
 
+// MARK: - Coding
+
 struct CodingScreen: View {
     @ObservedObject var app: Session
+    @Environment(\.colorScheme) private var scheme
     @State private var status = "Sunucu ayarlanmadı"
     @State private var loading = false
+    var theme: Palette { Palette(night: scheme == .dark) }
 
     private var address: String { app.garage.preferences.backend }
     private var fingerprints: String { app.garage.preferences.fingerprints ?? "" }
+    private var online: Bool { status == "Sunucu çevrimiçi" }
+    private var statusColor: Color { online ? theme.green : (address.isEmpty ? theme.muted : theme.amber) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Kodlama").font(.largeTitle.bold())
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: "cpu").font(.title)
-                Text("Kodlama kullanıma kapalı").font(.title2.bold())
-                Text("Araç kodlama tanımları doğrulandığında bu bölümden erişilebilecek.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Label(app.vehicle?.subtitle ?? "Araç seçilmedi", systemImage: "car.side").font(.subheadline)
-                Label(LocalizedStringKey(status), systemImage: "server.rack").font(.subheadline)
-                Button("Sunucuyu denetle") { Task { await check() } }.buttonStyle(.bordered).disabled(loading)
-            }.panel()
+            Text("Kodlama").font(.largeTitle.bold()).tracking(-1)
+            hero
+            checklist
             if !address.isEmpty && !fingerprints.isEmpty {
                 AccountPanel(account: app.codingAccount, address: address, fingerprints: fingerprints)
             }
         }
         .task(id: address + "|" + fingerprints) { await check() }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 28, weight: .semibold))
+                    .frame(width: 58, height: 58)
+                    .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .white.opacity(0.25), radius: 10)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Kodlama kullanıma kapalı").font(.title3.bold())
+                    Text("Araç kodlama tanımları doğrulandığında bu bölümden erişilebilecek.")
+                        .font(.subheadline).opacity(0.85)
+                }
+            }
+            HStack(spacing: 8) {
+                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.title) } ?? Text("Araç seçilmedi"), dot: nil)
+                chip(symbol: "server.rack", text: Text(LocalizedStringKey(status)), dot: statusColor)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.hero, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "point.3.connected.trianglepath.dotted")
+                .font(.system(size: 90, weight: .ultraLight)).foregroundStyle(.white.opacity(0.08))
+                .offset(x: -6, y: 6).accessibilityHidden(true)
+        }
+    }
+
+    private func chip(symbol: String, text: Text, dot: Color?) -> some View {
+        HStack(spacing: 6) {
+            if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
+            Image(systemName: symbol).font(.caption.weight(.semibold))
+            text.font(.caption.weight(.semibold)).lineLimit(1)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.white.opacity(0.16), in: Capsule())
+    }
+
+    private var checklist: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Hazırlık", symbol: "checklist", color: theme.accent)
+            requirement("Araç profili seçildi", done: app.vehicle != nil)
+            requirement("Sunucu adresi girildi", done: !address.isEmpty)
+            requirement("Sertifika parmak izi girildi", done: !fingerprints.isEmpty)
+            requirement("Sunucuya internet üzerinden ulaşıldı", done: online)
+            requirement("Doğrulanmış kodlama tanımları", done: false)
+            Text("Kodlama tanımları sunucuda tutulur. İnternet bağlantısı olmadan kodlama yapılamaz. Sunucu ayarları: Ayarlar → Bağlantı.")
+                .font(.caption).foregroundStyle(theme.muted)
+            Button { Task { await check() } } label: {
+                HStack {
+                    if loading { ProgressView().tint(.white) }
+                    Text("Sunucuyu denetle").font(.subheadline.weight(.semibold))
+                }.frame(maxWidth: .infinity).padding(.vertical, 4)
+            }.buttonStyle(.borderedProminent).disabled(loading || address.isEmpty)
+        }.panel()
+    }
+
+    private func requirement(_ title: LocalizedStringKey, done: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(done ? theme.green : theme.muted)
+            Text(title).font(.subheadline)
+            Spacer()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(done ? Text("Tamam") : Text("Eksik"))
     }
 
     private func check() async {
@@ -492,27 +769,32 @@ private struct AccountPanel: View {
     @ObservedObject var account: CodingAccount
     let address: String
     let fingerprints: String
+    @Environment(\.colorScheme) private var scheme
     @State private var name = ""
     @State private var password = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Sunucu hesabı").font(.headline)
+        let theme = Palette(night: scheme == .dark)
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Sunucu hesabı", symbol: "person.badge.key.fill", color: theme.violet)
             if account.signedIn {
                 Button("Oturumu doğrula") { Task { await account.validate(address, fingerprints: fingerprints) } }
+                    .buttonStyle(.bordered)
                 Button("Çıkış yap", role: .destructive) {
                     Task { await account.validate(address, fingerprints: fingerprints, logout: true) }
                 }
             } else {
-                TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
-                SecureField("Parola", text: $password).textContentType(.password).textFieldStyle(.roundedBorder)
-                Button("Giriş yap") {
+                FieldBox { TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                FieldBox { SecureField("Parola", text: $password).textContentType(.password) }
+                Button {
                     let submitted = password
                     password = ""
                     Task { await account.login(address, fingerprints: fingerprints, name: name, password: submitted) }
+                } label: {
+                    Text("Giriş yap").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 4)
                 }.buttonStyle(.borderedProminent).disabled(name.isEmpty || password.isEmpty || account.busy)
             }
-            if let error = account.error { Text(error).font(.caption).foregroundStyle(.secondary) }
+            if let error = account.error { Text(error).font(.caption).foregroundStyle(theme.muted) }
         }.panel().task(id: address + "|" + fingerprints) { account.load(address, fingerprints: fingerprints) }
     }
 }

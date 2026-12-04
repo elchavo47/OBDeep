@@ -1,0 +1,8 @@
+# OBDeep test session: DATA ERROR reply to 0100.
+@include can11_detect.txt
+@service 01
+TX 0100
+RX DATA ERROR
+>
+@status DATAERROR
+TX ATWS

@@ -1,0 +1,45 @@
+# OBDeep test session: CAN ERROR, BUS INIT ERROR and UNABLE TO CONNECT replies to 0100, then a valid one.
+@include can11_detect.txt
+@service 01
+TX 0100
+RX CAN ERROR
+>
+@status DISCONNECTED
+TX ATPC
+RX OK
+>
+TX ATAT0
+RX OK
+>
+TX ATSP0
+RX OK
+>
+TX 0100
+RX BUS INIT: ...ERROR
+>
+@status DISCONNECTED
+TX ATPC
+RX OK
+>
+TX ATAT0
+RX OK
+>
+TX ATSP0
+RX OK
+>
+TX 0100
+RX UNABLE TO CONNECT
+>
+@status DISCONNECTED
+TX ATPC
+RX OK
+>
+TX ATAT0
+RX OK
+>
+TX ATSP0
+RX OK
+>
+TX 0100
+RX 41 00 00 00 00 00
+@status CONNECTED

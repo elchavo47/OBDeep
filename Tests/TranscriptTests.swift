@@ -1,0 +1,109 @@
+import XCTest
+#if SWIFT_PACKAGE
+@testable import OBDeepCore
+#else
+@testable import OBDeep
+#endif
+
+/// Replays recorded ELM327 sessions from `Tests/Fixtures/elm` through the decoder.
+/// `android/tests/ObdTest.java` replays the same files through `Obd.java`.
+struct Transcript {
+    private var exchanges: [(command: String, reply: String)] = []
+
+    init(_ name: String, source: String = #filePath) throws {
+        let url = URL(fileURLWithPath: source).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/elm/\(name).txt")
+        var command: String?
+        var lines: [String] = []
+        for line in try String(contentsOf: url, encoding: .utf8).components(separatedBy: .newlines) {
+            if line.hasPrefix("TX ") {
+                command = String(line.dropFirst(3))
+                lines = []
+            } else if line.hasPrefix("RX"), command != nil {
+                lines.append(line.dropFirst(2).trimmingCharacters(in: .whitespaces))
+            } else if line == ">", let current = command {
+                exchanges.append((current, (lines + [">"]).joined(separator: "\r")))
+                command = nil
+            }
+        }
+    }
+
+    func reply(_ command: String, _ occurrence: Int = 0) throws -> String {
+        let matches = exchanges.filter { $0.command == command }
+        guard occurrence < matches.count else { throw OBDError.noData }
+        return matches[occurrence].reply
+    }
+}
+
+final class TranscriptTests: XCTestCase {
+    func testPIDDiscoveryAcrossTwoECUs() throws {
+        let session = try Transcript("can11_pid_discovery")
+        let first = try ELM.payloads(session.reply("0100"), request: "0100", prefix: [0x41, 0x00])
+        XCTAssertEqual(first.count, 2)
+        var pids = Set<Int>()
+        for block in first { pids.formUnion(try ELM.supported(block, base: 0)) }
+        XCTAssertTrue(pids.isSuperset(of: [1, 4, 5, 12, 13, 32]))
+        XCTAssertFalse(pids.contains(2))
+        let next = try ELM.payloads(session.reply("0120"), request: "0120", prefix: [0x41, 0x20])
+        XCTAssertEqual(try ELM.supported(XCTUnwrap(next.first), base: 0x20),
+                       Set([1, 3, 14, 15, 16, 17, 18, 19, 20, 24, 28, 29, 32].map { $0 + 0x20 }))
+    }
+
+    func testReadinessMeasurementsAndNoData() throws {
+        let session = try Transcript("can11_pid_discovery")
+        let status = try XCTUnwrap(ELM.payloads(session.reply("0101"), request: "0101", prefix: [0x41, 0x01]).first)
+        XCTAssertEqual(status[0] & 0x80, 0x80, "MIL on")
+        XCTAssertEqual(status[0] & 0x7F, 2, "two stored codes")
+        let monitors = ELM.readiness(status)
+        XCTAssertEqual(monitors["Tekleme izleme"], true)
+        XCTAssertEqual(monitors["Katalizör"], true)
+        XCTAssertEqual(monitors["Buhar emisyon sistemi"], false)
+        XCTAssertEqual(monitors["Oksijen sensörü ısıtıcısı"], true)
+        XCTAssertNil(monitors["EGR veya VVT"])
+
+        let load = try XCTUnwrap(PID.registry.first { $0.id == 0x04 })
+        let loadBytes = try XCTUnwrap(ELM.payloads(session.reply("0104"), request: "0104", prefix: [0x41, 0x04]).first)
+        XCTAssertEqual(try load.value(loadBytes), 128 * 100 / 255, accuracy: 0.01)
+        let coolant = try XCTUnwrap(PID.registry.first { $0.id == 0x05 })
+        let coolantBytes = try XCTUnwrap(ELM.payloads(session.reply("0105"), request: "0105", prefix: [0x41, 0x05]).first)
+        XCTAssertEqual(try coolant.value(coolantBytes), 95)
+
+        XCTAssertThrowsError(try ELM.payloads(session.reply("0103"), request: "0103", prefix: [0x41, 0x03])) { error in
+            guard case OBDError.noData = error else { return XCTFail("expected noData, got \(error)") }
+        }
+    }
+
+    func testStoredPendingPermanentCodes() throws {
+        let session = try Transcript("can11_dtcs")
+        func codes(_ mode: String, _ response: UInt8) throws -> [String] {
+            try ELM.codes(XCTUnwrap(ELM.payloads(session.reply(mode), request: mode, prefix: [response]).first), can: true)
+        }
+        XCTAssertEqual(try codes("03", 0x43), ["P0301", "U0123"])
+        XCTAssertEqual(try codes("07", 0x47), ["P0420"])
+        XCTAssertEqual(try codes("0A", 0x4A), [])
+    }
+
+    func testVINOverCANAndISO9141() throws {
+        for name in ["can11_vin", "iso9141_vin"] {
+            let session = try Transcript(name)
+            let frames = try ELM.payloads(session.reply("0902"), request: "0902", prefix: [0x49, 0x02])
+            XCTAssertEqual(try ELM.vin(frames), "1HGBH41JXMN109186", name)
+        }
+    }
+
+    /// iso9141_vin.txt detection reply as it arrives with ATH0 (no header and checksum bytes).
+    func testKLineBusInitLineIsIgnored() throws {
+        let raw = "0100\rSEARCHING...\rBUS INIT: ...OK\r41 00 BE 3E B8 11\r>"
+        let blocks = try ELM.payloads(raw, request: "0100", prefix: [0x41, 0x00])
+        XCTAssertTrue(try ELM.supported(XCTUnwrap(blocks.first), base: 0).contains(12))
+    }
+
+    func testBusAndAdapterErrorsAreRejected() throws {
+        let bus = try Transcript("can11_bus_errors")
+        for index in 0..<3 {
+            XCTAssertThrowsError(try ELM.payloads(bus.reply("0100", index), request: "0100", prefix: [0x41, 0x00]), "reply \(index)")
+        }
+        let adapter = try Transcript("can11_adapter_errors")
+        XCTAssertThrowsError(try ELM.payloads(adapter.reply("0100"), request: "0100", prefix: [0x41, 0x00]))
+    }
+}

@@ -1,0 +1,11 @@
+# OBDeep test session: CAN 11-bit 500 kbps, headers on: engine (7E8) and transmission (7E9) both answer 0100.
+@include elm327_at_init.txt
+RX SEARCHING...
+RX 7E8 06 41 00 BF BE B8 93
+RX 7E9 06 41 00 80 00 00 00
+>
+@status ECU_DETECT
+TX ATH0
+RX OK
+>
+@status ECU_DETECTED

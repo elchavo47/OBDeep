@@ -1,0 +1,29 @@
+# OBDeep test session: ELM327 reset and AT setup (echo off, linefeeds off, spaces off, adaptive timing off, auto protocol).
+@reset
+TX ATZ
+RX ATZ
+RX
+RX ELM327 v1.5
+>
+@status INITIALIZING
+TX ATE0
+RX ATE0
+RX OK
+>
+TX ATL0
+RX OK
+>
+TX ATS0
+RX OK
+>
+TX ATAT0
+RX OK
+>
+TX ATSP0
+RX OK
+>
+@status ECU_DETECT
+TX ATH1
+RX OK
+>
+TX 0100

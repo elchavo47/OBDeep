@@ -1,0 +1,15 @@
+# OBDeep test session: Mode 03 / 0A / 07 replies on CAN, each starting with a DTC count byte.
+@include can11_detect.txt
+@service 03
+TX 03
+RX 43 02 03 01 C1 23
+>
+TX 0A
+RX 4A 00
+>
+TX 07
+RX 47 01 04 20
+>
+TX 03
+RX 43 02 03 01 C1 23
+>
