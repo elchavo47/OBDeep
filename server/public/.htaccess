@@ -5,9 +5,10 @@ ServerSignature Off
     # Keep the Authorization header (some shared hosts drop it under CGI/FastCGI).
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteRule ^(admin|install|assets)(/|$) - [L]
     RewriteRule ^ index.php [L]
 </IfModule>
-<FilesMatch "^\.">
+<FilesMatch "^(\..*|locate\.php)$">
     Require all denied
 </FilesMatch>
 LimitRequestBody 16384

@@ -115,3 +115,44 @@ CREATE TABLE module_access (
   PRIMARY KEY (user_id, day, module_id),
   KEY access_platform (user_id, day, platform_id)
 ) ENGINE=InnoDB;
+
+-- Admin panel
+CREATE TABLE admins (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  login VARCHAR(60) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role VARCHAR(16) NOT NULL DEFAULT 'viewer',
+  totp_secret VARBINARY(128) NOT NULL,
+  totp_last_step INT UNSIGNED NOT NULL DEFAULT 0,
+  recovery_codes TEXT NOT NULL,
+  failed_logins INT UNSIGNED NOT NULL DEFAULT 0,
+  locked_until INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at INT UNSIGNED NOT NULL,
+  last_login INT UNSIGNED NOT NULL DEFAULT 0,
+  disabled TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_sessions (
+  id_hash BINARY(32) NOT NULL PRIMARY KEY,
+  admin_id INT UNSIGNED NOT NULL,
+  csrf CHAR(64) NOT NULL,
+  ua_hash CHAR(24) NOT NULL,
+  ip_hash CHAR(24) NOT NULL,
+  created_at INT UNSIGNED NOT NULL,
+  last_seen INT UNSIGNED NOT NULL,
+  step_up_until INT UNSIGNED NOT NULL DEFAULT 0,
+  pending TINYINT(1) NOT NULL DEFAULT 0,
+  KEY admin_sessions_admin (admin_id),
+  CONSTRAINT admin_sessions_admin FOREIGN KEY (admin_id) REFERENCES admins (id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE admin_audit (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  at INT UNSIGNED NOT NULL,
+  admin_id INT UNSIGNED NULL,
+  action VARCHAR(40) NOT NULL,
+  target VARCHAR(120) NOT NULL DEFAULT '',
+  detail VARCHAR(255) NOT NULL DEFAULT '',
+  ip_hash CHAR(24) NOT NULL,
+  KEY admin_audit_at (at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

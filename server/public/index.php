@@ -3,8 +3,7 @@ declare(strict_types=1);
 
 ini_set('display_errors', '0');
 ini_set('expose_php', '0');
-// On shared hosting, point this at the folder that holds src/ and config/ outside public_html.
-require dirname(__DIR__) . '/src/bootstrap.php';
+require (require __DIR__ . '/locate.php') . '/src/bootstrap.php';
 
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
 $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');

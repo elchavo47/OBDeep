@@ -1,11 +1,10 @@
 <?php
 // Copy to config.php (never commit it). Generate keys with: php bin/keys.php
+// The web installer writes the database settings to config/db.php.
 return [
-    'db' => [
-        'dsn' => 'mysql:host=localhost;dbname=obdeep;charset=utf8mb4',
-        'user' => 'obdeep',
-        'pass' => 'change-me',
-    ],
+    'db' => is_file(__DIR__ . '/db.php') ? require __DIR__ . '/db.php' : null,
+    // One-time web installer key (24+ random characters). The installer locks itself when it finishes.
+    'setup_token' => '',
     'keys' => [
         'storage' => '',   // AES-256-GCM key for module blobs (base64, 32 bytes). Losing it makes the data unreadable.
         'exchange' => '',  // X25519 private key (base64, 32 bytes)
@@ -20,7 +19,9 @@ return [
         'platforms_per_day' => 4,
         'refusals_before_suspend' => 25,
     ],
-    'alerts' => ['telegram_token' => '', 'telegram_chat' => ''],
+    'alerts' => ['telegram_token' => '', 'telegram_chat' => '', 'admin_login' => true],
+    // Optional: only these IPs may open /admin (empty = everyone, still password + 2FA).
+    'admin_ip_allowlist' => [],
     // Behind Cloudflare: true + 'HTTP_CF_CONNECTING_IP'. Otherwise leave false.
     'trusted_proxy' => false,
     'trusted_proxy_ip_header' => '',

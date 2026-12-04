@@ -25,6 +25,9 @@ final class App
             if (($server['HTTP_ORIGIN'] ?? '') !== '') {
                 throw new ApiError(403, 'browser_requests_refused');
             }
+            if (!is_array($this->config['db'] ?? null)) {
+                throw new ApiError(503, 'not_installed');
+            }
             $db = new Db($this->config['db']);
             $guard = new Guard($db, $this->config, self::clientIp($server, $this->config));
             $guard->sweep($now);

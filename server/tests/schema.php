@@ -12,6 +12,6 @@ function obdeep_sqlite_schema(): string
     $sql = preg_replace('/UNIQUE KEY \w+ \(/', 'UNIQUE (', $sql);
     $sql = preg_replace('/^\s*KEY \w+ \([^)]*\),?\s*$/m', '', $sql);
     $sql = preg_replace('/CONSTRAINT \w+ FOREIGN KEY/', 'FOREIGN KEY', $sql);
-    $sql = str_replace(['MEDIUMBLOB', 'BINARY(32)'], 'BLOB', $sql);
+    $sql = str_replace(['MEDIUMBLOB', 'VARBINARY(128)', 'BINARY(32)'], 'BLOB', $sql);
     return preg_replace('/,(\s*\);)/', '$1', $sql);
 }

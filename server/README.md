@@ -4,6 +4,10 @@ Paylaşımlı hosting (cPanel/Plesk) için yazıldı. PHP 8.1+ (sodium, openssl,
 
 ## Kurulum
 
+En kolay yol web sihirbazı: `public/install/` (kurulum anahtarı `config.php` içindeki `setup_token`). Veritabanını test eder, tabloları kurar, `data/import/*.sql` dosyalarını parça parça yükler, sahip hesabını zorunlu 2FA ile oluşturur ve kendini kilitler. Yönetim paneli: `public/admin/`.
+
+Elle kurulum:
+
 1. **Dosyalar.** `server/public/` içeriğini web köküne (`public_html/` ya da `public_html/api/`) yükle. `server/src`, `server/config`, `server/bin`, `server/data` klasörlerini web kökünün **dışına** koy (örneğin `/home/kullanici/obdeep/`). Ardından `public/index.php` içindeki `require` yolunu bu klasöre çevir. Hosting izin vermiyorsa klasörleri web kökünde bırakabilirsin; her birinde erişimi kapatan `.htaccess` var.
 2. **Anahtarlar.** Kendi bilgisayarında `php bin/keys.php` çalıştır. Çıkan dört anahtarı `config/config.php` dosyasına yaz (şablon: `config/config.example.php`). Anahtarları yedekle: `storage` kaybolursa kodlama verisi okunamaz. Çıktıdaki imza açık anahtarı uygulamaya sabitlenecek.
 3. **Veritabanı.** phpMyAdmin’de boş bir veritabanı aç ve `schema/mysql.sql` dosyasını içe aktar.
@@ -27,7 +31,7 @@ Hiçbir yöntem, uygulamanın ekranda gösterdiği veriyi, kendi hesabıyla ve c
 
 ## Test
 
-`php tests/run.php` komutu sentetik verilerle uçtan uca çalışır (SQLite). Gerçek profil verisi repoya **asla** eklenmez.
+`php tests/run.php` (API) ve `php tests/admin.php` (panel güvenliği) sentetik verilerle çalışır (SQLite). Gerçek profil verisi repoya **asla** eklenmez.
 
 ## Bakım
 

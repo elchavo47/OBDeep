@@ -21,7 +21,9 @@ android/app/src/main/java/com/aydworks/obdeep/
   Transport.java    BLE / Bluetooth Classic / Wi-Fi TCP
 android/tests/      plain-javac decoder tests (no JUnit, no Gradle)
 server/             PHP 8.1+ / MySQL coding server for shared hosting (replaces backend/). README.md is the install guide
-  src/              App (router), Auth, Coding, Crypto (envelope + storage), Guard (limits, events), Db
+  src/              App (router), Auth, Coding, Crypto (envelope + storage), Guard (limits, events), Db, Installer
+  src/Admin/        panel: Panel (session, CSRF, 2FA, roles), Pages, View, Totp
+  public/           index.php (API), admin/, install/, assets/ — the only web-visible folder
   bin/              import.php (profiles → MySQL or SQL chunks), account.php, keys.php — CLI only
   data/             vehicle_map.json (series → human vehicle names), unmapped_series.tsv
 backend/            legacy Python WSGI server, kept until the iOS app talks to server/
@@ -33,7 +35,7 @@ docs/               API.md, SECURITY.md, TESTS.md (read only when the task touch
 
 | What | Command | Runs where |
 |---|---|---|
-| Server tests | `php server/tests/run.php` | PHP 8.1+ with sodium, pdo_sqlite |
+| Server tests | `php server/tests/run.php && php server/tests/admin.php` | PHP 8.1+ with sodium, pdo_sqlite |
 | Legacy backend tests | `cd backend && python3 -m unittest -v` | anywhere (needs `cryptography`) |
 | Swift core tests | `swift test` | Linux or macOS |
 | Android decoder tests | `javac --release 17 -d /tmp/jt android/tests/ObdTest.java android/app/src/main/java/com/aydworks/obdeep/Obd.java && java -cp /tmp/jt com.aydworks.obdeep.ObdTest` | any JDK 17 |
@@ -65,6 +67,7 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   Server tests use synthetic profiles only.
 - Server wire format must match `iOS/App/CodingEnvelope.swift` (see the comment on top of `server/src/Crypto.php`).
 - Server never sends `source*`, `command_write` or `cafd_id`, and always reports `writable: false`.
+- Admin panel: no inline script/style (CSP), every POST through `View::form` (CSRF), every output through `View::h`.
 - Server never logs bodies or the `Authorization` header. Every query is a prepared statement.
 - An error thrown inside `Db::transaction` rolls back everything in it, including revocations and
   security events: commit those before throwing.
