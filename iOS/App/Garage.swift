@@ -33,7 +33,21 @@ struct DiagnosticCode: Identifiable, Codable, Hashable {
         case "P0171": return "Karışım fakir, sıra 1"
         case "P0420": return "Katalizör verimliliği eşik altında, sıra 1"
         case "P0101": return "Hava kütle ölçer aralık veya performans hatası"
+        case "P0113": return "Emme havası sıcaklık sensörü yüksek sinyal"
+        case "U0100": return "Motor kontrol ünitesiyle iletişim kaybı"
+        case "C0035": return "Sol ön tekerlek hız sensörü arızası"
+        case "B1000": return "Kontrol ünitesi arızası"
         default: return "Yerel açıklama bulunamadı"
+        }
+    }
+    /// DTC family from the first letter (SAE J2012).
+    var category: String {
+        switch code.first {
+        case "P": return "Motor / aktarma"
+        case "C": return "Şasi"
+        case "B": return "Gövde"
+        case "U": return "Ağ / iletişim"
+        default: return "Diğer"
         }
     }
 }
