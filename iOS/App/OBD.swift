@@ -22,6 +22,8 @@ enum ELM {
             .components(separatedBy: .newlines)
             .map { $0.replacingOccurrences(of: ">", with: "").filter { !$0.isWhitespace } }
             .filter { !$0.isEmpty && $0 != request.uppercased().filter { !$0.isWhitespace } }
+            // K-line (ISO 9141 / KWP) adapters print "BUS INIT: ...OK" before the first reply.
+            .filter { $0.range(of: "^BUSINIT:\\.*OK$", options: .regularExpression) == nil }
     }
 
     static func hex(_ text: String) -> [UInt8]? {

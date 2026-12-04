@@ -13,6 +13,7 @@ iOS/App/            SwiftUI app. Biggest: Screens.swift, Session.swift, Adapter.
   *.lproj/          en + tr strings, keys must match
   VehicleCatalog.json  bundled offline make/model list (extend: scripts/extend_vehicle_catalog.py)
 Tests/              XCTest, shared by SwiftPM (`OBDeepCore`) and Xcode (`OBDeep`) targets
+  Fixtures/elm/     recorded ELM327 sessions, replayed by TranscriptTests.swift AND android/tests/ObdTest.java
 android/app/src/main/java/com/aydworks/obdeep/
   Obd.java          Java port of the decoder (twin of OBD.swift)
   MainActivity.java all UI in code (~700 lines, no XML layouts) — grep, don't read whole

@@ -16,6 +16,6 @@ let package = Package(
             ],
             sources: ["OBD.swift", "Garage.swift"]
         ),
-        .testTarget(name: "OBDeepCoreTests", dependencies: ["OBDeepCore"], path: "Tests")
+        .testTarget(name: "OBDeepCoreTests", dependencies: ["OBDeepCore"], path: "Tests", exclude: ["Fixtures"])
     ]
 )
