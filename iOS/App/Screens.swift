@@ -235,19 +235,6 @@ struct SettingsScreen: View {
                     get: { app.garage.preferences.autoConnect ?? false },
                     set: { app.garage.preferences.autoConnect = $0 }
                 ))
-                Divider()
-                FieldBox {
-                    TextField("Sunucu URL’si (HTTPS)", text: $app.garage.preferences.backend)
-                        .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
-                }
-                FieldBox {
-                    TextField("Sertifika SHA-256 (Base64)", text: Binding(
-                        get: { app.garage.preferences.fingerprints ?? "" },
-                        set: { app.garage.preferences.fingerprints = $0 }
-                    )).autocorrectionDisabled().textInputAutocapitalization(.never)
-                }
-                Text("Hesap bağlantısı için güncel sertifika parmak izini gir. Yedek izi virgülle ekleyebilirsin.")
-                    .font(.caption).foregroundStyle(theme.muted)
             }.panel()
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Görünüm", symbol: "circle.lefthalf.filled", color: theme.violet)
@@ -701,26 +688,31 @@ struct ReportView: View {
 
 struct CodingScreen: View {
     @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
     @Environment(\.colorScheme) private var scheme
-    @State private var status = "Sunucu ayarlanmadı"
+    @State private var online: Bool?
+    @State private var modules: [CodingModule] = []
     @State private var loading = false
+    @State private var problem: String?
     var theme: Palette { Palette(night: scheme == .dark) }
 
-    private var address: String { app.garage.preferences.backend }
-    private var fingerprints: String { app.garage.preferences.fingerprints ?? "" }
-    private var online: Bool { status == "Sunucu çevrimiçi" }
-    private var statusColor: Color { online ? theme.green : (address.isEmpty ? theme.muted : theme.amber) }
+    init(app: Session) {
+        self.app = app
+        self.account = app.codingAccount
+    }
+
+    private var generation: String? { app.vehicle?.catalogID }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Kodlama").font(.largeTitle.bold()).tracking(-1)
             hero
             checklist
-            if !address.isEmpty && !fingerprints.isEmpty {
-                AccountPanel(account: app.codingAccount, address: address, fingerprints: fingerprints)
-            }
+            AccountPanel(account: account)
+            if account.signedIn, account.premium, generation != nil { moduleList }
         }
-        .task(id: address + "|" + fingerprints) { await check() }
+        .task { await check(); account.load(); if account.signedIn { await account.refreshAccount() } }
+        .task(id: "\(generation ?? "")|\(account.signedIn)|\(account.premium)") { await loadModules() }
     }
 
     private var hero: some View {
@@ -730,27 +722,22 @@ struct CodingScreen: View {
                     .font(.system(size: 28, weight: .semibold))
                     .frame(width: 58, height: 58)
                     .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .white.opacity(0.25), radius: 10)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Kodlama kullanıma kapalı").font(.title3.bold())
-                    Text("Araç kodlama tanımları doğrulandığında bu bölümden erişilebilecek.")
+                    Text("Kodlama kataloğu").font(.title3.bold())
+                    Text("Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.")
                         .font(.subheadline).opacity(0.85)
                 }
             }
             HStack(spacing: 8) {
-                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.title) } ?? Text("Araç seçilmedi"), dot: nil)
-                chip(symbol: "server.rack", text: Text(LocalizedStringKey(status)), dot: statusColor)
+                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.catalogName ?? $0.title) } ?? Text("Araç seçilmedi"), dot: nil)
+                chip(symbol: "server.rack", text: online == true ? Text("Sunucu çevrimiçi") : (online == false ? Text("Sunucuya ulaşılamadı") : Text("Denetleniyor")),
+                     dot: online == true ? theme.green : (online == false ? theme.amber : theme.muted))
             }
         }
         .foregroundStyle(.white)
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.hero, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.system(size: 90, weight: .ultraLight)).foregroundStyle(.white.opacity(0.08))
-                .offset(x: -6, y: 6).accessibilityHidden(true)
-        }
     }
 
     private func chip(symbol: String, text: Text, dot: Color?) -> some View {
@@ -766,19 +753,46 @@ struct CodingScreen: View {
     private var checklist: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Hazırlık", symbol: "checklist", color: theme.accent)
-            requirement("Araç profili seçildi", done: app.vehicle != nil)
-            requirement("Sunucu adresi girildi", done: !address.isEmpty)
-            requirement("Sertifika parmak izi girildi", done: !fingerprints.isEmpty)
-            requirement("Sunucuya internet üzerinden ulaşıldı", done: online)
-            requirement("Doğrulanmış kodlama tanımları", done: false)
-            Text("Kodlama tanımları sunucuda tutulur. İnternet bağlantısı olmadan kodlama yapılamaz. Sunucu ayarları: Ayarlar → Bağlantı.")
-                .font(.caption).foregroundStyle(theme.muted)
-            Button { Task { await check() } } label: {
-                HStack {
-                    if loading { ProgressView().tint(.white) }
-                    Text("Sunucuyu denetle").font(.subheadline.weight(.semibold))
-                }.frame(maxWidth: .infinity).padding(.vertical, 4)
-            }.buttonStyle(.borderedProminent).disabled(loading || address.isEmpty)
+            requirement("Araç profili ve kasa seçildi", done: generation != nil)
+            requirement("Sunucuya internet üzerinden ulaşıldı", done: online == true)
+            requirement("Hesaba giriş yapıldı", done: account.signedIn)
+            requirement("Premium üyelik aktif", done: account.premium)
+            if app.vehicle != nil && generation == nil {
+                Text("Ayarlar → Araç Profili’nden aracını düzenleyip kasasını seç.").font(.caption).foregroundStyle(theme.muted)
+            }
+        }.panel()
+    }
+
+    private var moduleList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionHeader(title: "Modüller", symbol: "square.stack.3d.up.fill", color: theme.violet)
+                Spacer()
+                if loading { ProgressView() }
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(theme.amber) }
+            if !loading && modules.isEmpty && problem == nil {
+                Text("Bu kasa için kodlama verisi yok.").font(.subheadline).foregroundStyle(theme.muted)
+            }
+            ForEach(modules) { module in
+                NavigationLink {
+                    ModuleFeaturesView(account: account, module: module)
+                } label: {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "cpu", color: theme.violet, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: module.name.replacingOccurrences(of: "_", with: " ")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(verbatim: "\(module.features) · " + module.categories.values.map(\.label).sorted().prefix(3).joined(separator: ", "))
+                                .font(.caption).foregroundStyle(theme.muted).lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                    }
+                    .padding(10)
+                    .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
         }.panel()
     }
 
@@ -795,23 +809,80 @@ struct CodingScreen: View {
     }
 
     private func check() async {
-        guard !address.isEmpty else { status = "Sunucu ayarlanmadı"; return }
+        let healthy = (try? await CodingAPI().health()) ?? false
+        if !Task.isCancelled { online = healthy }
+    }
+
+    private func loadModules() async {
+        guard account.signedIn, account.premium, let generation else { modules = []; return }
         loading = true
+        problem = nil
+        defer { loading = false }
+        do { modules = try await account.modules(generation: generation) }
+        catch { if !Task.isCancelled { problem = error.localizedDescription; modules = [] } }
+    }
+}
+
+/// Read-only feature list of one module, fetched page by page through the signed, encrypted envelope.
+struct ModuleFeaturesView: View {
+    @ObservedObject var account: CodingAccount
+    let module: CodingModule
+    @State private var features: [CodingFeature] = []
+    @State private var categories: [String: CodingCategory] = [:]
+    @State private var page = 0
+    @State private var pages = 1
+    @State private var loading = false
+    @State private var problem: String?
+    @State private var query = ""
+
+    var body: some View {
+        List {
+            if let problem { Text(problem).foregroundStyle(.orange) }
+            ForEach(features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }) { feature in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(verbatim: feature.label).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        if let category = feature.category, let label = categories[category]?.label {
+                            Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let detail = feature.detail, !detail.isEmpty {
+                        Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(.vertical, 2)
+            }
+            if page + 1 < pages || loading {
+                HStack {
+                    Spacer()
+                    if loading { ProgressView() } else { Button("Daha fazla yükle") { Task { await load(page + 1) } } }
+                    Spacer()
+                }
+            }
+        }
+        .searchable(text: $query, prompt: "Özellik ara")
+        .navigationTitle(module.name.replacingOccurrences(of: "_", with: " "))
+        .toolbar(.visible, for: .navigationBar)
+        .task { if features.isEmpty { await load(0) } }
+    }
+
+    private func load(_ next: Int) async {
+        guard !loading else { return }
+        loading = true
+        problem = nil
         defer { loading = false }
         do {
-            let api = try CodingAPI(address: address, fingerprints: fingerprints)
-            let valid = try await api.health()
-            if !Task.isCancelled { status = valid ? "Sunucu çevrimiçi" : "Sunucu yanıtı doğrulanamadı" }
-        } catch {
-            if !Task.isCancelled { status = "Sunucuya ulaşılamadı" }
-        }
+            let result = try await account.features(module: module.id, page: next)
+            features.append(contentsOf: result.features)
+            categories.merge(result.categories) { current, _ in current }
+            page = result.page
+            pages = result.pages
+        } catch { problem = error.localizedDescription }
     }
 }
 
 private struct AccountPanel: View {
     @ObservedObject var account: CodingAccount
-    let address: String
-    let fingerprints: String
     @Environment(\.colorScheme) private var scheme
     @State private var name = ""
     @State private var password = ""
@@ -819,25 +890,35 @@ private struct AccountPanel: View {
     var body: some View {
         let theme = Palette(night: scheme == .dark)
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Sunucu hesabı", symbol: "person.badge.key.fill", color: theme.violet)
+            SectionHeader(title: "Hesap", symbol: "person.badge.key.fill", color: theme.violet)
             if account.signedIn {
-                Button("Oturumu doğrula") { Task { await account.validate(address, fingerprints: fingerprints) } }
-                    .buttonStyle(.bordered)
-                Button("Çıkış yap", role: .destructive) {
-                    Task { await account.validate(address, fingerprints: fingerprints, logout: true) }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: account.name.isEmpty ? "—" : account.name).font(.subheadline.weight(.semibold))
+                        if let until = account.premiumUntil, account.premium {
+                            Text("Premium bitişi: \(until.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(theme.muted)
+                        } else {
+                            Text("Premium üyelik yok").font(.caption).foregroundStyle(theme.amber)
+                        }
+                    }
+                    Spacer()
+                    Button("Çıkış yap", role: .destructive) { Task { await account.logout() } }.buttonStyle(.bordered)
                 }
             } else {
-                FieldBox { TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                FieldBox { TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username) }
                 FieldBox { SecureField("Parola", text: $password).textContentType(.password) }
                 Button {
                     let submitted = password
                     password = ""
-                    Task { await account.login(address, fingerprints: fingerprints, name: name, password: submitted) }
+                    Task { await account.login(name: name, password: submitted) }
                 } label: {
-                    Text("Giriş yap").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 4)
+                    HStack {
+                        if account.busy { ProgressView().tint(.white) }
+                        Text("Giriş yap").font(.subheadline.weight(.semibold))
+                    }.frame(maxWidth: .infinity).padding(.vertical, 4)
                 }.buttonStyle(.borderedProminent).disabled(name.isEmpty || password.isEmpty || account.busy)
             }
-            if let error = account.error { Text(error).font(.caption).foregroundStyle(theme.muted) }
-        }.panel().task(id: address + "|" + fingerprints) { account.load(address, fingerprints: fingerprints) }
+            if let error = account.error { Text(error).font(.caption).foregroundStyle(theme.amber) }
+        }.panel()
     }
 }
