@@ -143,12 +143,7 @@ final class Session: ObservableObject {
                     try adapter.openAccessory(item)
                 }
                 try check(token)
-                let reset = try await adapter.command("ATZ", seconds: 8)
-                guard reset.uppercased().contains("ELM") || reset.uppercased().contains("STN") else { throw OBDError.unsupported }
-                for command in ["ATE0", "ATL0", "ATS0", "ATH0", "ATSP" + (garage.preferences.protocolOverride ?? "0")] {
-                    try check(token)
-                    guard ELM.rows(try await adapter.command(command), request: command).contains("OK") else { throw OBDError.invalid }
-                }
+                try await handshake(token)
                 var base = 0
                 while base <= 0x40 {
                     try check(token)
@@ -176,6 +171,34 @@ final class Session: ObservableObject {
                 }
             }
         }
+    }
+
+    /// ELM327 setup that also works with cheap clones: the first command after connecting is often lost,
+    /// ATZ can answer with any banner ("OBDII v1.5", "Vgate", nothing at all) and v1.x clones answer "?"
+    /// to ATS0/ATL0. Only echo-off and the protocol must succeed.
+    private func handshake(_ token: UUID) async throws {
+        // Wake the link and clear half-typed input; ignore whatever comes back.
+        _ = try? await adapter.command("", seconds: 2)
+        try check(token)
+        var reset = (try? await adapter.command("ATZ", seconds: 6)) ?? ""
+        try check(token)
+        if reset.isEmpty { reset = (try? await adapter.command("ATWS", seconds: 4)) ?? "" }
+        try check(token)
+        // Clones need a moment after a reset before they take the next command.
+        try await Task.sleep(nanoseconds: 700_000_000)
+        try check(token)
+        var echoOff = false
+        for _ in 0..<3 where !echoOff {
+            echoOff = ELM.rows((try? await adapter.command("ATE0", seconds: 3)) ?? "", request: "ATE0").contains("OK")
+            try check(token)
+        }
+        guard echoOff else { throw reset.isEmpty ? OBDError.timeout : OBDError.unsupported }
+        for command in ["ATL0", "ATS0", "ATH0", "ATAT1"] {
+            _ = try? await adapter.command(command, seconds: 3)
+            try check(token)
+        }
+        let selection = "ATSP" + (garage.preferences.protocolOverride ?? "0")
+        guard ELM.rows(try await adapter.command(selection, seconds: 3), request: selection).contains("OK") else { throw OBDError.invalid }
     }
 
     func readVIN() async throws -> String {

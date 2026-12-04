@@ -189,7 +189,7 @@ struct Dial: View {
                 Needle(fraction: fraction)
                     .fill(value == nil ? theme.muted : (hot ? theme.red : theme.text))
                     .shadow(color: theme.red.opacity(scheme == .dark ? 0.5 : 0.2), radius: 3)
-                    .opacity(value == nil ? 0.55 : 1)
+                    .opacity(value == nil ? 0.85 : 1)
                     .animation(animate ? .easeOut(duration: 0.22) : nil, value: fraction)
                 Circle().fill(.linearGradient(colors: [theme.muted, theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 11, height: 11)
                 VStack(spacing: 1) {
