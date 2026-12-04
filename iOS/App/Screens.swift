@@ -776,7 +776,7 @@ struct CodingScreen: View {
             }
             ForEach(modules) { module in
                 NavigationLink {
-                    ModuleFeaturesView(account: account, module: module)
+                    ModuleFeaturesView(app: app, account: account, module: module)
                 } label: {
                     HStack(spacing: 12) {
                         IconTile(symbol: "cpu", color: theme.violet, size: 34)
@@ -823,8 +823,10 @@ struct CodingScreen: View {
     }
 }
 
-/// Read-only feature list of one module, fetched page by page through the signed, encrypted envelope.
+/// Feature list of one module. Writable features open a sheet that reads the current value from the car,
+/// sends the server-computed write, verifies the re-read, and can restore the original.
 struct ModuleFeaturesView: View {
+    @ObservedObject var app: Session
     @ObservedObject var account: CodingAccount
     let module: CodingModule
     @State private var features: [CodingFeature] = []
@@ -834,23 +836,31 @@ struct ModuleFeaturesView: View {
     @State private var loading = false
     @State private var problem: String?
     @State private var query = ""
+    @State private var editing: CodingFeature?
 
     var body: some View {
         List {
             if let problem { Text(problem).foregroundStyle(.orange) }
             ForEach(features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }) { feature in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(verbatim: feature.label).font(.subheadline.weight(.semibold))
-                        Spacer()
-                        if let category = feature.category, let label = categories[category]?.label {
-                            Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Button { if feature.writable { editing = feature } } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: feature.label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            if let detail = feature.detail, !detail.isEmpty {
+                                Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let category = feature.category, let label = categories[category]?.label {
+                                Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    if let detail = feature.detail, !detail.isEmpty {
-                        Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.padding(.vertical, 2)
+                        Spacer()
+                        if feature.writable {
+                            Image(systemName: "slider.horizontal.3").foregroundStyle(.tint)
+                        } else {
+                            Text("Salt okunur").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!feature.writable)
             }
             if page + 1 < pages || loading {
                 HStack {
@@ -864,6 +874,9 @@ struct ModuleFeaturesView: View {
         .navigationTitle(module.name.replacingOccurrences(of: "_", with: " "))
         .toolbar(.visible, for: .navigationBar)
         .task { if features.isEmpty { await load(0) } }
+        .sheet(item: $editing) { feature in
+            FeatureWriteSheet(app: app, account: account, module: module, feature: feature)
+        }
     }
 
     private func load(_ next: Int) async {
@@ -878,6 +891,138 @@ struct ModuleFeaturesView: View {
             page = result.page
             pages = result.pages
         } catch { problem = error.localizedDescription }
+    }
+}
+
+/// The write flow for one feature: read current from the ECU, choose a value, write, verify, optionally restore.
+struct FeatureWriteSheet: View {
+    @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
+    let module: CodingModule
+    let feature: CodingFeature
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var phase = Phase.reading
+    @State private var current: [UInt8] = []
+    @State private var choice = ""
+    @State private var lastOperation: String?
+    @State private var message: String?
+    var theme: Palette { Palette(night: scheme == .dark) }
+
+    enum Phase { case reading, ready, working, done, failed }
+
+    private var vin: String { app.vehicle?.vin ?? "" }
+    private var options: [CodingOption] {
+        if !feature.options.isEmpty { return feature.options }
+        var list: [CodingOption] = []
+        if let on = feature.valueOn { list.append(CodingOption(value: on, label: "Açık")) }
+        if let off = feature.valueOff { list.append(CodingOption(value: off, label: "Kapalı")) }
+        return list
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(verbatim: feature.label).font(.headline)
+                    if let detail = feature.detail, !detail.isEmpty { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
+                }
+                switch phase {
+                case .reading:
+                    Section { HStack { ProgressView(); Text("Araçtan mevcut değer okunuyor…").foregroundStyle(.secondary) } }
+                case .ready:
+                    Section("Mevcut değer") {
+                        Text(verbatim: currentText)
+                    }
+                    Section("Yeni değer") {
+                        if options.isEmpty {
+                            Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
+                        } else {
+                            Picker("Değer", selection: $choice) {
+                                ForEach(options, id: \.value) { option in
+                                    Text(verbatim: option.label ?? option.value).tag(option.value)
+                                }
+                            }.pickerStyle(.inline).labelsHidden()
+                        }
+                    }
+                    Section {
+                        Button("Araca yaz") { Task { await write() } }
+                            .disabled(choice.isEmpty)
+                        Text("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                case .working:
+                    Section { HStack { ProgressView(); Text("Yazılıyor ve doğrulanıyor…").foregroundStyle(.secondary) } }
+                case .done:
+                    Section { Label(message ?? "Yazıldı ve doğrulandı.", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
+                    if lastOperation != nil {
+                        Section { Button("Eski değere geri dön") { Task { await restore() } } }
+                    }
+                case .failed:
+                    Section { Label(message ?? "İşlem başarısız.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    Section { Button("Tekrar dene") { Task { await start() } } }
+                }
+            }
+            .navigationTitle("Kodlama")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+            .task { await start() }
+        }
+    }
+
+    private var currentText: String {
+        guard !current.isEmpty else { return "—" }
+        let hex = UDS.hex(current)
+        if let on = feature.isOn(in: current) { return (on ? "Açık" : "Kapalı") + " (\(hex))" }
+        return hex
+    }
+
+    private func start() async {
+        phase = .reading
+        message = nil
+        if case .blocked(let reason) = app.codingReadiness() { fail(reason); return }
+        guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
+        guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
+        do {
+            current = try await app.codingRead(module: module, read: read, did: did)
+            if choice.isEmpty { choice = feature.isOn(in: current) == true ? (feature.valueOff ?? options.first?.value ?? "") : (feature.valueOn ?? options.last?.value ?? "") }
+            phase = .ready
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func write() async {
+        guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
+        guard let did = feature.did else { fail("Tanım eksik."); return }
+        phase = .working
+        do {
+            let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
+                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did)
+            let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            lastOperation = plan.operation
+            current = observed
+            if state == "verified" { phase = .done; message = "Yazıldı ve doğrulandı." }
+            else { phase = .failed; message = "Yazma doğrulanamadı (durum: \(state)). Değer beklenen gibi değil." }
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func restore() async {
+        guard case .ok(let c) = app.codingReadiness(), let operation = lastOperation, let did = feature.did else { return }
+        phase = .working
+        do {
+            let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did)
+            _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            current = observed
+            lastOperation = nil
+            phase = .done
+            message = "Eski değere dönüldü."
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func fail(_ text: String?) {
+        phase = .failed
+        message = text
     }
 }
 

@@ -170,19 +170,26 @@ struct CodingModule: Decodable, Identifiable, Hashable {
     let id: Int
     let name: String
     let address: String?
+    let response: String?
     let features: Int
     let categories: [String: CodingCategory]
 
-    enum CodingKeys: String, CodingKey { case id, name, address, features, categories }
+    enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         address = try c.decodeIfPresent(String.self, forKey: .address)
+        response = try c.decodeIfPresent(String.self, forKey: .response)
         features = try c.decode(Int.self, forKey: .features)
         categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
     }
+}
+
+struct CodingOption: Decodable, Hashable {
+    let value: String
+    let label: String?
 }
 
 struct CodingFeature: Decodable, Identifiable, Hashable {
@@ -190,8 +197,19 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
     let category: String?
     let label: String
     let detail: String?
+    let kind: String
+    let writable: Bool
+    // From conditions[0]: what the app reads from the ECU and the values it may set.
+    let did: String?
+    let readCommand: String?
+    let byteIndex: Int?
+    let bitMask: String?
+    let valueOn: String?
+    let valueOff: String?
+    let options: [CodingOption]
 
-    enum CodingKeys: String, CodingKey { case id, category, label, description }
+    enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions }
+    private enum Cond: String, CodingKey { case did, command_read, byte_index, bit_mask, value_on, value_off, values }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -200,6 +218,27 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
         category = try? c.decodeIfPresent(String.self, forKey: .category)
         label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? "—"
         detail = try? c.decodeIfPresent(String.self, forKey: .description)
+        kind = (try? c.decodeIfPresent(String.self, forKey: .value_kind)) ?? ""
+        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? false
+        var conditions = try? c.nestedUnkeyedContainer(forKey: .conditions)
+        if var conditions, !conditions.isAtEnd, let first = try? conditions.nestedContainer(keyedBy: Cond.self) {
+            did = try? first.decodeIfPresent(String.self, forKey: .did)
+            readCommand = try? first.decodeIfPresent(String.self, forKey: .command_read)
+            byteIndex = try? first.decodeIfPresent(Int.self, forKey: .byte_index)
+            bitMask = try? first.decodeIfPresent(String.self, forKey: .bit_mask)
+            valueOn = try? first.decodeIfPresent(String.self, forKey: .value_on)
+            valueOff = try? first.decodeIfPresent(String.self, forKey: .value_off)
+            options = (try? first.decodeIfPresent([CodingOption].self, forKey: .values)) ?? []
+        } else {
+            did = nil; readCommand = nil; byteIndex = nil; bitMask = nil; valueOn = nil; valueOff = nil; options = []
+        }
+    }
+
+    /// Current on/off from the data block the app read (byte at byteIndex masked equals valueOn).
+    func isOn(in data: [UInt8]) -> Bool? {
+        guard let byteIndex, byteIndex < data.count, let onHex = valueOn, let on = UInt8(onHex, radix: 16) else { return nil }
+        let mask = bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF
+        return (data[byteIndex] & mask) == (on & mask)
     }
 }
 
@@ -362,6 +401,49 @@ final class CodingAccount: ObservableObject {
         #else
         return ""
         #endif
+    }
+
+
+    // MARK: coding write (server side)
+
+    struct WritePlan: Decodable {
+        let operation: String
+        let did: String
+        let command: String
+        let expected: String
+        let read: String
+        let label: String
+        let restore: Bool
+    }
+    private struct WriteResult: Decodable { let operation: String; let state: String }
+    private struct PrepareMsg: Encodable { let module: Int; let feature: String; let value: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int }
+    private struct RestoreMsg: Encodable { let operation: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int }
+    private struct ResultMsg: Encodable { let operation: String; let observed: String?; let result: String }
+
+    func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int) async throws -> WritePlan {
+        try await authorized { api, token in
+            let crypto = try await api.codingEnvelope(token: token)
+            return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts),
+                                               stage: .prepare, crypto: crypto, token: token, as: WritePlan.self)
+        }
+    }
+
+    func prepareRestore(operation: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int) async throws -> WritePlan {
+        try await authorized { api, token in
+            let crypto = try await api.codingEnvelope(token: token)
+            return try await api.codingRequest(RestoreMsg(operation: operation, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts),
+                                               stage: .restore, crypto: crypto, token: token, as: WritePlan.self)
+        }
+    }
+
+    @discardableResult
+    func confirmWrite(operation: String, observed: String?) async throws -> String {
+        try await authorized { api, token in
+            let crypto = try await api.codingEnvelope(token: token)
+            let reply = try await api.codingRequest(ResultMsg(operation: operation, observed: observed, result: observed == nil ? "unknown" : "received"),
+                                                    stage: .result, crypto: crypto, token: token, as: WriteResult.self)
+            return reply.state
+        }
     }
 
     private struct Logout: Decodable { let revoked: Bool }

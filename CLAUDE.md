@@ -8,7 +8,7 @@ Human docs are Turkish; keep README/docs in Turkish, code and this file in Engli
 
 ```
 iOS/App/            SwiftUI app. Biggest: Screens.swift, Session.swift, Adapter.swift (BLE/Wi-Fi/MFi)
-  OBD.swift         ELM/OBD decoder  ┐ only these two form the SwiftPM core `OBDeepCore`
+  OBD.swift         ELM/OBD decoder + UDS (0x22/0x2E) ┐ core `OBDeepCore`
   Garage.swift      vehicle profiles ┘ (Foundation only, built + tested on Linux)
   *.lproj/          en + tr strings, keys must match
   Catalog.swift     catalogue types + VINResolver (part of the core, tested on Linux)
@@ -58,8 +58,11 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 - Keep the `#if SWIFT_PACKAGE` import switch at the top of every file in `Tests/`.
 - **Generated, never edit:** `*.xcodeproj`, `iOS/Info.plist`. Change `project.yml` instead.
 - **Every user-facing string** goes into both `en.lproj` and `tr.lproj` `Localizable.strings`.
-- **ECU coding is disabled on purpose.** The mobile clients never write to an ECU; coding endpoints stay off
-  until real rules and three independent keys exist (docs/SECURITY.md). Don't "fix" this by enabling it.
+- **ECU writing is real but guarded.** The server derives the UDS 0x2E write from the feature's read command and
+  the bytes the app read (`Coding::prepare`), stores an encrypted before/after backup, and returns it signed +
+  encrypted; the app writes it and reports the re-read (`Coding::result`). Safety-critical modules (airbag, ABS/ESP,
+  steering — `Coding::SAFETY`) stay read-only. Preconditions (stationary, ignition on/engine off, battery voltage)
+  are enforced server-side and in `Session.codingReadiness`. Don't widen SAFETY or drop the backup/verify steps.
 - The app offers exactly the vehicles of the coding database (no free-text form, no online model lists);
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.
@@ -68,7 +71,7 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 - **The repository is public.** Never commit coding profiles, SQL dumps, `server/config/config.php` or keys.
   Server tests use synthetic profiles only.
 - Server wire format must match `iOS/App/CodingEnvelope.swift` (see the comment on top of `server/src/Crypto.php`).
-- Server never sends `source*`, `command_write` or `cafd_id`, and always reports `writable: false`.
+- Server never sends `source*`, `command_write` or `cafd_id`; `writable` reflects whether the app may attempt a write.
 - Admin panel: no inline script/style (CSP), every POST through `View::form` (CSRF), every output through `View::h`.
 - Server never logs bodies or the `Authorization` header. Every query is a prepared statement.
 - An error thrown inside `Db::transaction` rolls back everything in it, including revocations and

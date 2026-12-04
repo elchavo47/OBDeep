@@ -156,3 +156,27 @@ CREATE TABLE admin_audit (
   ip_hash CHAR(24) NOT NULL,
   KEY admin_audit_at (at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Coding write operations: one short-lived, one-time ticket per write, with an encrypted before/after backup.
+CREATE TABLE coding_operations (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  session_id BIGINT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  module_id INT UNSIGNED NOT NULL,
+  feature_id VARCHAR(80) NOT NULL,
+  vehicle_hash BINARY(32) NOT NULL,
+  client_key BINARY(32) NOT NULL,
+  expected_hash BINARY(32) NOT NULL,
+  created_at INT UNSIGNED NOT NULL,
+  expires_at INT UNSIGNED NOT NULL,
+  state VARCHAR(12) NOT NULL,
+  is_restore TINYINT(1) NOT NULL DEFAULT 0,
+  KEY coding_operations_user (user_id, created_at),
+  CONSTRAINT coding_operations_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE coding_backups (
+  operation_id CHAR(36) NOT NULL PRIMARY KEY,
+  encrypted_snapshot BLOB NOT NULL,
+  CONSTRAINT coding_backups_op FOREIGN KEY (operation_id) REFERENCES coding_operations (id) ON DELETE CASCADE
+) ENGINE=InnoDB;

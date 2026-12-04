@@ -37,9 +37,12 @@ function profile(string $series, string $make, string $model, int $features): ar
 {
     $list = [];
     for ($i = 0; $i < $features; $i++) {
+        $condition = ['did' => '3001', 'command_read' => '22 30 01', 'byte_index' => 0, 'bit_mask' => 'FF',
+            'value_on' => '01', 'value_off' => '00', 'value_kind' => 'enum',
+            'values' => [['value' => '00', 'label' => 'Kapalı'], ['value' => '01', 'label' => 'Açık']]];
         $list[] = ['id' => "f$i", 'category' => 'comfort', 'label' => "Ozellik $i", 'description' => 'SECRET-DESCRIPTION',
             'source' => 'private-source', 'source_file' => 'x.xml', 'command_write' => '2E 30 01 05', 'command_read' => '22 30 01',
-            'byte_index' => 3, 'bit_mask' => 'FF', 'value_on' => '05', 'writable' => true, 'conditions' => []];
+            'byte_index' => 0, 'bit_mask' => 'FF', 'value_on' => '01', 'value_kind' => 'enum', 'conditions' => [$condition]];
     }
     return ['vehicle_series' => $series, 'make' => $make, 'model' => "$model — MOD", 'ecu_module' => 'MOD', 'can_address' => '7E0',
         'can_response' => '7E8', 'addressing' => 'uds', 'writable' => true, 'write_blocked_reason' => null,
@@ -173,7 +176,7 @@ $pdo->exec("UPDATE users SET premium_until = " . ($now + 86400) . " WHERE login 
 [$status, $body] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => "x'; DROP TABLE users;--"]);
 check($status === 400, 'generation id validated');
 [$status, $list] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => 'volkswagen-golf-5']);
-check($status === 200 && count($list['modules']) === 2 && $list['modules'][0]['writable'] === false, 'module list for Golf 5');
+check($status === 200 && count($list['modules']) === 2, 'module list for Golf 5');
 [$status, $keys] = call('GET', '/api/v1/coding/keys', null, $token);
 check($status === 200 && isset($keys['exchange'], $keys['signing']), 'public keys');
 
@@ -184,7 +187,7 @@ $big = $list['modules'][0]['features'] === 320 ? $list['modules'][0]['id'] : $li
 $opened = $status === 200 ? $client->open($reply, 'module', $stamp) : null;
 check(is_array($opened) && $opened['pages'] === 3 && count($opened['features']) === 20, 'encrypted, signed, paged module');
 $feature = $opened['features'][0] ?? [];
-check(!isset($feature['source'], $feature['source_file'], $feature['command_write']) && $feature['writable'] === false && $feature['command_read'] === '22 30 01', 'private fields stripped, writes disabled');
+check(!isset($feature['source'], $feature['source_file'], $feature['command_write']) && $feature['writable'] === true && $feature['command_read'] === '22 30 01', 'private fields stripped, feature writable, read command kept');
 
 $tampered = $reply;
 $tampered['payload'][10] = $tampered['payload'][10] === 'A' ? 'B' : 'A';
@@ -220,6 +223,61 @@ for ($i = 0; $i < 10; $i++) {
     $codes[] = $status;
 }
 check(in_array(429, $codes, true) && isset($headers['Retry-After']), 'login brute force throttled');
+
+
+// --- coding write flow: prepare -> write -> verify -> restore ----------------------------------
+$pdo->prepare('INSERT INTO users (login, password_hash, status, premium_until, max_devices, created_at) VALUES (?, ?, ?, ?, 3, 1)')
+    ->execute(['coder', Auth::hashPassword('dogru-parola-123'), 'active', $now + 86400]);
+$val = function (string $sql, array $args) use ($pdo) { $s = $pdo->prepare($sql); $s->execute($args); return $s->fetchColumn(); };
+[$status, $tokens] = call('POST', '/api/v1/auth/session', ['name' => 'coder', 'password' => 'dogru-parola-123', 'device' => $device(20)]);
+$token = $tokens['access_token'];
+[$status, $list] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => 'volkswagen-golf-5']);
+$writeModule = $list['modules'][0]['id'];
+$vin = 'WVWZZZ1KZ8W000001';
+$client = new Client(base64_decode($keys['exchange']), base64_decode($keys['signing']));
+
+[$req, $stamp] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 800, 'millivolts' => 14000], 'prepare', $now);
+[$status] = call('POST', '/api/v1/coding/prepare', $req, $token);
+check($status === 409, 'write refused while the engine runs');
+
+[$req, $stamp] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
+[$status, $reply] = call('POST', '/api/v1/coding/prepare', $req, $token);
+$plan = $status === 200 ? $client->open($reply, 'prepare', $stamp) : null;
+check(is_array($plan) && $plan['command'] === '2E 30 01 01 00' && $plan['expected'] === '0100', 'prepare derives the 2E write command and expected bytes');
+
+[$req] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => 'FF', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
+[$status] = call('POST', '/api/v1/coding/prepare', $req, $token);
+check($status === 400, 'value outside the feature options refused');
+
+[$req, $stamp] = $client->request(['operation' => $plan['operation'], 'observed' => '0000'], 'result', $now);
+[$status, $reply] = call('POST', '/api/v1/coding/result', $req, $token);
+check($status === 200 && $client->open($reply, 'result', $stamp)['state'] === 'failed', 'wrong re-read marks the write failed');
+
+[$req, $stamp] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
+$plan = $client->open(call('POST', '/api/v1/coding/prepare', $req, $token)[1], 'prepare', $stamp);
+[$req, $stamp] = $client->request(['operation' => $plan['operation'], 'observed' => '0100'], 'result', $now);
+[$status, $reply] = call('POST', '/api/v1/coding/result', $req, $token);
+check($status === 200 && $client->open($reply, 'result', $stamp)['state'] === 'verified', 'matching re-read verifies the write');
+check($val('SELECT state FROM coding_operations WHERE id = ?', [$plan['operation']]) === 'verified', 'operation stored as verified');
+check(!str_contains((string) $val('SELECT CAST(encrypted_snapshot AS TEXT) FROM coding_backups WHERE operation_id = ?', [$plan['operation']]), '0100'), 'backup stored encrypted');
+
+[$req, $stamp] = $client->request(['operation' => $plan['operation'], 'current' => '0100', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'restore', $now);
+[$status, $reply] = call('POST', '/api/v1/coding/restore', $req, $token);
+$undo = $status === 200 ? $client->open($reply, 'restore', $stamp) : null;
+check(is_array($undo) && $undo['command'] === '2E 30 01 00 00' && $undo['restore'] === true, 'restore returns the original bytes');
+
+[$req, $stamp] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
+call('POST', '/api/v1/coding/prepare', $req, $token);
+[$status] = call('POST', '/api/v1/coding/prepare', $req, $token);
+check($status === 409 || $status === 400, 'a prepare request id cannot be replayed');
+
+$pdo->prepare('INSERT INTO platforms (id, make, series) VALUES (900, ?, ?)')->execute(['VAG', 'SAFETY']);
+$pdo->prepare('INSERT INTO modules (id, platform_id, profile_key, ecu_module, feature_count, categories, payload, payload_sha256, imported_at) VALUES (900, 900, ?, ?, 1, ?, ?, ?, 1)')
+    ->execute(['airbag-key', 'AIRBAG_15', '{}', (\OBDeep\Crypto::fromConfig($config['keys']))->seal(json_encode(['features' => [['id' => 'f0', 'value_kind' => 'enum', 'label' => 'x', 'conditions' => [['did' => '1000', 'byte_index' => 0, 'bit_mask' => 'FF', 'value_kind' => 'enum', 'values' => [['value' => '01']]]]]]]), 'airbag-key'), hash('sha256', 'x', true)]);
+[$req] = $client->request(['module' => 900, 'feature' => 'f0', 'value' => '01', 'current' => '00', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
+[$status, $body] = call('POST', '/api/v1/coding/prepare', $req, $token);
+check($status === 403 && $body['error'] === 'safety_critical_module', 'airbag module stays read-only');
+
 
 exec('rm -rf ' . escapeshellarg($dir));
 printf("%d checks, %d failed\n", $checks, $failures);

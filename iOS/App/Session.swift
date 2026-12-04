@@ -494,4 +494,74 @@ final class Session: ObservableObject {
         garage.reports.removeValue(forKey: historyKey)
         report = nil
     }
+
+    // MARK: Coding write (car side)
+
+    struct CodingConditions {
+        let speed: Int
+        let rpm: Int
+        let millivolts: Int
+    }
+
+    enum CodingReadiness {
+        case ok(CodingConditions)
+        case blocked(String)
+    }
+
+    /// Returns the live preconditions, or a reason when coding must not proceed.
+    func codingReadiness() -> CodingReadiness {
+        guard connected, !working else { return .blocked(String(localized: "Önce araca bağlan.")) }
+        func live(_ pid: Int) -> Double? {
+            guard let sample = samples[pid], Date().timeIntervalSince(sample.date) < 6 else { return nil }
+            return sample.value
+        }
+        let speed = Int((live(13) ?? 0).rounded())
+        let rpm = Int((live(12) ?? 0).rounded())
+        guard speed == 0 else { return .blocked(String(localized: "Araç hareket halinde. Kodlama için araç durmalı.")) }
+        guard rpm == 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
+        let mv = Int(((voltage ?? 0) * 1000).rounded())
+        guard (11500...15500).contains(mv) else { return .blocked(String(localized: "Akü voltajı kodlama için uygun değil.")) }
+        return .ok(CodingConditions(speed: speed, rpm: rpm, millivolts: mv))
+    }
+
+    /// Reads one data identifier from a module. Pauses live polling, sets the module header, restores it after.
+    func codingRead(module: CodingModule, read: String, did: String) async throws -> [UInt8] {
+        try await codingSession(module: module) {
+            let raw = try await self.adapter.command(read, seconds: 6)
+            return try UDS.payload(raw, service: 0x62, did: did)
+        }
+    }
+
+    /// Reads current, sends the server's write command, re-reads, and returns the observed bytes.
+    func codingWrite(module: CodingModule, command: String, did: String) async throws -> [UInt8] {
+        try await codingSession(module: module) {
+            let reply = try await self.adapter.command(command, seconds: 8)
+            _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected
+            let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
+            return try UDS.payload(back, service: 0x62, did: did)
+        }
+    }
+
+    /// Sets the module request/response header for the duration of `work`, then restores functional addressing.
+    private func codingSession<T>(module: CodingModule, _ work: () async throws -> T) async throws -> T {
+        guard connected else { throw OBDError.disconnected }
+        let address = (module.address ?? "").filter(\.isHexDigit)
+        guard address.count == 3 else { throw OBDError.unsupported } // 11-bit ISO 15765-4; 29-bit needs on-car work
+        poller?.cancel()
+        defer { if foreground, connected { startPolling(epoch) } }
+        _ = try await adapter.command("ATSH " + address, seconds: 3)
+        if let response = module.response?.filter(\.isHexDigit), response.count == 3 {
+            _ = try await adapter.command("ATCRA " + response, seconds: 3)
+        }
+        let result: T
+        do { result = try await work() }
+        catch {
+            _ = try? await adapter.command("ATCRA", seconds: 3)
+            _ = try? await adapter.command("ATSH 7DF", seconds: 3)
+            throw error
+        }
+        _ = try? await adapter.command("ATCRA", seconds: 3)
+        _ = try? await adapter.command("ATSH 7DF", seconds: 3)
+        return result
+    }
 }

@@ -4,15 +4,19 @@ declare(strict_types=1);
 namespace OBDeep;
 
 /**
- * Coding catalogue. Only premium accounts on a registered device can read it, one module at a time,
- * with daily quotas. Module contents are stored encrypted and travel inside signed, encrypted envelopes.
- * ECU write commands never leave the server.
+ * Coding catalogue and write flow. Premium accounts on a registered device read modules (quota-limited) and,
+ * for a chosen feature, get a computed UDS write: the server derives the WriteDataByIdentifier (0x2E) command
+ * from the feature's read command and the bytes the app read from the ECU, stores an encrypted before/after
+ * backup, and returns it inside a signed, encrypted envelope. The app writes it to the ECU and reports the
+ * re-read for verification. Safety-critical modules (airbag, ABS/ESP, steering) stay read-only.
  */
 final class Coding
 {
     private const PAGE = 150;
-    /** Fields that stay on the server. */
+    /** Fields the catalogue keeps on the server (provenance only; the write is derived, not taken from here). */
     private const PRIVATE_FIELDS = ['source', 'source_repo', 'source_file', 'module_ref', 'command_write', 'cafd_id'];
+    private const WRITE_TTL = 120;
+    private const SAFETY = '/AIRBAG|SRS|_03|ABS|ESP|ESC|BRAKE|FREN|STEER|DIREKSIYON|\bEPS\b|\bSAS\b|RESTRAINT|ACSM/i';
 
     public function __construct(private readonly Db $db, private readonly Crypto $crypto, private readonly Guard $guard, private readonly array $limits)
     {
@@ -89,11 +93,15 @@ final class Coding
         $this->meter($userId, (int) $module['id'], (int) $module['platform_id'], $now);
 
         $data = json_decode($this->crypto->open((string) $module['payload'], (string) $module['profile_key']), true, 64, JSON_THROW_ON_ERROR);
-        $features = array_map(static function (array $feature): array {
+        $safety = (bool) preg_match(self::SAFETY, (string) $module['ecu_module']);
+        $features = array_map(static function (array $feature) use ($safety): array {
             foreach (self::PRIVATE_FIELDS as $field) {
                 unset($feature[$field]);
             }
-            $feature['writable'] = false;
+            // The app may attempt a write unless the module is safety-critical or the feature kind is not writable.
+            // Where the car's own ECU needs dealer/SFD authorisation it simply refuses the write; that is reported.
+            $feature['writable'] = !$safety && in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true)
+                && is_array($feature['conditions'][0] ?? null);
             return $feature;
         }, $data['features'] ?? []);
         $pages = max(1, (int) ceil(count($features) / self::PAGE));
@@ -106,6 +114,220 @@ final class Coding
             'features' => array_slice($features, $page * self::PAGE, self::PAGE),
         ];
         return $this->crypto->sealResponse($reply, 'module', $peer, $stamp);
+    }
+
+    // MARK: write flow
+
+    /**
+     * Prepare a write. Encrypted request:
+     *   {module:int, feature:string, value:"HH"(hex target), current:"HH.."(data block the app read via 22),
+     *    vin:"...", speed:int, rpm:int, millivolts:int}
+     * Returns an encrypted, signed envelope: {operation, did, command, expected, label}. The app sends `command`
+     * to the ECU, re-reads with `22 did`, and calls /result with the observed data.
+     */
+    public function prepare(array $context, array $body, int $now): array
+    {
+        $this->requirePremium($context, $now);
+        [$peer, $stamp, $message] = $this->crypto->openRequest($body, 'prepare', $now);
+        $feature = $this->locateFeature($message);
+        $condition = $feature['conditions'][0];
+        $this->checkPreconditions($message);
+
+        $value = self::hexBytes($message['value'] ?? null, 1, 32);
+        $current = self::hexBytes($message['current'] ?? null, 1, 512);
+        if ($value === null || $current === null || !$this->allowedValue($condition, $message['value'])) {
+            throw new ApiError(400, 'invalid_coding_value');
+        }
+        $patched = $this->patch($current, $condition, $value);
+        if ($patched === $current) {
+            throw new ApiError(409, 'unchanged');
+        }
+        return $this->allocate($context, $peer, $stamp, (int) $message['module'], (string) ($message['vin'] ?? ''), $feature, $current, $patched, false, $now);
+    }
+
+    /** Re-apply the original bytes of a verified operation. Request: {operation, vin, speed, rpm, millivolts}. */
+    public function restore(array $context, array $body, int $now): array
+    {
+        $this->requirePremium($context, $now);
+        [$peer, $stamp, $message] = $this->crypto->openRequest($body, 'restore', $now);
+        $this->checkPreconditions($message);
+        $source = $message['operation'] ?? '';
+        $row = is_string($source) ? $this->db->one(
+            "SELECT o.* FROM coding_operations o WHERE o.id = ? AND o.user_id = ? AND o.state = 'verified'",
+            [$source, (int) $context['user']['id']]) : null;
+        if ($row === null) {
+            throw new ApiError(404, 'backup_not_found');
+        }
+        $backup = $this->backup($source);
+        $feature = $this->locateFeature(['module' => (int) $row['module_id'], 'feature' => $row['feature_id']]);
+        $current = self::hexBytes($message['current'] ?? null, 1, 512);
+        if ($current === null || bin2hex($current) !== $backup['target']) {
+            throw new ApiError(409, 'restore_value_changed');
+        }
+        return $this->allocate($context, $peer, $stamp, (int) $row['module_id'], (string) ($message['vin'] ?? ''), $feature, $current, hex2bin($backup['original']), true, $now);
+    }
+
+    /** Verify the write. Request: {operation, observed:"HH.."}. Compares the re-read with the expected bytes. */
+    public function result(array $context, array $body, int $now): array
+    {
+        [$peer, $stamp, $message] = $this->crypto->openRequest($body, 'result', $now);
+        $source = $message['operation'] ?? '';
+        $observed = self::hexBytes($message['observed'] ?? null, 1, 512);
+        $row = is_string($source) ? $this->db->one(
+            'SELECT * FROM coding_operations WHERE id = ? AND user_id = ?', [$source, (int) $context['user']['id']]) : null;
+        if ($row === null || !hash_equals($row['client_key'], $peer)) {
+            throw new ApiError(404, 'operation_not_found');
+        }
+        if ($row['state'] !== 'prepared' || $now > (int) $row['expires_at'] + 90) {
+            throw new ApiError(409, 'operation_expired');
+        }
+        $state = 'failed';
+        if ($observed !== null && hash_equals($row['expected_hash'], hash('sha256', $observed, true))) {
+            $state = 'verified';
+        } elseif ($observed === null && ($message['result'] ?? '') === 'unknown') {
+            $state = 'unknown';
+        }
+        $this->db->run('UPDATE coding_operations SET state = ? WHERE id = ?', [$state, $source]);
+        $this->guard->event($state === 'verified' ? 'low' : 'medium', 'coding_write_' . $state, (int) $context['user']['id'], $row['feature_id']);
+        return $this->crypto->sealResponse(['operation' => $source, 'state' => $state], 'result', $peer, $stamp);
+    }
+
+    /** Store the backup and return the signed, encrypted write envelope. */
+    private function allocate(array $context, string $peer, string $stamp, int $moduleId, string $vin, array $feature, string $original, string $patched, bool $isRestore, int $now): array
+    {
+        $condition = $feature['conditions'][0];
+        $did = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $condition['did']));
+        if (strlen($did) !== 4) {
+            throw new ApiError(503, 'invalid_feature_definition');
+        }
+        $operation = self::uuid($stamp);
+        $command = '2E ' . substr($did, 0, 2) . ' ' . substr($did, 2, 2) . ' ' . strtoupper(wordwrap(bin2hex($patched), 2, ' ', true));
+        $stage = $isRestore ? 'restore' : 'prepare';
+        $inserted = $this->db->run(
+            "INSERT INTO coding_operations (id, session_id, user_id, module_id, feature_id, vehicle_hash, client_key, expected_hash, created_at, expires_at, state, is_restore)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', ? WHERE NOT EXISTS (SELECT 1 FROM coding_operations WHERE id = ?)",
+            [$operation, (int) $context['session'], (int) $context['user']['id'], $moduleId, (string) $feature['id'],
+             $this->vehicleHash($vin), $peer, hash('sha256', $patched, true), $now, $now + self::WRITE_TTL, $isRestore ? 1 : 0, $operation]);
+        if ($inserted->rowCount() !== 1) {
+            throw new ApiError(409, 'request_already_used');
+        }
+        $snapshot = json_encode(['original' => bin2hex($original), 'target' => bin2hex($patched)], JSON_THROW_ON_ERROR);
+        $this->db->run('INSERT INTO coding_backups (operation_id, encrypted_snapshot) VALUES (?, ?)',
+            [$operation, $this->crypto->seal($snapshot, 'operation:' . $operation)]);
+        $this->guard->event('low', $isRestore ? 'coding_restore_prepared' : 'coding_write_prepared', (int) $context['user']['id'], (string) $feature['id']);
+        return $this->crypto->sealResponse([
+            'operation' => $operation,
+            'did' => $did,
+            'command' => $command,
+            'expected' => strtoupper(bin2hex($patched)),
+            'read' => strtoupper(str_replace(' ', '', (string) $condition['command_read'])),
+            'label' => (string) ($feature['label'] ?? ''),
+            'expires_in' => self::WRITE_TTL,
+            'restore' => $isRestore,
+        ], $stage, $peer, $stamp);
+    }
+
+    private function locateFeature(array $message): array
+    {
+        $moduleId = $message['module'] ?? null;
+        $featureId = $message['feature'] ?? null;
+        if (!is_int($moduleId) || !is_string($featureId) || strlen($featureId) > 80) {
+            throw new ApiError(400, 'invalid_module_request');
+        }
+        $module = $this->db->one('SELECT ecu_module, profile_key, payload FROM modules WHERE id = ?', [$moduleId]);
+        if ($module === null) {
+            throw new ApiError(404, 'module_not_found');
+        }
+        if (preg_match(self::SAFETY, (string) $module['ecu_module'])) {
+            throw new ApiError(403, 'safety_critical_module');
+        }
+        $data = json_decode($this->crypto->open((string) $module['payload'], (string) $module['profile_key']), true, 64, JSON_THROW_ON_ERROR);
+        foreach ($data['features'] ?? [] as $feature) {
+            if (($feature['id'] ?? null) === $featureId) {
+                if (!in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true) || !is_array($feature['conditions'][0] ?? null)) {
+                    throw new ApiError(409, 'feature_not_writable');
+                }
+                return $feature;
+            }
+        }
+        throw new ApiError(404, 'feature_not_found');
+    }
+
+    /** Patch the data block: replace `value` bytes at byte_index, applying bit_mask for single-byte masked writes. */
+    private function patch(string $current, array $condition, string $value): string
+    {
+        $index = (int) ($condition['byte_index'] ?? -1);
+        if ($index < 0 || $index + strlen($value) > strlen($current)) {
+            throw new ApiError(409, 'unexpected_ecu_length');
+        }
+        $bytes = $current;
+        if (strlen($value) === 1 && isset($condition['bit_mask'])) {
+            $mask = hexdec((string) $condition['bit_mask']) & 0xFF;
+            $bytes[$index] = chr((ord($current[$index]) & ~$mask) | (ord($value) & $mask));
+        } else {
+            for ($i = 0; $i < strlen($value); $i++) {
+                $bytes[$index + $i] = $value[$i];
+            }
+        }
+        return $bytes;
+    }
+
+    private function allowedValue(array $condition, mixed $raw): bool
+    {
+        $value = strtoupper((string) $raw);
+        $kind = $condition['value_kind'] ?? '';
+        if ($kind === 'enum') {
+            foreach ($condition['values'] ?? [] as $option) {
+                if (strtoupper((string) ($option['value'] ?? '')) === $value) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        $allowed = array_map('strtoupper', array_filter([$condition['value_on'] ?? null, $condition['value_off'] ?? null, '00'], 'is_string'));
+        return in_array($value, $allowed, true);
+    }
+
+    private function checkPreconditions(array $message): void
+    {
+        $mv = $message['millivolts'] ?? null;
+        if (($message['speed'] ?? null) !== 0 || ($message['rpm'] ?? null) !== 0 || !is_int($mv) || $mv < 11500 || $mv > 15500) {
+            throw new ApiError(409, 'preconditions_failed');
+        }
+    }
+
+    private function vehicleHash(string $vin): string
+    {
+        return hash('sha256', 'obdeep/vin/' . strtoupper($vin), true);
+    }
+
+    private function backup(string $operation): array
+    {
+        $row = $this->db->one('SELECT encrypted_snapshot FROM coding_backups WHERE operation_id = ?', [$operation]);
+        if ($row === null) {
+            throw new ApiError(404, 'backup_not_found');
+        }
+        return json_decode($this->crypto->open((string) $row['encrypted_snapshot'], 'operation:' . $operation), true, 8, JSON_THROW_ON_ERROR);
+    }
+
+    private static function hexBytes(mixed $value, int $min, int $max): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $clean = strtoupper(preg_replace('/\s+/', '', $value));
+        if (!preg_match('/^(?:[0-9A-F]{2})+$/', $clean) || strlen($clean) / 2 < $min || strlen($clean) / 2 > $max) {
+            return null;
+        }
+        return hex2bin($clean);
+    }
+
+    private static function uuid(string $stamp): string
+    {
+        $b = str_pad(substr($stamp, 0, 16), 16, "\0");
+        $b[6] = chr((ord($b[6]) & 0x0F) | 0x40);
+        $b[8] = chr((ord($b[8]) & 0x3F) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
     }
 
     /**

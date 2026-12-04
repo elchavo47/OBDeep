@@ -46,6 +46,9 @@ final class App
                 'GET /api/v1/coding/keys' => (static fn(array $session): array => $coding->keys())($auth->require($bearer, $now)),
                 'GET /api/v1/coding/modules' => $coding->modules($auth->require($bearer, $now), $query, $now),
                 'POST /api/v1/coding/module' => $coding->module($auth->require($bearer, $now), $body, $now),
+                'POST /api/v1/coding/prepare' => $coding->prepare($auth->require($bearer, $now), $body, $now),
+                'POST /api/v1/coding/result' => $coding->result($auth->require($bearer, $now), $body, $now),
+                'POST /api/v1/coding/restore' => $coding->restore($auth->require($bearer, $now), $body, $now),
                 default => throw new ApiError(404, 'not_found'),
             };
             return [200, $headers, $result];
