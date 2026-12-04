@@ -89,7 +89,7 @@ final class Installer
 
     private function check(): string
     {
-        $files = glob($this->dataDir . '/*.sql') ?: [];
+        $files = glob($this->dataDir . '/*.sql.php') ?: [];
         $checks = [
             ['PHP 8.1 veya üstü', PHP_VERSION_ID >= 80100, PHP_VERSION],
             ['sodium, openssl, pdo_mysql, mbstring', extension_loaded('sodium') && extension_loaded('openssl') && extension_loaded('pdo_mysql') && extension_loaded('mbstring'), ''],
@@ -97,7 +97,7 @@ final class Installer
             ['config klasörü yazılabilir', is_writable($this->configDir), $this->configDir],
             ['Anahtarlar tanımlı', count(array_filter($this->config['keys'] ?? [])) === 4, ''],
             ['Kodlama verisi dosyaları', $files !== [], count($files) . ' dosya'],
-            ['Özel klasör web kökü dışında', !str_starts_with(realpath($this->root) ?: '', realpath((string) ($this->server['DOCUMENT_ROOT'] ?? '/nonexistent')) ?: '/nonexistent'), 'önerilir'],
+            ['Özel klasör korumalı', is_file($this->root . '/index.php') && is_file($this->configDir . '/index.php') && is_file($this->root . '/data/import/index.php'), 'her klasörde 403 dönen index.php'],
         ];
         $ok = $checks[0][1] && $checks[1][1] && $checks[3][1] && $checks[4][1] && $checks[5][1];
         return $this->page('Gereksinimler', '<section class="card">' . V::table(['Kontrol', 'Durum', 'Not'], array_map(static fn(array $c): array => [
@@ -157,7 +157,7 @@ final class Installer
     /** Runs the SQL chunk files a batch at a time (≈8 s per request) and resumes from the saved byte offset. */
     private function import(): array
     {
-        $files = glob($this->dataDir . '/*.sql') ?: [];
+        $files = glob($this->dataDir . '/*.sql.php') ?: [];
         sort($files);
         $stateFile = $this->configDir . '/install-state.json';
         $state = json_decode((string) @file_get_contents($stateFile), true) ?: ['file' => 0, 'offset' => 0];
@@ -172,7 +172,7 @@ final class Installer
         $db->pdo->beginTransaction();
         while (microtime(true) - $started < 8 && ($line = fgets($handle)) !== false) {
             $line = trim($line);
-            if ($line !== '') {
+            if ($line !== '' && !str_starts_with($line, '<?php')) {
                 $db->pdo->exec($line);
             }
         }

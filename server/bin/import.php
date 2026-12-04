@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Imports the coding profiles (one JSON file per ECU module) and the vehicle map.
  *
  *   php bin/import.php --profiles=/path/to/profiles            # writes straight into the configured database
- *   php bin/import.php --profiles=/path/to/profiles --sql=out  # writes out/NNN.sql chunks for phpMyAdmin instead
+ *   php bin/import.php --profiles=/path/to/profiles --sql=out  # writes out/NNN.sql.php chunks for the web installer
  *
  * The catalogue tables (generations, platforms, generation_platforms, modules) are replaced as a whole.
  * Module contents are gzip-compressed and AES-256-GCM encrypted with keys.storage from config.php,
@@ -104,9 +104,10 @@ final class SqlSink implements Sink
             if ($this->file !== null) {
                 fclose($this->file);
             }
-            $this->file = fopen(sprintf('%s/%03d.sql', $this->directory, ++$this->part), 'wb');
+            // .php with an exit guard: even a server that ignores .htaccess will not hand the file out.
+            $this->file = fopen(sprintf('%s/%03d.sql.php', $this->directory, ++$this->part), 'wb');
             $this->size = 0;
-            fwrite($this->file, "SET NAMES utf8mb4;\n");
+            fwrite($this->file, "<?php exit; ?>\nSET NAMES utf8mb4;\n");
         }
         fwrite($this->file, $sql);
         $this->size += strlen($sql);

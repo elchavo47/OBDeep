@@ -9,7 +9,9 @@ $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/
 $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
 // Installed in a sub-folder (e.g. /api/index.php): strip that folder from the path.
 $base = str_ends_with($script, '.php') ? rtrim(str_replace('\\', '/', dirname($script)), '/') : '';
-if ($base !== '' && str_starts_with($path, $base . '/')) {
+if ($script !== '' && str_starts_with($path, $script . '/')) {
+    $path = substr($path, strlen($script));
+} elseif ($base !== '' && str_starts_with($path, $base . '/')) {
     $path = substr($path, strlen($base));
 }
 [$status, $headers, $body] = (new OBDeep\App(obdeep_config()))->handle(
