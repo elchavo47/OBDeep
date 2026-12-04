@@ -15,8 +15,11 @@ struct Vehicle: Identifiable, Codable {
     var redline = ""
     var favorite = false
     var vin: String?
+    /// Coding catalogue generation (VehicleCatalog.json / server generations.id) and its display name.
+    var catalogID: String?
+    var catalogName: String?
     var title: String { name.isEmpty ? "\(brand) \(model)" : name }
-    var subtitle: String { [brand, model, year, platform].filter { !$0.isEmpty }.joined(separator: " · ") }
+    var subtitle: String { [brand, catalogName ?? model, year, platform].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
 struct DiagnosticCode: Identifiable, Codable, Hashable {

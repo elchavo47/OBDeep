@@ -18,6 +18,18 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v
 
+  php-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: sodium, openssl, pdo_sqlite, mbstring
+      - run: for f in server/src/*.php server/bin/*.php server/public/index.php; do php -l "$f"; done
+      - run: php server/tests/run.php
+      - run: php server/tests/admin.php
+
   swift-core:
     runs-on: ubuntu-24.04
     steps:

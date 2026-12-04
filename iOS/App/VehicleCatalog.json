@@ -1,514 +1,2767 @@
 {
- "version": 1,
+ "version": 2,
  "makes": [
   {
    "name": "Alfa Romeo",
    "models": [
-    "Giulia",
-    "Giulietta",
-    "MiTo",
-    "Stelvio",
-    "Tonale"
-   ]
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-alfa-romeo",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "ZAR"
+   ],
+   "generic": "generic-alfa-romeo"
   },
   {
    "name": "Audi",
    "models": [
-    "A1",
-    "A3",
-    "A4",
-    "A5",
-    "A6",
-    "A7",
-    "A8",
-    "e-tron",
-    "Q2",
-    "Q3",
-    "Q4 e-tron",
-    "Q5",
-    "Q7",
-    "Q8",
-    "TT"
-   ]
+    {
+     "name": "A1",
+     "generations": [
+      {
+       "id": "audi-a1-8x",
+       "name": "A1 (8X)",
+       "years": "2010–2018",
+       "vin": [
+        "8X"
+       ]
+      },
+      {
+       "id": "audi-a1-gb",
+       "name": "A1 (GB)",
+       "years": "2018–",
+       "vin": [
+        "GB"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "A3",
+     "generations": [
+      {
+       "id": "audi-a3-8p",
+       "name": "A3 (8P)",
+       "years": "2003–2012",
+       "vin": [
+        "8P"
+       ]
+      },
+      {
+       "id": "audi-a3-8v",
+       "name": "A3 (8V)",
+       "years": "2012–2020",
+       "vin": [
+        "8V"
+       ]
+      },
+      {
+       "id": "audi-a3-8y",
+       "name": "A3 (8Y)",
+       "years": "2020–",
+       "vin": [
+        "GY"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "A4",
+     "generations": [
+      {
+       "id": "audi-a4-b8",
+       "name": "A4 (B8)",
+       "years": "2007–2015",
+       "vin": [
+        "8K"
+       ]
+      },
+      {
+       "id": "audi-a4-b9",
+       "name": "A4 (B9)",
+       "years": "2015–",
+       "vin": [
+        "8W"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "A5",
+     "generations": [
+      {
+       "id": "audi-a5-8t",
+       "name": "A5 (8T)",
+       "years": "2007–2016",
+       "vin": [
+        "8T"
+       ]
+      },
+      {
+       "id": "audi-a5-f5",
+       "name": "A5 (F5)",
+       "years": "2016–",
+       "vin": [
+        "F5"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "A6",
+     "generations": [
+      {
+       "id": "audi-a6-c6",
+       "name": "A6 (C6)",
+       "years": "2004–2011",
+       "vin": [
+        "4F"
+       ]
+      },
+      {
+       "id": "audi-a6-c7",
+       "name": "A6 (C7)",
+       "years": "2011–2018",
+       "vin": [
+        "4G"
+       ]
+      },
+      {
+       "id": "audi-a6-c8",
+       "name": "A6 (C8)",
+       "years": "2018–",
+       "vin": [
+        "4A"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "A7",
+     "generations": [
+      {
+       "id": "audi-a7-c7",
+       "name": "A7 (C7)",
+       "years": "2010–2018",
+       "vin": [
+        "4G"
+       ]
+      },
+      {
+       "id": "audi-a7-c8",
+       "name": "A7 (C8)",
+       "years": "2018–",
+       "vin": [
+        "4K"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "A8",
+     "generations": [
+      {
+       "id": "audi-a8-d4",
+       "name": "A8 (D4)",
+       "years": "2010–2017",
+       "vin": [
+        "4H"
+       ]
+      },
+      {
+       "id": "audi-a8-d5",
+       "name": "A8 (D5)",
+       "years": "2017–",
+       "vin": [
+        "4N"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "e-tron",
+     "generations": [
+      {
+       "id": "audi-e-tron",
+       "name": "e-tron",
+       "years": "2018–",
+       "vin": [
+        "GE"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Q2",
+     "generations": [
+      {
+       "id": "audi-q2",
+       "name": "Q2",
+       "years": "2016–",
+       "vin": [
+        "GA"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Q3",
+     "generations": [
+      {
+       "id": "audi-q3-8u",
+       "name": "Q3 (8U)",
+       "years": "2011–2018",
+       "vin": [
+        "8U"
+       ]
+      },
+      {
+       "id": "audi-q3-f3",
+       "name": "Q3 (F3)",
+       "years": "2018–",
+       "vin": [
+        "F3"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Q5",
+     "generations": [
+      {
+       "id": "audi-q5-8r",
+       "name": "Q5 (8R)",
+       "years": "2008–2017",
+       "vin": [
+        "8R"
+       ]
+      },
+      {
+       "id": "audi-q5-fy",
+       "name": "Q5 (FY)",
+       "years": "2017–",
+       "vin": [
+        "FY"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Q7",
+     "generations": [
+      {
+       "id": "audi-q7-4l",
+       "name": "Q7 (4L)",
+       "years": "2006–2015",
+       "vin": [
+        "4L"
+       ]
+      },
+      {
+       "id": "audi-q7-4m",
+       "name": "Q7 (4M)",
+       "years": "2015–",
+       "vin": [
+        "4M"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Q8",
+     "generations": [
+      {
+       "id": "audi-q8",
+       "name": "Q8",
+       "years": "2018–",
+       "vin": [
+        "4M"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "TT",
+     "generations": [
+      {
+       "id": "audi-tt-8j",
+       "name": "TT (8J)",
+       "years": "2006–2014",
+       "vin": [
+        "8J"
+       ]
+      },
+      {
+       "id": "audi-tt-8s",
+       "name": "TT (8S)",
+       "years": "2014–2023",
+       "vin": [
+        "FV"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-audi",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WAU",
+    "WA1",
+    "WUA",
+    "TRU"
+   ],
+   "vinModel": [
+    6,
+    2
+   ],
+   "generic": "generic-audi"
   },
   {
    "name": "BMW",
    "models": [
-    "1 Serisi",
-    "2 Serisi",
-    "3 Serisi",
-    "4 Serisi",
-    "5 Serisi",
-    "6 Serisi",
-    "7 Serisi",
-    "i4",
-    "iX",
-    "iX1",
-    "X1",
-    "X2",
-    "X3",
-    "X4",
-    "X5",
-    "X6",
-    "X7",
-    "Z4"
-   ]
-  },
-  {
-   "name": "BYD",
-   "models": [
-    "Atto 3",
-    "Dolphin",
-    "Han",
-    "Seal",
-    "Seal U"
-   ]
-  },
-  {
-   "name": "Chery",
-   "models": [
-    "Omoda 5",
-    "Tiggo 7 Pro",
-    "Tiggo 8 Pro"
-   ]
-  },
-  {
-   "name": "Chevrolet",
-   "models": [
-    "Aveo",
-    "Captiva",
-    "Cruze",
-    "Kalos",
-    "Lacetti",
-    "Spark"
+    {
+     "name": "1 Serisi",
+     "generations": [
+      {
+       "id": "bmw-1-serisi-f20-f21",
+       "name": "1 Serisi (F20/F21)",
+       "years": "2011–2019"
+      }
+     ]
+    },
+    {
+     "name": "2 Serisi",
+     "generations": [
+      {
+       "id": "bmw-2-serisi-coupe-cabrio-f22-f23-f87",
+       "name": "2 Serisi Coupé/Cabrio (F22/F23/F87)",
+       "years": "2014–2021"
+      },
+      {
+       "id": "bmw-2-serisi-active-gran-tourer-f45-f46",
+       "name": "2 Serisi Active/Gran Tourer (F45/F46)",
+       "years": "2014–2021"
+      }
+     ]
+    },
+    {
+     "name": "3 Serisi",
+     "generations": [
+      {
+       "id": "bmw-3-serisi-f30-f31-f34",
+       "name": "3 Serisi (F30/F31/F34)",
+       "years": "2012–2019"
+      },
+      {
+       "id": "bmw-3-serisi-g20-g21",
+       "name": "3 Serisi (G20/G21)",
+       "years": "2019–"
+      }
+     ]
+    },
+    {
+     "name": "4 Serisi",
+     "generations": [
+      {
+       "id": "bmw-4-serisi-f32-f33-f36",
+       "name": "4 Serisi (F32/F33/F36)",
+       "years": "2013–2020"
+      }
+     ]
+    },
+    {
+     "name": "5 Serisi",
+     "generations": [
+      {
+       "id": "bmw-5-serisi-f10-f11",
+       "name": "5 Serisi (F10/F11)",
+       "years": "2010–2017"
+      },
+      {
+       "id": "bmw-5-serisi-gt-f07",
+       "name": "5 Serisi GT (F07)",
+       "years": "2009–2017"
+      },
+      {
+       "id": "bmw-5-serisi-g30-g31",
+       "name": "5 Serisi (G30/G31)",
+       "years": "2017–2023"
+      }
+     ]
+    },
+    {
+     "name": "6 Serisi",
+     "generations": [
+      {
+       "id": "bmw-6-serisi-f06-f12-f13",
+       "name": "6 Serisi (F06/F12/F13)",
+       "years": "2011–2018"
+      }
+     ]
+    },
+    {
+     "name": "7 Serisi",
+     "generations": [
+      {
+       "id": "bmw-7-serisi-f01-f02",
+       "name": "7 Serisi (F01/F02)",
+       "years": "2008–2015"
+      },
+      {
+       "id": "bmw-7-serisi-g11-g12",
+       "name": "7 Serisi (G11/G12)",
+       "years": "2015–2022"
+      }
+     ]
+    },
+    {
+     "name": "8 Serisi",
+     "generations": [
+      {
+       "id": "bmw-8-serisi-g14-g15-g16",
+       "name": "8 Serisi (G14/G15/G16)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "i3",
+     "generations": [
+      {
+       "id": "bmw-i3-i01",
+       "name": "i3 (I01)",
+       "years": "2013–2022"
+      }
+     ]
+    },
+    {
+     "name": "X1",
+     "generations": [
+      {
+       "id": "bmw-x1-f48",
+       "name": "X1 (F48)",
+       "years": "2015–2022"
+      }
+     ]
+    },
+    {
+     "name": "X3",
+     "generations": [
+      {
+       "id": "bmw-x3-f25",
+       "name": "X3 (F25)",
+       "years": "2010–2017"
+      },
+      {
+       "id": "bmw-x3-g01",
+       "name": "X3 (G01)",
+       "years": "2017–"
+      }
+     ]
+    },
+    {
+     "name": "X4",
+     "generations": [
+      {
+       "id": "bmw-x4-f26",
+       "name": "X4 (F26)",
+       "years": "2014–2018"
+      },
+      {
+       "id": "bmw-x4-g02",
+       "name": "X4 (G02)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "X5",
+     "generations": [
+      {
+       "id": "bmw-x5-f15",
+       "name": "X5 (F15)",
+       "years": "2013–2018"
+      },
+      {
+       "id": "bmw-x5-g05",
+       "name": "X5 (G05)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "X6",
+     "generations": [
+      {
+       "id": "bmw-x6-f16",
+       "name": "X6 (F16)",
+       "years": "2014–2019"
+      }
+     ]
+    },
+    {
+     "name": "X7",
+     "generations": [
+      {
+       "id": "bmw-x7-g07",
+       "name": "X7 (G07)",
+       "years": "2019–"
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WBA",
+    "WBS",
+    "WBX",
+    "WBY",
+    "WB1"
    ]
   },
   {
    "name": "Citroën",
    "models": [
-    "Berlingo",
-    "C-Elysée",
-    "C3",
-    "C3 Aircross",
-    "C4",
-    "C4 Picasso",
-    "C4 X",
-    "C5 Aircross",
-    "Jumper",
-    "Jumpy",
-    "Nemo"
-   ]
+    {
+     "name": "Berlingo",
+     "generations": [
+      {
+       "id": "citroën-berlingo-b9",
+       "name": "Berlingo (B9)",
+       "years": "2008–2018"
+      },
+      {
+       "id": "citroën-berlingo-k9",
+       "name": "Berlingo (K9)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "C-Elysée",
+     "generations": [
+      {
+       "id": "citroën-c-elysee",
+       "name": "C-Elysée",
+       "years": "2012–"
+      }
+     ]
+    },
+    {
+     "name": "Jumpy",
+     "generations": [
+      {
+       "id": "citroën-jumpy-k0",
+       "name": "Jumpy (K0)",
+       "years": "2016–"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-citroen",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "VF7",
+    "VR7"
+   ],
+   "generic": "generic-citroen"
   },
   {
    "name": "Cupra",
    "models": [
-    "Born",
-    "Formentor",
-    "Leon"
-   ]
+    {
+     "name": "Born",
+     "generations": [
+      {
+       "id": "cupra-born",
+       "name": "Born",
+       "years": "2021–",
+       "vin": [
+        "K1"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Formentor",
+     "generations": [
+      {
+       "id": "cupra-formentor",
+       "name": "Formentor",
+       "years": "2020–",
+       "vin": [
+        "KM"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-cupra",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "VSS"
+   ],
+   "vinModel": [
+    6,
+    2
+   ],
+   "generic": "generic-cupra"
   },
   {
    "name": "Dacia",
    "models": [
-    "Dokker",
-    "Duster",
-    "Jogger",
-    "Lodgy",
-    "Logan",
-    "Sandero",
-    "Sandero Stepway",
-    "Spring"
-   ]
-  },
-  {
-   "name": "DS",
-   "models": [
-    "DS 3",
-    "DS 4",
-    "DS 7"
-   ]
+    {
+     "name": "Duster",
+     "generations": [
+      {
+       "id": "dacia-duster",
+       "name": "Duster",
+       "years": "2010–2017"
+      }
+     ]
+    },
+    {
+     "name": "Logan",
+     "generations": [
+      {
+       "id": "dacia-logan-1",
+       "name": "Logan 1",
+       "years": "2004–2012"
+      }
+     ]
+    },
+    {
+     "name": "Sandero",
+     "generations": [
+      {
+       "id": "dacia-sandero-2-logan-2",
+       "name": "Sandero 2 / Logan 2",
+       "years": "2012–2020"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-dacia",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "UU1",
+    "UU3"
+   ],
+   "generic": "generic-dacia"
   },
   {
    "name": "Fiat",
    "models": [
-    "500",
-    "500X",
-    "Albea",
-    "Bravo",
-    "Doblo",
-    "Ducato",
-    "Egea",
-    "Egea Cross",
-    "Fiorino",
-    "Freemont",
-    "Fullback",
-    "Grande Punto",
-    "Linea",
-    "Palio",
-    "Panda",
-    "Punto",
-    "Siena",
-    "Tipo"
-   ]
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-fiat",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "ZFA",
+    "ZFB",
+    "ZFC"
+   ],
+   "generic": "generic-fiat"
   },
   {
    "name": "Ford",
    "models": [
-    "C-Max",
-    "EcoSport",
-    "Fiesta",
-    "Focus",
-    "Kuga",
-    "Mondeo",
-    "Mustang",
-    "Puma",
-    "Ranger",
-    "S-Max",
-    "Tourneo Connect",
-    "Tourneo Courier",
-    "Tourneo Custom",
-    "Transit",
-    "Transit Connect",
-    "Transit Courier",
-    "Transit Custom"
-   ]
-  },
-  {
-   "name": "Honda",
-   "models": [
-    "Accord",
-    "City",
-    "Civic",
-    "CR-V",
-    "HR-V",
-    "Jazz",
-    "ZR-V"
-   ]
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-ford",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WF0",
+    "NM0",
+    "1FA",
+    "1FM",
+    "3FA"
+   ],
+   "generic": "generic-ford"
   },
   {
    "name": "Hyundai",
    "models": [
-    "Accent",
-    "Accent Blue",
-    "Accent Era",
-    "Bayon",
-    "Elantra",
-    "Getz",
-    "i10",
-    "i20",
-    "i30",
-    "Ioniq",
-    "Ioniq 5",
-    "ix35",
-    "Kona",
-    "Santa Fe",
-    "Staria",
-    "Tucson"
-   ]
-  },
-  {
-   "name": "Isuzu",
-   "models": [
-    "D-Max"
-   ]
-  },
-  {
-   "name": "Jeep",
-   "models": [
-    "Avenger",
-    "Cherokee",
-    "Compass",
-    "Grand Cherokee",
-    "Renegade",
-    "Wrangler"
-   ]
+    {
+     "name": "Elantra",
+     "generations": [
+      {
+       "id": "hyundai-elantra-hd",
+       "name": "Elantra (HD)",
+       "years": "2006–2011"
+      }
+     ]
+    },
+    {
+     "name": "H-1",
+     "generations": [
+      {
+       "id": "hyundai-h-1-starex-tq",
+       "name": "H-1 / Starex (TQ)",
+       "years": "2007–"
+      }
+     ]
+    },
+    {
+     "name": "i20",
+     "generations": [
+      {
+       "id": "hyundai-i20-pb",
+       "name": "i20 (PB)",
+       "years": "2008–2014"
+      }
+     ]
+    },
+    {
+     "name": "i30",
+     "generations": [
+      {
+       "id": "hyundai-i30-fd",
+       "name": "i30 (FD)",
+       "years": "2007–2012"
+      }
+     ]
+    },
+    {
+     "name": "Santa Fe",
+     "generations": [
+      {
+       "id": "hyundai-santa-fe-cm",
+       "name": "Santa Fe (CM)",
+       "years": "2006–2012"
+      }
+     ]
+    },
+    {
+     "name": "Sonata",
+     "generations": [
+      {
+       "id": "hyundai-sonata-nf",
+       "name": "Sonata (NF)",
+       "years": "2004–2010"
+      },
+      {
+       "id": "hyundai-sonata-yf",
+       "name": "Sonata (YF)",
+       "years": "2009–2014"
+      }
+     ]
+    },
+    {
+     "name": "Tucson",
+     "generations": [
+      {
+       "id": "hyundai-tucson-jm",
+       "name": "Tucson (JM)",
+       "years": "2004–2010"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-hyundai",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "KMH",
+    "NLH",
+    "TMA",
+    "KMF"
+   ],
+   "generic": "generic-hyundai"
   },
   {
    "name": "Kia",
    "models": [
-    "Ceed",
-    "Cerato",
-    "EV6",
-    "Niro",
-    "Picanto",
-    "Rio",
-    "Sorento",
-    "Sportage",
-    "Stinger",
-    "Stonic",
-    "XCeed"
-   ]
-  },
-  {
-   "name": "Land Rover",
-   "models": [
-    "Defender",
-    "Discovery",
-    "Discovery Sport",
-    "Range Rover",
-    "Range Rover Evoque",
-    "Range Rover Sport",
-    "Range Rover Velar"
-   ]
-  },
-  {
-   "name": "Mazda",
-   "models": [
-    "2",
-    "3",
-    "6",
-    "CX-3",
-    "CX-30",
-    "CX-5"
-   ]
+    {
+     "name": "Carens",
+     "generations": [
+      {
+       "id": "kia-carens-un",
+       "name": "Carens (UN)",
+       "years": "2006–2013"
+      }
+     ]
+    },
+    {
+     "name": "Ceed",
+     "generations": [
+      {
+       "id": "kia-ceed-ed",
+       "name": "Ceed (ED)",
+       "years": "2006–2012"
+      }
+     ]
+    },
+    {
+     "name": "Cerato",
+     "generations": [
+      {
+       "id": "kia-cerato-td",
+       "name": "Cerato (TD)",
+       "years": "2008–2013"
+      }
+     ]
+    },
+    {
+     "name": "Magentis",
+     "generations": [
+      {
+       "id": "kia-magentis-mg",
+       "name": "Magentis (MG)",
+       "years": "2005–2010"
+      }
+     ]
+    },
+    {
+     "name": "Sorento",
+     "generations": [
+      {
+       "id": "kia-sorento-bl",
+       "name": "Sorento (BL)",
+       "years": "2002–2009"
+      },
+      {
+       "id": "kia-sorento-xm",
+       "name": "Sorento (XM)",
+       "years": "2009–2014"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-kia",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "KNA",
+    "KNE",
+    "U5Y",
+    "KNC"
+   ],
+   "generic": "generic-kia"
   },
   {
    "name": "Mercedes-Benz",
    "models": [
-    "A-Serisi",
-    "B-Serisi",
-    "C-Serisi",
-    "Citan",
-    "CLA",
-    "CLS",
-    "E-Serisi",
-    "EQA",
-    "EQE",
-    "G-Serisi",
-    "GLA",
-    "GLB",
-    "GLC",
-    "GLE",
-    "GLS",
-    "S-Serisi",
-    "Sprinter",
-    "Vito"
-   ]
-  },
-  {
-   "name": "MG",
-   "models": [
-    "HS",
-    "Marvel R",
-    "MG4",
-    "ZS"
+    {
+     "name": "A-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-a-serisi-w169",
+       "name": "A-Serisi (W169)",
+       "years": "2004–2012",
+       "vin": [
+        "169"
+       ]
+      },
+      {
+       "id": "mercedes-benz-a-serisi-w176",
+       "name": "A-Serisi (W176)",
+       "years": "2012–2018",
+       "vin": [
+        "176"
+       ]
+      },
+      {
+       "id": "mercedes-benz-a-serisi-w177",
+       "name": "A-Serisi (W177)",
+       "years": "2018–",
+       "vin": [
+        "177"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "AMG GT",
+     "generations": [
+      {
+       "id": "mercedes-benz-amg-gt-c190",
+       "name": "AMG GT (C190)",
+       "years": "2014–2021",
+       "vin": [
+        "190"
+       ]
+      },
+      {
+       "id": "mercedes-benz-amg-gt-4-kapi-x290",
+       "name": "AMG GT 4 kapı (X290)",
+       "years": "2018–",
+       "vin": [
+        "290"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "B-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-b-serisi-w246",
+       "name": "B-Serisi (W246)",
+       "years": "2011–2018",
+       "vin": [
+        "246",
+        "242"
+       ]
+      },
+      {
+       "id": "mercedes-benz-b-serisi-w247",
+       "name": "B-Serisi (W247)",
+       "years": "2019–",
+       "vin": [
+        "247"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "C-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-c-serisi-w203",
+       "name": "C-Serisi (W203)",
+       "years": "2000–2007",
+       "vin": [
+        "203"
+       ]
+      },
+      {
+       "id": "mercedes-benz-c-serisi-w204-s204-c204",
+       "name": "C-Serisi (W204/S204/C204)",
+       "years": "2007–2014",
+       "vin": [
+        "204"
+       ]
+      },
+      {
+       "id": "mercedes-benz-c-serisi-w205",
+       "name": "C-Serisi (W205)",
+       "years": "2014–2021",
+       "vin": [
+        "205"
+       ]
+      },
+      {
+       "id": "mercedes-benz-c-serisi-w206",
+       "name": "C-Serisi (W206)",
+       "years": "2021–",
+       "vin": [
+        "206"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "CL",
+     "generations": [
+      {
+       "id": "mercedes-benz-cl-c216",
+       "name": "CL (C216)",
+       "years": "2006–2014",
+       "vin": [
+        "216"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "CLA",
+     "generations": [
+      {
+       "id": "mercedes-benz-cla-c117",
+       "name": "CLA (C117)",
+       "years": "2013–2019",
+       "vin": [
+        "117"
+       ]
+      },
+      {
+       "id": "mercedes-benz-cla-c118-x118",
+       "name": "CLA (C118/X118)",
+       "years": "2019–",
+       "vin": [
+        "118"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "CLK",
+     "generations": [
+      {
+       "id": "mercedes-benz-clk-w209",
+       "name": "CLK (W209)",
+       "years": "2002–2010",
+       "vin": [
+        "209"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "CLS",
+     "generations": [
+      {
+       "id": "mercedes-benz-cls-c219",
+       "name": "CLS (C219)",
+       "years": "2004–2010",
+       "vin": [
+        "219"
+       ]
+      },
+      {
+       "id": "mercedes-benz-cls-c218",
+       "name": "CLS (C218)",
+       "years": "2011–2018",
+       "vin": [
+        "218"
+       ]
+      },
+      {
+       "id": "mercedes-benz-cls-c257",
+       "name": "CLS (C257)",
+       "years": "2018–",
+       "vin": [
+        "257"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-e-serisi-w211",
+       "name": "E-Serisi (W211)",
+       "years": "2002–2009",
+       "vin": [
+        "211"
+       ]
+      },
+      {
+       "id": "mercedes-benz-e-serisi-w212-s212",
+       "name": "E-Serisi (W212/S212)",
+       "years": "2009–2016",
+       "vin": [
+        "212"
+       ]
+      },
+      {
+       "id": "mercedes-benz-e-serisi-coupe-cabrio-c207-a207",
+       "name": "E-Serisi Coupé/Cabrio (C207/A207)",
+       "years": "2009–2017",
+       "vin": [
+        "207"
+       ]
+      },
+      {
+       "id": "mercedes-benz-e-serisi-w213",
+       "name": "E-Serisi (W213)",
+       "years": "2016–2023",
+       "vin": [
+        "213"
+       ]
+      },
+      {
+       "id": "mercedes-benz-e-serisi-coupe-c238",
+       "name": "E-Serisi Coupé (C238)",
+       "years": "2017–2023",
+       "vin": [
+        "238"
+       ]
+      },
+      {
+       "id": "mercedes-benz-e-serisi-w214",
+       "name": "E-Serisi (W214)",
+       "years": "2023–",
+       "vin": [
+        "214"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "EQA",
+     "generations": [
+      {
+       "id": "mercedes-benz-eqa-h243",
+       "name": "EQA (H243)",
+       "years": "2021–",
+       "vin": [
+        "243"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "EQB",
+     "generations": [
+      {
+       "id": "mercedes-benz-eqb-x243",
+       "name": "EQB (X243)",
+       "years": "2021–",
+       "vin": [
+        "243"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "EQC",
+     "generations": [
+      {
+       "id": "mercedes-benz-eqc-n293",
+       "name": "EQC (N293)",
+       "years": "2019–",
+       "vin": [
+        "293"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "G-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-g-serisi-w463",
+       "name": "G-Serisi (W463)",
+       "years": "1990–2018",
+       "vin": [
+        "463"
+       ]
+      },
+      {
+       "id": "mercedes-benz-g-serisi-w463a",
+       "name": "G-Serisi (W463A)",
+       "years": "2018–",
+       "vin": [
+        "463"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "GL / GLS",
+     "generations": [
+      {
+       "id": "mercedes-benz-gl-gls-x166",
+       "name": "GL / GLS (X166)",
+       "years": "2012–2019",
+       "vin": [
+        "166"
+       ]
+      },
+      {
+       "id": "mercedes-benz-gls-x167",
+       "name": "GLS (X167)",
+       "years": "2019–",
+       "vin": [
+        "167"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "GLA",
+     "generations": [
+      {
+       "id": "mercedes-benz-gla-x156",
+       "name": "GLA (X156)",
+       "years": "2013–2019",
+       "vin": [
+        "156"
+       ]
+      },
+      {
+       "id": "mercedes-benz-gla-h247",
+       "name": "GLA (H247)",
+       "years": "2020–",
+       "vin": [
+        "247"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "GLB",
+     "generations": [
+      {
+       "id": "mercedes-benz-glb-x247",
+       "name": "GLB (X247)",
+       "years": "2019–",
+       "vin": [
+        "247"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "GLC",
+     "generations": [
+      {
+       "id": "mercedes-benz-glc-x253-c253",
+       "name": "GLC (X253/C253)",
+       "years": "2015–2022",
+       "vin": [
+        "253"
+       ]
+      },
+      {
+       "id": "mercedes-benz-glc-x254",
+       "name": "GLC (X254)",
+       "years": "2022–",
+       "vin": [
+        "254"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "GLK",
+     "generations": [
+      {
+       "id": "mercedes-benz-glk-x204",
+       "name": "GLK (X204)",
+       "years": "2008–2015",
+       "vin": [
+        "204"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "ML / GLE",
+     "generations": [
+      {
+       "id": "mercedes-benz-ml-w164",
+       "name": "ML (W164)",
+       "years": "2005–2011",
+       "vin": [
+        "164"
+       ]
+      },
+      {
+       "id": "mercedes-benz-ml-gle-w166",
+       "name": "ML / GLE (W166)",
+       "years": "2011–2019",
+       "vin": [
+        "166"
+       ]
+      },
+      {
+       "id": "mercedes-benz-gle-coupe-c292",
+       "name": "GLE Coupé (C292)",
+       "years": "2015–2019",
+       "vin": [
+        "292"
+       ]
+      },
+      {
+       "id": "mercedes-benz-gle-v167-c167",
+       "name": "GLE (V167/C167)",
+       "years": "2019–",
+       "vin": [
+        "167"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "S-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-s-serisi-w220",
+       "name": "S-Serisi (W220)",
+       "years": "1998–2005",
+       "vin": [
+        "220"
+       ]
+      },
+      {
+       "id": "mercedes-benz-s-serisi-w221",
+       "name": "S-Serisi (W221)",
+       "years": "2005–2013",
+       "vin": [
+        "221"
+       ]
+      },
+      {
+       "id": "mercedes-benz-s-serisi-w222",
+       "name": "S-Serisi (W222)",
+       "years": "2013–2020",
+       "vin": [
+        "222"
+       ]
+      },
+      {
+       "id": "mercedes-benz-s-serisi-coupe-c217",
+       "name": "S-Serisi Coupé (C217)",
+       "years": "2014–2020",
+       "vin": [
+        "217"
+       ]
+      },
+      {
+       "id": "mercedes-benz-s-serisi-w223",
+       "name": "S-Serisi (W223)",
+       "years": "2020–",
+       "vin": [
+        "223"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "SL",
+     "generations": [
+      {
+       "id": "mercedes-benz-sl-r230",
+       "name": "SL (R230)",
+       "years": "2001–2012",
+       "vin": [
+        "230"
+       ]
+      },
+      {
+       "id": "mercedes-benz-sl-r231",
+       "name": "SL (R231)",
+       "years": "2012–2020",
+       "vin": [
+        "231"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "SLK",
+     "generations": [
+      {
+       "id": "mercedes-benz-slk-r171",
+       "name": "SLK (R171)",
+       "years": "2004–2011",
+       "vin": [
+        "171"
+       ]
+      },
+      {
+       "id": "mercedes-benz-slk-slc-r172",
+       "name": "SLK / SLC (R172)",
+       "years": "2011–2020",
+       "vin": [
+        "172"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "SLS",
+     "generations": [
+      {
+       "id": "mercedes-benz-sls-amg-c197",
+       "name": "SLS AMG (C197)",
+       "years": "2010–2014",
+       "vin": [
+        "197"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Sprinter",
+     "generations": [
+      {
+       "id": "mercedes-benz-sprinter-w906",
+       "name": "Sprinter (W906)",
+       "years": "2006–2018",
+       "vin": [
+        "906"
+       ]
+      },
+      {
+       "id": "mercedes-benz-sprinter-w907-w910",
+       "name": "Sprinter (W907/W910)",
+       "years": "2018–",
+       "vin": [
+        "907",
+        "910"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Vito",
+     "generations": [
+      {
+       "id": "mercedes-benz-vito-viano-w639",
+       "name": "Vito / Viano (W639)",
+       "years": "2003–2014",
+       "vin": [
+        "639"
+       ]
+      },
+      {
+       "id": "mercedes-benz-vito-v-serisi-w447",
+       "name": "Vito / V-Serisi (W447)",
+       "years": "2014–",
+       "vin": [
+        "447"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "X-Serisi",
+     "generations": [
+      {
+       "id": "mercedes-benz-x-serisi-w470",
+       "name": "X-Serisi (W470)",
+       "years": "2017–2020",
+       "vin": [
+        "470"
+       ]
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WDD",
+    "WDB",
+    "WDC",
+    "WDF",
+    "W1K",
+    "W1N",
+    "W1V",
+    "W1T",
+    "WMX"
+   ],
+   "vinModel": [
+    3,
+    3
    ]
   },
   {
    "name": "Mini",
    "models": [
-    "Clubman",
-    "Cooper",
-    "Countryman"
-   ]
-  },
-  {
-   "name": "Mitsubishi",
-   "models": [
-    "ASX",
-    "Colt",
-    "L200",
-    "Lancer",
-    "Outlander",
-    "Space Star"
+    {
+     "name": "Mini",
+     "generations": [
+      {
+       "id": "mini-mini-f55-f56-f57",
+       "name": "Mini (F55/F56/F57)",
+       "years": "2014–"
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WMW"
    ]
   },
   {
    "name": "Nissan",
    "models": [
-    "Almera",
-    "Juke",
-    "Leaf",
-    "Micra",
-    "Navara",
-    "Note",
-    "Qashqai",
-    "X-Trail"
-   ]
+    {
+     "name": "Leaf",
+     "generations": [
+      {
+       "id": "nissan-leaf-ze0",
+       "name": "Leaf (ZE0)",
+       "years": "2010–2017"
+      }
+     ]
+    },
+    {
+     "name": "Qashqai",
+     "generations": [
+      {
+       "id": "nissan-qashqai-j11",
+       "name": "Qashqai (J11)",
+       "years": "2013–2021"
+      }
+     ]
+    },
+    {
+     "name": "X-Trail",
+     "generations": [
+      {
+       "id": "nissan-x-trail-t32",
+       "name": "X-Trail (T32)",
+       "years": "2013–2022"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-nissan",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "SJN",
+    "VSK",
+    "JN1",
+    "JN8",
+    "VNV"
+   ],
+   "generic": "generic-nissan"
   },
   {
    "name": "Opel",
    "models": [
-    "Astra",
-    "Combo",
-    "Corsa",
-    "Crossland",
-    "Grandland",
-    "Insignia",
-    "Meriva",
-    "Mokka",
-    "Vectra",
-    "Vivaro",
-    "Zafira"
-   ]
+    {
+     "name": "Combo",
+     "generations": [
+      {
+       "id": "opel-combo-k9",
+       "name": "Combo (K9)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "Corsa",
+     "generations": [
+      {
+       "id": "opel-corsa-f",
+       "name": "Corsa F",
+       "years": "2019–"
+      }
+     ]
+    },
+    {
+     "name": "Grandland / Crossland",
+     "generations": [
+      {
+       "id": "opel-grandland-crossland",
+       "name": "Grandland / Crossland",
+       "years": "2017–"
+      }
+     ]
+    },
+    {
+     "name": "Vivaro",
+     "generations": [
+      {
+       "id": "opel-vivaro-k0",
+       "name": "Vivaro (K0)",
+       "years": "2019–"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-opel",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "W0L",
+    "W0V",
+    "VXK"
+   ],
+   "generic": "generic-opel"
   },
   {
    "name": "Peugeot",
    "models": [
-    "2008",
-    "206",
-    "207",
-    "208",
-    "3008",
-    "301",
-    "307",
-    "308",
-    "407",
-    "408",
-    "5008",
-    "508",
-    "Boxer",
-    "Expert",
-    "Partner",
-    "Rifter"
-   ]
-  },
-  {
-   "name": "Porsche",
-   "models": [
-    "911",
-    "Cayenne",
-    "Macan",
-    "Panamera",
-    "Taycan"
-   ]
+    {
+     "name": "207",
+     "generations": [
+      {
+       "id": "peugeot-207",
+       "name": "207",
+       "years": "2006–2014"
+      }
+     ]
+    },
+    {
+     "name": "208",
+     "generations": [
+      {
+       "id": "peugeot-208",
+       "name": "208",
+       "years": "2012–2019"
+      },
+      {
+       "id": "peugeot-208-2008-2-nesil",
+       "name": "208 / 2008 (2. nesil)",
+       "years": "2019–"
+      }
+     ]
+    },
+    {
+     "name": "3008",
+     "generations": [
+      {
+       "id": "peugeot-3008-1-nesil",
+       "name": "3008 (1. nesil)",
+       "years": "2009–2016"
+      },
+      {
+       "id": "peugeot-3008-5008-2-nesil",
+       "name": "3008 / 5008 (2. nesil)",
+       "years": "2016–2023"
+      }
+     ]
+    },
+    {
+     "name": "301",
+     "generations": [
+      {
+       "id": "peugeot-301",
+       "name": "301",
+       "years": "2012–"
+      }
+     ]
+    },
+    {
+     "name": "308",
+     "generations": [
+      {
+       "id": "peugeot-308-1-nesil",
+       "name": "308 (1. nesil)",
+       "years": "2007–2013"
+      },
+      {
+       "id": "peugeot-308-2-nesil",
+       "name": "308 (2. nesil)",
+       "years": "2013–2021"
+      }
+     ]
+    },
+    {
+     "name": "5008",
+     "generations": [
+      {
+       "id": "peugeot-5008-1-nesil",
+       "name": "5008 (1. nesil)",
+       "years": "2009–2017"
+      }
+     ]
+    },
+    {
+     "name": "508",
+     "generations": [
+      {
+       "id": "peugeot-508-1-nesil",
+       "name": "508 (1. nesil)",
+       "years": "2010–2018"
+      },
+      {
+       "id": "peugeot-508-2-nesil",
+       "name": "508 (2. nesil)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "Expert",
+     "generations": [
+      {
+       "id": "peugeot-expert-k0",
+       "name": "Expert (K0)",
+       "years": "2016–"
+      }
+     ]
+    },
+    {
+     "name": "Partner",
+     "generations": [
+      {
+       "id": "peugeot-partner-b9",
+       "name": "Partner (B9)",
+       "years": "2008–2018"
+      }
+     ]
+    },
+    {
+     "name": "Partner / Rifter",
+     "generations": [
+      {
+       "id": "peugeot-partner-rifter-k9",
+       "name": "Partner / Rifter (K9)",
+       "years": "2018–"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-peugeot",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "VF3",
+    "VR3"
+   ],
+   "generic": "generic-peugeot"
   },
   {
    "name": "Renault",
    "models": [
-    "Austral",
-    "Captur",
-    "Clio",
-    "Fluence",
-    "Kadjar",
-    "Kangoo",
-    "Koleos",
-    "Laguna",
-    "Latitude",
-    "Master",
-    "Megane",
-    "Scenic",
-    "Symbol",
-    "Taliant",
-    "Talisman",
-    "Trafic",
-    "Twingo",
-    "Zoe"
-   ]
+    {
+     "name": "Captur",
+     "generations": [
+      {
+       "id": "renault-captur",
+       "name": "Captur",
+       "years": "2013–2019"
+      }
+     ]
+    },
+    {
+     "name": "Clio",
+     "generations": [
+      {
+       "id": "renault-clio-2",
+       "name": "Clio 2",
+       "years": "1998–2012"
+      },
+      {
+       "id": "renault-clio-3",
+       "name": "Clio 3",
+       "years": "2005–2014"
+      },
+      {
+       "id": "renault-clio-4",
+       "name": "Clio 4",
+       "years": "2012–2019"
+      }
+     ]
+    },
+    {
+     "name": "Duster",
+     "generations": [
+      {
+       "id": "renault-duster",
+       "name": "Duster",
+       "years": "2010–2017"
+      }
+     ]
+    },
+    {
+     "name": "Mégane",
+     "generations": [
+      {
+       "id": "renault-megane-2",
+       "name": "Mégane 2",
+       "years": "2002–2009"
+      },
+      {
+       "id": "renault-megane-3",
+       "name": "Mégane 3",
+       "years": "2008–2016"
+      }
+     ]
+    },
+    {
+     "name": "Trafic",
+     "generations": [
+      {
+       "id": "renault-trafic-2",
+       "name": "Trafic 2",
+       "years": "2001–2014"
+      }
+     ]
+    },
+    {
+     "name": "Twingo",
+     "generations": [
+      {
+       "id": "renault-twingo-3",
+       "name": "Twingo 3",
+       "years": "2014–"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-renault",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "VF1",
+    "VF2",
+    "VF6",
+    "VF8"
+   ],
+   "generic": "generic-renault"
   },
   {
    "name": "Seat",
    "models": [
-    "Arona",
-    "Ateca",
-    "Ibiza",
-    "Leon",
-    "Tarraco",
-    "Toledo"
-   ]
+    {
+     "name": "Altea",
+     "generations": [
+      {
+       "id": "seat-altea",
+       "name": "Altea",
+       "years": "2004–2015",
+       "vin": [
+        "5P"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Arona",
+     "generations": [
+      {
+       "id": "seat-arona",
+       "name": "Arona",
+       "years": "2017–",
+       "vin": [
+        "KJ"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Ateca",
+     "generations": [
+      {
+       "id": "seat-ateca",
+       "name": "Ateca",
+       "years": "2016–"
+      }
+     ]
+    },
+    {
+     "name": "Ibiza",
+     "generations": [
+      {
+       "id": "seat-ibiza-4",
+       "name": "Ibiza 4",
+       "years": "2008–2017",
+       "vin": [
+        "6J"
+       ]
+      },
+      {
+       "id": "seat-ibiza-5",
+       "name": "Ibiza 5",
+       "years": "2017–",
+       "vin": [
+        "KJ"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Leon",
+     "generations": [
+      {
+       "id": "seat-leon-2",
+       "name": "Leon 2",
+       "years": "2005–2012",
+       "vin": [
+        "1P"
+       ]
+      },
+      {
+       "id": "seat-leon-3",
+       "name": "Leon 3",
+       "years": "2012–2020",
+       "vin": [
+        "5F"
+       ]
+      },
+      {
+       "id": "seat-leon-4",
+       "name": "Leon 4",
+       "years": "2020–",
+       "vin": [
+        "KL"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tarraco",
+     "generations": [
+      {
+       "id": "seat-tarraco",
+       "name": "Tarraco",
+       "years": "2018–",
+       "vin": [
+        "KN"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Toledo",
+     "generations": [
+      {
+       "id": "seat-toledo-4",
+       "name": "Toledo 4",
+       "years": "2012–2019",
+       "vin": [
+        "NH"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-seat",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "VSS"
+   ],
+   "vinModel": [
+    6,
+    2
+   ],
+   "generic": "generic-seat"
   },
   {
    "name": "Skoda",
    "models": [
-    "Enyaq",
-    "Fabia",
-    "Kamiq",
-    "Karoq",
-    "Kodiaq",
-    "Octavia",
-    "Rapid",
-    "Scala",
-    "Superb"
+    {
+     "name": "Enyaq",
+     "generations": [
+      {
+       "id": "skoda-enyaq",
+       "name": "Enyaq",
+       "years": "2020–",
+       "vin": [
+        "NY"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Fabia",
+     "generations": [
+      {
+       "id": "skoda-fabia-2",
+       "name": "Fabia 2",
+       "years": "2007–2014",
+       "vin": [
+        "5J"
+       ]
+      },
+      {
+       "id": "skoda-fabia-3",
+       "name": "Fabia 3",
+       "years": "2014–2021",
+       "vin": [
+        "NJ"
+       ]
+      },
+      {
+       "id": "skoda-fabia-4",
+       "name": "Fabia 4",
+       "years": "2021–",
+       "vin": [
+        "PJ"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Kamiq",
+     "generations": [
+      {
+       "id": "skoda-kamiq",
+       "name": "Kamiq",
+       "years": "2019–",
+       "vin": [
+        "NW"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Karoq",
+     "generations": [
+      {
+       "id": "skoda-karoq",
+       "name": "Karoq",
+       "years": "2017–",
+       "vin": [
+        "NU"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Kodiaq",
+     "generations": [
+      {
+       "id": "skoda-kodiaq",
+       "name": "Kodiaq",
+       "years": "2016–2023",
+       "vin": [
+        "NS"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Octavia",
+     "generations": [
+      {
+       "id": "skoda-octavia-2",
+       "name": "Octavia 2",
+       "years": "2004–2013",
+       "vin": [
+        "1Z"
+       ]
+      },
+      {
+       "id": "skoda-octavia-3",
+       "name": "Octavia 3",
+       "years": "2012–2020",
+       "vin": [
+        "5E"
+       ]
+      },
+      {
+       "id": "skoda-octavia-4",
+       "name": "Octavia 4",
+       "years": "2019–",
+       "vin": [
+        "NX"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Rapid",
+     "generations": [
+      {
+       "id": "skoda-rapid",
+       "name": "Rapid",
+       "years": "2012–2019",
+       "vin": [
+        "NH"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Roomster",
+     "generations": [
+      {
+       "id": "skoda-roomster",
+       "name": "Roomster",
+       "years": "2006–2015",
+       "vin": [
+        "5J"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Scala",
+     "generations": [
+      {
+       "id": "skoda-scala",
+       "name": "Scala",
+       "years": "2019–",
+       "vin": [
+        "NW"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Superb",
+     "generations": [
+      {
+       "id": "skoda-superb-2",
+       "name": "Superb 2",
+       "years": "2008–2015",
+       "vin": [
+        "3T"
+       ]
+      },
+      {
+       "id": "skoda-superb-3",
+       "name": "Superb 3",
+       "years": "2015–2023",
+       "vin": [
+        "3V"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Yeti",
+     "generations": [
+      {
+       "id": "skoda-yeti",
+       "name": "Yeti",
+       "years": "2009–2017",
+       "vin": [
+        "5L"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-skoda",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "TMB",
+    "TMP"
+   ],
+   "vinModel": [
+    6,
+    2
+   ],
+   "generic": "generic-skoda"
+  },
+  {
+   "name": "Smart",
+   "models": [
+    {
+     "name": "fortwo",
+     "generations": [
+      {
+       "id": "smart-fortwo-w451",
+       "name": "fortwo (W451)",
+       "years": "2007–2014",
+       "vin": [
+        "451"
+       ]
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WME"
+   ],
+   "vinModel": [
+    3,
+    3
    ]
   },
   {
-   "name": "Subaru",
+   "name": "Tofaş",
    "models": [
-    "Forester",
-    "Impreza",
-    "Outback",
-    "XV"
-   ]
-  },
-  {
-   "name": "Suzuki",
-   "models": [
-    "Baleno",
-    "Jimny",
-    "Swift",
-    "SX4 S-Cross",
-    "Vitara"
-   ]
-  },
-  {
-   "name": "Tesla",
-   "models": [
-    "Model 3",
-    "Model S",
-    "Model X",
-    "Model Y"
-   ]
-  },
-  {
-   "name": "Togg",
-   "models": [
-    "T10X"
-   ]
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-tofas",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "NM4"
+   ],
+   "generic": "generic-tofas"
   },
   {
    "name": "Toyota",
    "models": [
-    "Auris",
-    "Avensis",
-    "C-HR",
-    "Camry",
-    "Corolla",
-    "Hilux",
-    "Land Cruiser",
-    "Prius",
-    "Proace City",
-    "RAV4",
-    "Verso",
-    "Yaris",
-    "Yaris Cross"
-   ]
+    {
+     "name": "Land Cruiser",
+     "generations": [
+      {
+       "id": "toyota-land-cruiser-prado-j150",
+       "name": "Land Cruiser Prado (J150)",
+       "years": "2009–"
+      }
+     ]
+    },
+    {
+     "name": "Prius",
+     "generations": [
+      {
+       "id": "toyota-prius-xw20",
+       "name": "Prius (XW20)",
+       "years": "2003–2009"
+      }
+     ]
+    },
+    {
+     "name": "RAV4",
+     "generations": [
+      {
+       "id": "toyota-rav4",
+       "name": "RAV4",
+       "years": ""
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-toyota",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "JTD",
+    "JTE",
+    "JTH",
+    "JTN",
+    "NMT",
+    "SB1",
+    "VNK",
+    "JT1",
+    "JT2"
+   ],
+   "generic": "generic-toyota"
   },
   {
    "name": "Volkswagen",
    "models": [
-    "Amarok",
-    "Arteon",
-    "Beetle",
-    "Bora",
-    "Caddy",
-    "Golf",
-    "ID.4",
-    "Jetta",
-    "Passat",
-    "Polo",
-    "Scirocco",
-    "T-Cross",
-    "T-Roc",
-    "Taigo",
-    "Tiguan",
-    "Touareg",
-    "Touran",
-    "Transporter",
-    "Up!"
-   ]
-  },
-  {
-   "name": "Volvo",
-   "models": [
-    "EX30",
-    "S60",
-    "S90",
-    "V40",
-    "V60",
-    "XC40",
-    "XC60",
-    "XC90"
-   ]
+    {
+     "name": "Amarok",
+     "generations": [
+      {
+       "id": "volkswagen-amarok",
+       "name": "Amarok",
+       "years": "2010–2022",
+       "vin": [
+        "2H"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Arteon",
+     "generations": [
+      {
+       "id": "volkswagen-arteon",
+       "name": "Arteon",
+       "years": "2017–",
+       "vin": [
+        "3H"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Beetle",
+     "generations": [
+      {
+       "id": "volkswagen-beetle",
+       "name": "Beetle",
+       "years": "2011–2019",
+       "vin": [
+        "5C"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Caddy",
+     "generations": [
+      {
+       "id": "volkswagen-caddy-3-4",
+       "name": "Caddy 3 / 4",
+       "years": "2003–2020",
+       "vin": [
+        "2K"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Crafter",
+     "generations": [
+      {
+       "id": "volkswagen-crafter-2",
+       "name": "Crafter 2",
+       "years": "2016–",
+       "vin": [
+        "SY",
+        "SZ"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Eos",
+     "generations": [
+      {
+       "id": "volkswagen-eos",
+       "name": "Eos",
+       "years": "2006–2015",
+       "vin": [
+        "1F"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Golf",
+     "generations": [
+      {
+       "id": "volkswagen-golf-4-bora",
+       "name": "Golf 4 / Bora",
+       "years": "1997–2006",
+       "vin": [
+        "1J"
+       ]
+      },
+      {
+       "id": "volkswagen-golf-5",
+       "name": "Golf 5",
+       "years": "2003–2009",
+       "vin": [
+        "1K"
+       ]
+      },
+      {
+       "id": "volkswagen-golf-6",
+       "name": "Golf 6",
+       "years": "2008–2013",
+       "vin": [
+        "5K"
+       ]
+      },
+      {
+       "id": "volkswagen-golf-7",
+       "name": "Golf 7",
+       "years": "2012–2020",
+       "vin": [
+        "AU",
+        "5G"
+       ]
+      },
+      {
+       "id": "volkswagen-golf-8",
+       "name": "Golf 8",
+       "years": "2019–",
+       "vin": [
+        "CD",
+        "5H"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "ID.3",
+     "generations": [
+      {
+       "id": "volkswagen-id-3",
+       "name": "ID.3",
+       "years": "2019–",
+       "vin": [
+        "E1"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "ID.4",
+     "generations": [
+      {
+       "id": "volkswagen-id-4",
+       "name": "ID.4",
+       "years": "2020–",
+       "vin": [
+        "E2"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Jetta",
+     "generations": [
+      {
+       "id": "volkswagen-jetta-6",
+       "name": "Jetta 6",
+       "years": "2010–2018",
+       "vin": [
+        "16"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Passat",
+     "generations": [
+      {
+       "id": "volkswagen-passat-b5",
+       "name": "Passat B5",
+       "years": "1996–2005",
+       "vin": [
+        "3B"
+       ]
+      },
+      {
+       "id": "volkswagen-passat-b6",
+       "name": "Passat B6",
+       "years": "2005–2010",
+       "vin": [
+        "3C"
+       ]
+      },
+      {
+       "id": "volkswagen-passat-b7",
+       "name": "Passat B7",
+       "years": "2010–2015",
+       "vin": [
+        "3C"
+       ]
+      },
+      {
+       "id": "volkswagen-passat-b8",
+       "name": "Passat B8",
+       "years": "2014–2023",
+       "vin": [
+        "3G"
+       ]
+      },
+      {
+       "id": "volkswagen-passat-nms",
+       "name": "Passat (NMS)",
+       "years": "2011–2022"
+      }
+     ]
+    },
+    {
+     "name": "Passat CC",
+     "generations": [
+      {
+       "id": "volkswagen-passat-cc",
+       "name": "Passat CC",
+       "years": "2008–2016",
+       "vin": [
+        "35"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Polo",
+     "generations": [
+      {
+       "id": "volkswagen-polo-4",
+       "name": "Polo 4",
+       "years": "2001–2009",
+       "vin": [
+        "9N"
+       ]
+      },
+      {
+       "id": "volkswagen-polo-5",
+       "name": "Polo 5",
+       "years": "2009–2017",
+       "vin": [
+        "6R"
+       ]
+      },
+      {
+       "id": "volkswagen-polo-6",
+       "name": "Polo 6",
+       "years": "2017–",
+       "vin": [
+        "AW"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Scirocco",
+     "generations": [
+      {
+       "id": "volkswagen-scirocco",
+       "name": "Scirocco",
+       "years": "2008–2017",
+       "vin": [
+        "13"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Sharan",
+     "generations": [
+      {
+       "id": "volkswagen-sharan-2",
+       "name": "Sharan 2",
+       "years": "2010–2022",
+       "vin": [
+        "7N"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "T-Cross",
+     "generations": [
+      {
+       "id": "volkswagen-t-cross",
+       "name": "T-Cross",
+       "years": "2018–",
+       "vin": [
+        "C1"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "T-Roc",
+     "generations": [
+      {
+       "id": "volkswagen-t-roc",
+       "name": "T-Roc",
+       "years": "2017–"
+      }
+     ]
+    },
+    {
+     "name": "Taigo",
+     "generations": [
+      {
+       "id": "volkswagen-taigo",
+       "name": "Taigo",
+       "years": "2021–",
+       "vin": [
+        "CS"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tiguan",
+     "generations": [
+      {
+       "id": "volkswagen-tiguan-1",
+       "name": "Tiguan 1",
+       "years": "2007–2016",
+       "vin": [
+        "5N"
+       ]
+      },
+      {
+       "id": "volkswagen-tiguan-2",
+       "name": "Tiguan 2",
+       "years": "2016–2024",
+       "vin": [
+        "AD"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Touareg",
+     "generations": [
+      {
+       "id": "volkswagen-touareg-1",
+       "name": "Touareg 1",
+       "years": "2002–2010",
+       "vin": [
+        "7L"
+       ]
+      },
+      {
+       "id": "volkswagen-touareg-2",
+       "name": "Touareg 2",
+       "years": "2010–2018",
+       "vin": [
+        "7P"
+       ]
+      },
+      {
+       "id": "volkswagen-touareg-3",
+       "name": "Touareg 3",
+       "years": "2018–",
+       "vin": [
+        "CR"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Touran",
+     "generations": [
+      {
+       "id": "volkswagen-touran-1",
+       "name": "Touran 1",
+       "years": "2003–2015",
+       "vin": [
+        "1T"
+       ]
+      },
+      {
+       "id": "volkswagen-touran-2",
+       "name": "Touran 2",
+       "years": "2015–",
+       "vin": [
+        "5T"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Transporter",
+     "generations": [
+      {
+       "id": "volkswagen-transporter-t5",
+       "name": "Transporter T5",
+       "years": "2003–2015",
+       "vin": [
+        "7H",
+        "7E",
+        "7J"
+       ]
+      },
+      {
+       "id": "volkswagen-transporter-t6",
+       "name": "Transporter T6",
+       "years": "2015–"
+      }
+     ]
+    },
+    {
+     "name": "up!",
+     "generations": [
+      {
+       "id": "volkswagen-up",
+       "name": "up!",
+       "years": "2011–",
+       "vin": [
+        "AA"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-volkswagen",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "WVW",
+    "WVG",
+    "WV1",
+    "WV2",
+    "WV3",
+    "AAV",
+    "3VW",
+    "1VW"
+   ],
+   "vinModel": [
+    6,
+    2
+   ],
+   "generic": "generic-volkswagen"
   }
  ]
 }

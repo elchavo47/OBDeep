@@ -11,10 +11,10 @@ let package = Package(
             exclude: [
                 "AccessoryLink.swift", "Adapter.swift", "CodingAPI.swift", "CodingEnvelope.swift",
                 "Dashboard.swift", "OBDeepApp.swift", "Screens.swift", "Session.swift",
-                "VehicleCatalog.swift", "VehicleCatalog.json", "VINLookup.swift", "Assets.xcassets", "PrivacyInfo.xcprivacy",
+                "VehicleCatalog.swift", "VehicleCatalog.json", "Assets.xcassets", "PrivacyInfo.xcprivacy",
                 "en.lproj", "tr.lproj"
             ],
-            sources: ["OBD.swift", "Garage.swift"]
+            sources: ["OBD.swift", "Garage.swift", "Catalog.swift"]
         ),
         .testTarget(name: "OBDeepCoreTests", dependencies: ["OBDeepCore"], path: "Tests", exclude: ["Fixtures"])
     ]

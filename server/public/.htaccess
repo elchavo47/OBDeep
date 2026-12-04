@@ -1,0 +1,19 @@
+Options -Indexes -MultiViews
+ServerSignature Off
+DirectoryIndex index.php
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Keep the Authorization header (some shared hosts drop it under CGI/FastCGI).
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    # Private files and dot-files are never served.
+    RewriteRule ^(private|locate\.php)(/|$) - [F,L]
+    RewriteRule (^|/)\. - [F,L]
+    # Real static files (assets) as they are; everything else goes to the single entry point.
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+</IfModule>
+<FilesMatch "^(\..*|locate\.php)$">
+    Require all denied
+</FilesMatch>
+LimitRequestBody 16384
