@@ -1,0 +1,13 @@
+Options -Indexes -MultiViews
+ServerSignature Off
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Keep the Authorization header (some shared hosts drop it under CGI/FastCGI).
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteRule ^ index.php [L]
+</IfModule>
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+LimitRequestBody 16384

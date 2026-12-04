@@ -19,8 +19,11 @@ android/app/src/main/java/com/aydworks/obdeep/
   MainActivity.java all UI in code (~700 lines, no XML layouts) — grep, don't read whole
   Transport.java    BLE / Bluetooth Classic / Wi-Fi TCP
 android/tests/      plain-javac decoder tests (no JUnit, no Gradle)
-backend/            stdlib WSGI (no framework). app.py auth/rate limits, coding.py crypto flow
-  migrations/       NNN_name.sql, applied in sorted order
+server/             PHP 8.1+ / MySQL coding server for shared hosting (replaces backend/). README.md is the install guide
+  src/              App (router), Auth, Coding, Crypto (envelope + storage), Guard (limits, events), Db
+  bin/              import.php (profiles → MySQL or SQL chunks), account.php, keys.php — CLI only
+  data/             vehicle_map.json (series → human vehicle names), unmapped_series.tsv
+backend/            legacy Python WSGI server, kept until the iOS app talks to server/
 project.yml         XcodeGen source of truth for the Xcode project
 docs/               API.md, SECURITY.md, TESTS.md (read only when the task touches them)
 ```
@@ -29,7 +32,8 @@ docs/               API.md, SECURITY.md, TESTS.md (read only when the task touch
 
 | What | Command | Runs where |
 |---|---|---|
-| Backend tests | `cd backend && python3 -m unittest -v` | anywhere (needs `cryptography`) |
+| Server tests | `php server/tests/run.php` | PHP 8.1+ with sodium, pdo_sqlite |
+| Legacy backend tests | `cd backend && python3 -m unittest -v` | anywhere (needs `cryptography`) |
 | Swift core tests | `swift test` | Linux or macOS |
 | Android decoder tests | `javac --release 17 -d /tmp/jt android/tests/ObdTest.java android/app/src/main/java/com/aydworks/obdeep/Obd.java && java -cp /tmp/jt com.aydworks.obdeep.ObdTest` | any JDK 17 |
 | Android build + lint | `gradle -p android lintDebug assembleDebug` | needs Android SDK 35 |
@@ -55,9 +59,14 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 - Vehicle profiles come only from the catalog (no free-text form). Coding is online-only.
 - Demo mode (`Session.startDemo`) never sets `connected`; anything that talks to the ECU must stay gated on `connected`.
 - DTC clear needs the extra confirmation and the speed/RPM check. Don't weaken or bypass them.
-- **Migrations:** add a new `backend/migrations/NNN_*.sql`; never edit one that is already committed.
-- Backend never logs request bodies or the `Authorization` header. Rate limits key on WSGI `REMOTE_ADDR`.
-- Backend deps are only `gunicorn` + `cryptography`; adding one needs a reason in the PR.
+- **The repository is public.** Never commit coding profiles, SQL dumps, `server/config/config.php` or keys.
+  Server tests use synthetic profiles only.
+- Server wire format must match `iOS/App/CodingEnvelope.swift` (see the comment on top of `server/src/Crypto.php`).
+- Server never sends `source*`, `command_write` or `cafd_id`, and always reports `writable: false`.
+- Server never logs bodies or the `Authorization` header. Every query is a prepared statement.
+- An error thrown inside `Db::transaction` rolls back everything in it, including revocations and
+  security events: commit those before throwing.
+- Schema changes go into `server/schema/mysql.sql`; tests derive SQLite DDL from it (`tests/schema.php`).
 - `brand.png`, `Brand.png`, `AppIcon.png` are the same 396 KB image in three places; change all three.
 
 ## How to work here (token hygiene)
