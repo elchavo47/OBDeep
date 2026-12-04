@@ -78,7 +78,7 @@ check($status === 303 && str_ends_with($headers['Location'], '/login'), 'anonymo
 [$status] = hit('GET', '/login', [], ['HTTPS' => '']);
 check($status === 403, 'panel refuses plain HTTP');
 [$status, $headers, $html] = hit('GET', '/login');
-check(str_contains(implode(' ', (array) $headers['Set-Cookie']), 'HttpOnly; SameSite=Strict; Secure'), 'pre-login cookie is HttpOnly, Strict, Secure');
+check($status === 200 && !isset($headers['Set-Cookie']), 'login page needs no cookie');
 [$status, $headers] = hit('POST', '/login', ['_csrf' => 'wrong', 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
 check($status === 303 && str_ends_with($headers['Location'], '/login') && !isset($jar['__Host-obdeep_admin']), 'login without CSRF token refused, back to login');
 [, , $html] = hit('GET', '/login');
@@ -89,8 +89,9 @@ check((int) $db->value("SELECT COUNT(*) FROM security_events WHERE kind = 'admin
 
 // Password ok, TOTP pending: nothing else reachable
 [, , $html] = hit('GET', '/login');
-hit('POST', '/login', ['_csrf' => field($html), 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
-check(isset($jar['__Host-obdeep_admin']), 'session cookie uses the __Host- prefix');
+[, $headers] = hit('POST', '/login', ['_csrf' => field($html), 'login' => 'patron', 'password' => 'Uzun-Parola-2026!'], ['HTTP_ORIGIN' => 'https://OBDEEP.test:443']);
+check(isset($jar['__Host-obdeep_admin']), 'session cookie uses the __Host- prefix; origin port and case ignored');
+check(str_contains(implode(' ', (array) $headers['Set-Cookie']), 'HttpOnly; SameSite=Strict; Secure'), 'session cookie is HttpOnly, Strict, Secure');
 $pendingCookie = $jar['__Host-obdeep_admin'];
 [$status, $headers] = hit('GET', '/users');
 check($status === 303 && str_ends_with($headers['Location'], '/verify'), 'pending session cannot open pages');
@@ -161,7 +162,24 @@ $now += 1801;
 [$status] = hit('GET', '/');
 check($status === 303, 'idle session expires');
 
-// Lockout
+// Proxies that drop cookies: login token still works; a lost session cookie is explained, not looped
+$jar = [];
+[, , $html] = hit('GET', '/login');
+$token = field($html);
+$now += 3601;
+[, $headers] = hit('POST', '/login', ['_csrf' => $token, 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
+check(!isset($jar['__Host-obdeep_admin']) && str_contains(urldecode((string) ($jar['obdeep_flash'] ?? '')), 'older than 1 h'), 'login token expires after an hour, reason shown');
+[, , $html] = hit('GET', '/login');
+hit('POST', '/login', ['_csrf' => field($html), 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
+unset($jar['__Host-obdeep_admin']);
+[, $headers] = hit('GET', '/verify', [], []);
+check(str_ends_with($headers['Location'] ?? '', '/login'), 'verify without a session goes back to login');
+$panel = new Panel($config, '/admin', ['HTTPS' => 'on', 'REMOTE_ADDR' => '198.51.100.4', 'HTTP_USER_AGENT' => $ua], $jar, $now);
+[, $headers] = $panel->handle('GET', '/verify', ['next' => '1'], []);
+check(str_contains(urldecode(implode(' ', (array) ($headers['Set-Cookie'] ?? []))), 'no_cookie'), 'lost session cookie after a good password is explained');
+
+// Lockout (fresh rate-limit window)
+$now += 901;
 $jar = [];
 for ($i = 0; $i < 5; $i++) {
     [, , $html] = hit('GET', '/login');

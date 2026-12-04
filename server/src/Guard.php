@@ -20,9 +20,9 @@ final class Guard
         }
     }
 
-    public function limitIp(string $action, int $max, int $window): void
+    public function limitIp(string $action, int $max, int $window, ?int $now = null): void
     {
-        $this->limit('ip:' . $action . ':' . $this->ipHash(), $max, $window);
+        $this->limit('ip:' . $action . ':' . $this->ipHash(), $max, $window, $now);
     }
 
     public function ipHash(): string

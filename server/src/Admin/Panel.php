@@ -27,6 +27,8 @@ final class Panel
     /** @var list<array{0:string,1:string}> */
     public array $flash = [];
     private array $cookies = [];
+    /** Why the last POST was refused (shown to the user, no secrets). */
+    private string $refusal = '';
 
     public function __construct(public readonly array $config, public readonly string $base, private readonly array $server, private readonly array $cookieJar, public readonly int $now)
     {
@@ -63,7 +65,7 @@ final class Panel
                 $this->guard->event('medium', 'admin_ip_blocked');
                 return [404, [], 'Bulunamadı.'];
             }
-            $this->guard->limitIp('admin', 240, 60);
+            $this->guard->limitIp('admin', 240, 60, $this->now);
             $this->loadSession();
             if ($method === 'POST') {
                 $this->checkPost($post);
@@ -74,6 +76,7 @@ final class Panel
                 $html = match (true) {
                     $route === 'verify' && $this->admin !== null => $method === 'POST' ? $this->verify($post) : $pages->verify(),
                     $route === 'login' && $method === 'POST' => $this->login($post),
+                    $route === 'verify' && isset($query['next']) => $this->cookieLost(),
                     default => $this->admin !== null ? $this->redirect('verify') : ($route === 'login' ? $pages->login() : $this->redirect('login')),
                 };
             } else {
@@ -87,8 +90,8 @@ final class Panel
         } catch (\OBDeep\ApiError $error) {
             if (in_array($error->error, ['csrf', 'cross_site', 'cross_origin'], true)) {
                 // An expired or stale form is the usual cause: send the user back to sign in instead of a dead end.
-                $this->guard->event('low', 'admin_form_refused', $this->admin['id'] ?? null, $error->error);
-                $this->flash[] = ['bad', 'Oturumun ya da formun süresi doldu. Tekrar giriş yap.'];
+                $this->guard->event('low', 'admin_form_refused', $this->admin['id'] ?? null, $error->error . ' ' . $this->refusal);
+                $this->flash[] = ['bad', 'Form doğrulanamadı, tekrar giriş yap. (Kod: ' . $error->error . ($this->refusal !== '' ? ' — ' . $this->refusal : '') . ')'];
                 if ($this->admin !== null && empty($this->admin['pending'])) {
                     $this->saveFlash();
                     return [303, ['Location' => $this->base . '/'] + $this->cookieHeaders(), ''];
@@ -175,34 +178,56 @@ final class Panel
         if ($site !== '' && !in_array($site, ['same-origin', 'none'], true)) {
             throw new \OBDeep\ApiError(403, 'cross_site');
         }
-        $origin = (string) ($this->server['HTTP_ORIGIN'] ?? '');
-        if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== ($this->server['HTTP_HOST'] ?? '')) {
+        $origin = strtolower((string) parse_url((string) ($this->server['HTTP_ORIGIN'] ?? ''), PHP_URL_HOST));
+        $hosts = array_filter(array_map(static fn($h): string => strtolower(preg_replace('/:\d+$/', '', (string) $h)),
+            [$this->server['HTTP_HOST'] ?? '', $this->server['SERVER_NAME'] ?? '', !empty($this->config['trusted_proxy']) ? ($this->server['HTTP_X_FORWARDED_HOST'] ?? '') : '']));
+        if ($origin !== '' && $origin !== 'null' && !in_array($origin, $hosts, true)) {
+            $this->refusal = "origin=$origin host=" . implode('|', $hosts);
             throw new \OBDeep\ApiError(403, 'cross_origin');
         }
-        $expected = $this->admin['csrf'] ?? (string) ($this->cookieJar['obdeep_login'] ?? '');
-        if ($expected === '' || !is_string($post['_csrf'] ?? null) || !hash_equals($expected, $post['_csrf'])) {
+        $token = is_string($post['_csrf'] ?? null) ? $post['_csrf'] : '';
+        $ok = $this->admin !== null ? hash_equals((string) $this->admin['csrf'], $token) : $this->validLoginToken($token);
+        if (!$ok) {
+            $this->refusal = $this->admin === null
+                ? ($token === '' ? 'form token missing' : 'login token invalid or older than 1 h')
+                : 'session token mismatch';
             throw new \OBDeep\ApiError(403, 'csrf');
         }
     }
 
-    /** Pre-login CSRF token kept in a short-lived cookie. */
+    /**
+     * Pre-login CSRF token: signed and time-limited, bound to this browser's user agent. Needs no cookie, so it
+     * survives proxies and caches in front of the host that drop or mangle cookies on the login page.
+     */
     public function loginToken(): string
     {
-        $token = (string) ($this->cookieJar['obdeep_login'] ?? '');
-        if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
-            $token = bin2hex(random_bytes(32));
-            $this->cookies[] = 'obdeep_login=' . $token . '; Path=/; Max-Age=900; HttpOnly; SameSite=Strict' . (empty($this->config['allow_http']) ? '; Secure' : '');
+        $at = (string) $this->now;
+        return $at . '.' . hash_hmac('sha256', 'admin-login|' . $at . '|' . $this->uaHash(), (string) $this->config['keys']['pepper']);
+    }
+
+    private function validLoginToken(string $token): bool
+    {
+        if (!preg_match('/^(\d{10})\.([a-f0-9]{64})$/', $token, $m) || $this->now - (int) $m[1] > 3600 || (int) $m[1] > $this->now + 60) {
+            return false;
         }
-        return $token;
+        return hash_equals(hash_hmac('sha256', 'admin-login|' . $m[1] . '|' . $this->uaHash(), (string) $this->config['keys']['pepper']), $m[2]);
     }
 
     // MARK: sign-in
+
+    /** Password was right but the browser came back without the session cookie: say so instead of looping. */
+    private function cookieLost(): never
+    {
+        $this->guard->event('medium', 'admin_cookie_lost', null, 'cookie names: ' . implode(',', array_keys($this->cookieJar)));
+        $this->flash[] = ['bad', 'Parola doğru ama tarayıcı oturum çerezini geri göndermedi (Kod: no_cookie). Gizli sekme, çerez engelleyici ya da sunucu önbelleği olabilir.'];
+        $this->redirect('login');
+    }
 
     private function login(array $post): string
     {
         $login = strtolower(trim((string) ($post['login'] ?? '')));
         $password = (string) ($post['password'] ?? '');
-        $this->guard->limitIp('admin_login', 10, 900);
+        $this->guard->limitIp('admin_login', 10, 900, $this->now);
         $this->guard->limit('admin_login:' . hash('sha256', $login), 6, 900, $this->now);
         $admin = $this->db->one('SELECT * FROM admins WHERE login = ?', [$login]);
         $hash = $admin['password_hash'] ?? \OBDeep\Auth::hashPassword(bin2hex(random_bytes(8)));
@@ -222,7 +247,7 @@ final class Panel
             $this->redirect('login');
         }
         $this->startSession((int) $admin['id'], true);
-        $this->redirect('verify');
+        $this->redirect('verify?next=1');
     }
 
     private function verify(array $post): string
