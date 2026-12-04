@@ -2,7 +2,7 @@
 
 | Kontrol | Sonuç |
 |---|---|
-| Python API ve güvenlik birimleri | 9 test geçti |
+| Python API ve güvenlik birimleri | 10 test geçti |
 | Xcode proje tarifi ve varlık yapısı | Statik doğrulama |
 | Swift, iOS hedefi ve simülatör | XCTest ve CI tanımlı. CI kaydını kontrol et. |
 | Android APK ve Java parser | Derleme ve parser CI’da çalışır |

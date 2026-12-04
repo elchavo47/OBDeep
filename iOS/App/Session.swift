@@ -33,6 +33,7 @@ final class Session: ObservableObject {
     private var clearInProgress = false
     private var target: Target?
     private var foreground = true
+    private var didCheckLaunchConnection = false
     private enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
 
     init() {
@@ -82,6 +83,17 @@ final class Session: ObservableObject {
         } catch {
             message = "Ayarlar kaydedilemedi."
         }
+    }
+
+    func connectOnLaunch() {
+        guard !didCheckLaunchConnection else { return }
+        didCheckLaunchConnection = true
+        if garage.preferences.autoConnect == true, !working, !connected { connectTCP() }
+    }
+
+    func resetPreferences() {
+        disconnect()
+        garage.preferences = Preferences()
     }
 
     func connectTCP() {

@@ -58,6 +58,7 @@ struct Preferences: Codable {
     var theme = "system"
     var language: String?
     var protocolOverride: String?
+    var autoConnect: Bool?
     var speed = "km/h"
     var temperature = "°C"
     var pressure = "kPa"

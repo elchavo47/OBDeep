@@ -25,5 +25,6 @@ Bilinmeyen yollar 404, geçersiz oturum 401, kota aşımı 429 döndürür. `err
 | POST /api/v1/coding/prepare | Bearer ve şifreli istek | Araç, izin ve koşul kontrolü, şifreli sunucu yedeği, 45 saniyelik plan |
 | POST /api/v1/coding/authorize | Bearer ve şifreli istek | Tek kullanımlık, kısa ömürlü, imzalı ve şifreli hesaplanmış hedef |
 | POST /api/v1/coding/result | Bearer ve şifreli istek | Yeniden okunan değere göre doğrulanmış, başarısız veya belirsiz durum |
+| POST /api/v1/coding/restore | Bearer ve şifreli istek | Doğrulanmış işlem yedeğinden, güncel değeri denetleyerek yeni bir onay planı hazırlar |
 
 İstek gövdesindeki `request_id`, `client_key` ve `payload` Base64 biçimindedir. İstemcinin X25519 anahtarı aynı işlem boyunca bellekte tutulur. İstek/yanıt için ayrı HKDF bağlamları kullanılır. Şifreli yükün AAD alanı ASCII işlem adı, iki nokta ve ham 16 baytlık istek kimliğidir. Yetkilendirme onayı sıra 1, sonuç sıra 2 gerektirir. Sunucu yanıtı Ed25519 ile imzalanır. Araç kimliği, oturum, istemci anahtarı, kural revizyonu ve sonuç sırası sunucuda bağlanır. Gerçek kural ve üç ayrı anahtar sağlanana kadar kodlama uçları kapalıdır.

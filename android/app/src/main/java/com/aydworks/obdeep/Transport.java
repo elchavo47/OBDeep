@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothSocket;
+import android.bluetooth.BluetoothStatusCodes;
 import android.content.Context;
 import android.os.Build;
 import java.io.ByteArrayOutputStream;
@@ -118,7 +119,7 @@ abstract class Transport implements Closeable {
                     write = tx;
                     read = rx;
                     if (Build.VERSION.SDK_INT >= 33) {
-                        if (gatt.writeDescriptor(descriptor, value) != 0) lost();
+                        if (gatt.writeDescriptor(descriptor, value) != BluetoothStatusCodes.SUCCESS) lost();
                     } else {
                         descriptor.setValue(value);
                         if (!gatt.writeDescriptor(descriptor)) lost();
@@ -170,7 +171,7 @@ abstract class Transport implements Closeable {
                 ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
             boolean sent;
             if (Build.VERSION.SDK_INT >= 33) {
-                sent = gatt.writeCharacteristic(characteristic, request, type) == 0;
+                sent = gatt.writeCharacteristic(characteristic, request, type) == BluetoothStatusCodes.SUCCESS;
             } else {
                 characteristic.setWriteType(type);
                 characteristic.setValue(request);

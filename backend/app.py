@@ -196,7 +196,8 @@ class Application:
             return self.catalog(catalog_action, catalog, query)
         actions = {("GET", "/api/v1/coding/features"), ("GET", "/api/v1/coding/keys"),
                    ("POST", "/api/v1/auth/logout"), ("POST", "/api/v1/coding/prepare"),
-                   ("POST", "/api/v1/coding/authorize"), ("POST", "/api/v1/coding/result")}
+                   ("POST", "/api/v1/coding/authorize"), ("POST", "/api/v1/coding/result"),
+                   ("POST", "/api/v1/coding/restore")}
         if (method, path) in actions:
             self.limit("private:" + address, 90)
             with self.connection() as db:

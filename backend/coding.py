@@ -139,20 +139,48 @@ class Coding:
         patch[offset] = (patch[offset] & ~mask) | (rule["on"] if setting else rule["off"])
         if original == patch:
             raise CodingError("409 Conflict", "unchanged")
+        return self.allocate(db, session, peer, stamp, message["vin"], context, now,
+                             original, patch, {"enable": setting})
+
+    def allocate(self, db, session, peer, stamp, vin, rule, now, original, target, metadata):
         operation = str(uuid.UUID(bytes=stamp))
-        vehicle = self.vehicle_id(message["vin"])
+        vehicle = self.vehicle_id(vin)
         expires = now + 45
         inserted = db.execute(
             """INSERT OR IGNORE INTO coding_operations(id,session_id,rule_id,created_at,expires_at,state)
-               VALUES(?,?,?,?,?,'prepared')""", (operation, session, context["id"], now, expires))
+               VALUES(?,?,?,?,?,'prepared')""", (operation, session, rule["id"], now, expires))
         if inserted.rowcount != 1:
             raise CodingError("409 Conflict", "request_already_used")
         db.execute("INSERT INTO coding_operation_context VALUES(?,?,?,?,0)",
-                   (operation, vehicle, peer, hashlib.sha256(patch).digest()))
-        backup = {"original": original.hex(), "target": patch.hex()}
+                   (operation, vehicle, peer, hashlib.sha256(target).digest()))
+        backup = {"original": original.hex(), "target": target.hex()}
         storage = seal(self.storage_key, canonical(backup), context=("operation:" + operation).encode())
         db.execute("INSERT INTO coding_backups VALUES(?,?)", (operation, storage))
-        return {"operation": operation, "expires_at": expires, "feature": context["feature"], "enable": setting}
+        return {"operation": operation, "expires_at": expires, "feature": rule["feature"], **metadata}
+
+    def restore(self, db, session, peer, stamp, message, now):
+        source = message.get("source_operation")
+        vin = message.get("vin")
+        if not isinstance(source, str) or len(source) != 36 or not isinstance(vin, str) or not VIN.fullmatch(vin):
+            raise CodingError("400 Bad Request", "invalid_restore_request")
+        record = db.execute(
+            """SELECT o.id,o.rule_id,c.vehicle,c.expected_hash,s.device_id
+                 FROM coding_operations o JOIN coding_operation_context c ON c.operation_id=o.id
+                 JOIN sessions s ON s.id=o.session_id
+                 WHERE o.id=? AND o.state='verified'
+                 AND s.device_id=(SELECT device_id FROM sessions WHERE id=?)""", (source, session)).fetchone()
+        if not record or not hmac.compare_digest(record["vehicle"], self.vehicle_id(vin)):
+            raise CodingError("404 Not Found", "backup_not_found")
+        rule = self.rule(db, session, record["rule_id"])
+        if any(message.get(field) != rule[field] for field in ("platform", "hardware", "software")):
+            raise CodingError("409 Conflict", "vehicle_mismatch")
+        self.validate_conditions(message, rule["rule"])
+        current = self.parse_bytes(message.get("current"))
+        if not hmac.compare_digest(record["expected_hash"], hashlib.sha256(current).digest()):
+            raise CodingError("409 Conflict", "restore_value_changed")
+        backup = self.backup(db, record["id"])
+        return self.allocate(db, session, peer, stamp, vin, rule, now, current,
+                             bytes.fromhex(backup["original"]), {"restore": True})
 
     def authorize(self, db, operation, message, now):
         if operation["state"] != "prepared" or message.get("approved") is not True or message.get("sequence") != 1:
@@ -203,6 +231,8 @@ class Coding:
         peer, stamp, message, now = self.input(request, purpose)
         if purpose == "prepare":
             output = self.prepare(db, session, peer, stamp, message, now)
+        elif purpose == "restore":
+            output = self.restore(db, session, peer, stamp, message, now)
         else:
             operation = self.operation(db, session, peer, message, now, purpose)
             output = self.authorize(db, operation, message, now) if purpose == "authorize" else self.result(db, operation, message)

@@ -89,6 +89,25 @@ class CodingTest(unittest.TestCase):
         with self.api.connection() as db:
             self.assertNotIn(b"a5c012", db.execute("SELECT encrypted_snapshot FROM coding_backups").fetchone()[0])
 
+    def test_restore_requires_verified_backup_and_matching_current_value(self):
+        token = self.login()
+        _, first = self.call("prepare", self.preset, token)
+        old = {"source_operation": first["operation"], **self.context}
+        self.assertEqual(self.call("restore", old, token)[0], 404)
+        context = {"operation": first["operation"], **self.context}
+        _, authorized = self.call("authorize", {"approved": True, "sequence": 1, **context}, token)
+        _, receipt = self.call("result", {"result": "received", "sequence": 2, "observed": authorized["target"], **context}, token)
+        self.assertEqual(receipt["state"], "verified")
+        self.assertEqual(self.call("restore", old, token)[0], 409)
+        restored_context = {**old, "current": authorized["target"]}
+        code, restored = self.call("restore", restored_context, token)
+        self.assertEqual(code, 200)
+        self.assertTrue(restored["restore"])
+        self.assertNotIn("target", restored)
+        code, redo = self.call("authorize", {**restored_context, "operation": restored["operation"], "approved": True, "sequence": 1}, token)
+        self.assertEqual(code, 200)
+        self.assertEqual(redo["target"], self.context["current"])
+
     def test_invalid_envelope_vehicle_and_grant(self):
         token = self.login()
         self.assertEqual(self.call("prepare", self.preset, token, tampered=True)[0], 400)

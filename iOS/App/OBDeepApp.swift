@@ -7,10 +7,13 @@ struct OBDeepApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MainView(app: app)
+            NavigationStack {
+                MainView(app: app).toolbar(.hidden, for: .navigationBar)
+            }
                 .preferredColorScheme(scheme)
                 .environment(\.locale, Locale(identifier: app.garage.preferences.language ?? "tr"))
                 .onChange(of: phase) { app.active($0 == .active) }
+                .task { app.connectOnLaunch() }
         }
     }
 

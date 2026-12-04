@@ -75,9 +75,14 @@ enum ELM {
 
     static func supported(_ bytes: [UInt8], base: Int) throws -> Set<Int> {
         guard bytes.count == 4 else { throw OBDError.invalid }
-        return Set((0..<32).compactMap { bit in
-            bytes[bit / 8] & UInt8(0x80 >> (bit % 8)) != 0 ? base + bit + 1 : nil
-        })
+        var result = Set<Int>()
+        for bit in 0..<32 {
+            let mask = UInt8(0x80) >> (bit % 8)
+            if bytes[bit / 8] & mask != 0 {
+                result.insert(base + bit + 1)
+            }
+        }
+        return result
     }
 
     static func vin(_ payloads: [[UInt8]]) throws -> String {

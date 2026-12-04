@@ -24,7 +24,7 @@ enum CodingEnvelopeError: Error {
 }
 
 enum CodingOperationStage: String {
-    case prepare, authorize, result
+    case prepare, authorize, result, restore
 }
 
 struct CodingEnvelope {

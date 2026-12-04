@@ -62,6 +62,7 @@ struct SettingsScreen: View {
     @State private var editor: Vehicle?
     @State private var pendingDelete: Vehicle?
     @State private var filter = ""
+    @State private var reset = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Ayarlar").font(.largeTitle.bold())
@@ -103,6 +104,10 @@ struct SettingsScreen: View {
                 Label("Bağlantı", systemImage: "link").font(.headline)
                 Button("Adaptör ayarları") { pairing = true }
                 Toggle("Otomatik yeniden bağlan", isOn: $app.garage.preferences.reconnect)
+                Toggle("Açılışta son Wi-Fi adaptörüne bağlan", isOn: Binding(
+                    get: { app.garage.preferences.autoConnect ?? false },
+                    set: { app.garage.preferences.autoConnect = $0 }
+                ))
                 TextField("Sunucu URL’si (HTTPS)", text: $app.garage.preferences.backend)
                     .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
                 TextField("Sertifika SHA-256 (Base64)", text: Binding(
@@ -148,7 +153,25 @@ struct SettingsScreen: View {
                     Button("Aktif profilin tarama geçmişini sil", role: .destructive) { app.clearHistory() }
                 } label: { Text("Tarama geçmişini yönet") }
             }.panel()
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Uygulama", systemImage: "info.circle").font(.headline)
+                let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+                Text("OBDeep \(appVersion)").font(.subheadline).foregroundStyle(.secondary)
+                NavigationLink {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar.")
+                            Text("VIN, sen araçtan okumayı seçersen saklanır. VIN eşleştirme için NHTSA’ya gönderim ayrı onay ister.")
+                            Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                    }.navigationTitle("Gizlilik").toolbar(.visible, for: .navigationBar)
+                } label: { Text("Gizlilik") }
+                Button("Ayarları sıfırla", role: .destructive) { reset = true }
+            }.panel()
         }
+        .confirmationDialog("Ayarlar sıfırlansın mı?", isPresented: $reset, titleVisibility: .visible) {
+            Button("Ayarları sıfırla", role: .destructive) { app.resetPreferences() }
+        } message: { Text("Araç profilleri ve tarama geçmişi saklanır.") }
         .sheet(item: $editor) { vehicle in VehicleEditor(vehicle: vehicle, app: app, save: app.saveVehicle) }
         .confirmationDialog("Araç ve tarama geçmişi silinsin mi?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible, presenting: pendingDelete) { vehicle in
             Button("Aracı sil", role: .destructive) { app.deleteVehicle(vehicle); pendingDelete = nil }
@@ -162,6 +185,7 @@ struct VehicleEditor: View {
     @State private var vinConsent = false
     @State private var lookupConsent = false
     @State private var finding = false
+    @State private var showingCatalog = false
     @State private var status: String?
     let save: (Vehicle) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -172,6 +196,7 @@ struct VehicleEditor: View {
                     TextField("Araç adı", text: $vehicle.name)
                     TextField("Marka", text: $vehicle.brand)
                     TextField("Model", text: $vehicle.model)
+                    Button("Çevrimiçi katalogdan seç") { showingCatalog = true }
                     TextField("Nesil", text: $vehicle.generation)
                     TextField("Model yılı", text: $vehicle.year).keyboardType(.numberPad)
                     TextField("Platform", text: $vehicle.platform)
@@ -193,6 +218,12 @@ struct VehicleEditor: View {
                     TextField("Şanzıman", text: $vehicle.transmission)
                     TextField("Kırmızı bölge başlangıcı (rpm)", text: $vehicle.redline).keyboardType(.numberPad)
                     Toggle("Favori araç", isOn: $vehicle.favorite)
+                }
+            }
+            .sheet(isPresented: $showingCatalog) {
+                CatalogPicker(year: Int(vehicle.year)) { make, model in
+                    vehicle.brand = make
+                    vehicle.model = model
                 }
             }
             .confirmationDialog("VIN kaydedilsin mi?", isPresented: $vinConsent, titleVisibility: .visible) {

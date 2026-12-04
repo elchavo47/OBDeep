@@ -142,7 +142,7 @@ struct Dial: View {
                         tick.addLine(to: point(index, major ? 0.76 : 0.82))
                         context.stroke(tick, with: .color(high ? theme.red : (major ? theme.text : theme.muted)), lineWidth: major ? 1.6 : 0.65)
                         if major && (index != marks || marks.isMultiple(of: 4)) {
-                            context.draw(Text(String(Int((fraction * maximum / divisor).rounded()))).font(.system(size: max(8, radius * 0.115), weight: .semibold, design: .monospaced)).foregroundStyle(theme.text), at: point(index, 0.65))
+                            context.draw(Text(String(Int((fraction * maximum / divisor).rounded()))).font(.system(size: max(8, radius * 0.115), weight: .semibold, design: .monospaced)).foregroundColor(theme.text), at: point(index, 0.65))
                         }
                     }
                 }
