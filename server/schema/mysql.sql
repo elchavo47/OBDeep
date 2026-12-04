@@ -22,7 +22,7 @@ CREATE TABLE devices (
   revoked TINYINT(1) NOT NULL DEFAULT 0,
   UNIQUE KEY device_per_user (user_id, identifier),
   CONSTRAINT devices_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE sessions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -35,21 +35,21 @@ CREATE TABLE sessions (
   revoked TINYINT(1) NOT NULL DEFAULT 0,
   KEY sessions_device (device_id),
   CONSTRAINT sessions_device FOREIGN KEY (device_id) REFERENCES devices (id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE retired_refresh (
   digest BINARY(32) NOT NULL PRIMARY KEY,
   session_id BIGINT UNSIGNED NOT NULL,
   retired_at INT UNSIGNED NOT NULL,
   CONSTRAINT retired_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE rate_counts (
   scope VARCHAR(120) NOT NULL,
   bucket INT UNSIGNED NOT NULL,
   count INT UNSIGNED NOT NULL,
   PRIMARY KEY (scope, bucket)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE security_events (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -60,7 +60,7 @@ CREATE TABLE security_events (
   ip_hash CHAR(24) NOT NULL,
   detail VARCHAR(255) NOT NULL DEFAULT '',
   KEY events_at (at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE generations (
   id VARCHAR(80) NOT NULL PRIMARY KEY,
@@ -75,9 +75,9 @@ CREATE TABLE generations (
 CREATE TABLE platforms (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   make VARCHAR(40) NOT NULL,
-  series VARCHAR(80) NOT NULL,
+  series VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   UNIQUE KEY platform_series (make, series)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE generation_platforms (
   generation_id VARCHAR(80) NOT NULL,
@@ -85,12 +85,12 @@ CREATE TABLE generation_platforms (
   PRIMARY KEY (generation_id, platform_id),
   CONSTRAINT gp_generation FOREIGN KEY (generation_id) REFERENCES generations (id) ON DELETE CASCADE,
   CONSTRAINT gp_platform FOREIGN KEY (platform_id) REFERENCES platforms (id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE modules (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   platform_id INT UNSIGNED NOT NULL,
-  profile_key VARCHAR(120) NOT NULL UNIQUE,
+  profile_key VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL UNIQUE,
   ecu_module VARCHAR(80) NOT NULL,
   can_address VARCHAR(16) NULL,
   can_response VARCHAR(16) NULL,
@@ -104,7 +104,7 @@ CREATE TABLE modules (
   imported_at INT UNSIGNED NOT NULL,
   KEY modules_platform (platform_id),
   CONSTRAINT modules_platform FOREIGN KEY (platform_id) REFERENCES platforms (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE module_access (
   user_id INT UNSIGNED NOT NULL,
@@ -114,7 +114,7 @@ CREATE TABLE module_access (
   at INT UNSIGNED NOT NULL,
   PRIMARY KEY (user_id, day, module_id),
   KEY access_platform (user_id, day, platform_id)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Admin panel
 CREATE TABLE admins (
@@ -144,7 +144,7 @@ CREATE TABLE admin_sessions (
   pending TINYINT(1) NOT NULL DEFAULT 0,
   KEY admin_sessions_admin (admin_id),
   CONSTRAINT admin_sessions_admin FOREIGN KEY (admin_id) REFERENCES admins (id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE admin_audit (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -155,4 +155,4 @@ CREATE TABLE admin_audit (
   detail VARCHAR(255) NOT NULL DEFAULT '',
   ip_hash CHAR(24) NOT NULL,
   KEY admin_audit_at (at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -9,6 +9,7 @@ function obdeep_sqlite_schema(): string
     $sql = preg_replace('/\)\s*ENGINE=[^;]*;/', ');', $sql);
     $sql = preg_replace('/(?:BIG)?INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY/', 'INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
     $sql = preg_replace('/\b(?:BIG|TINY)?INT(?:\(\d+\))?(?: UNSIGNED)?\b/', 'INTEGER', $sql);
+    $sql = str_replace(' CHARACTER SET utf8mb4 COLLATE utf8mb4_bin', '', $sql);
     $sql = preg_replace('/UNIQUE KEY \w+ \(/', 'UNIQUE (', $sql);
     $sql = preg_replace('/^\s*KEY \w+ \([^)]*\),?\s*$/m', '', $sql);
     $sql = preg_replace('/CONSTRAINT \w+ FOREIGN KEY/', 'FOREIGN KEY', $sql);
