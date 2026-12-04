@@ -23,7 +23,8 @@ android/tests/      plain-javac decoder tests (no JUnit, no Gradle)
 server/             PHP 8.1+ / MySQL coding server for shared hosting (replaces backend/). README.md is the install guide
   src/              App (router), Auth, Coding, Crypto (envelope + storage), Guard (limits, events), Db, Installer
   src/Admin/        panel: Panel (session, CSRF, 2FA, roles), Pages, View, Totp
-  public/           index.php (API), admin/, install/, assets/ — the only web-visible folder
+  public/           index.php = single entry for /api, /admin, /install (one root .htaccess rule; LiteSpeed has no
+                    sub-folder rewrites), assets/. Keep URLs extensionless; never add sub-folder .htaccess routing
   bin/              import.php (profiles → MySQL or SQL chunks), account.php, keys.php — CLI only
   data/             vehicle_map.json (series → human vehicle names), unmapped_series.tsv
 backend/            legacy Python WSGI server, kept until the iOS app talks to server/

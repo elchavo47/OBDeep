@@ -240,6 +240,6 @@ final class Installer
         return [200, ['Set-Cookie' => 'obdeep_install=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict' . (empty($this->config['allow_http']) ? '; Secure' : '')],
             $this->page('Kurulum tamamlandı', '<section class="card"><p>Kurulum kilitlendi; bu sayfa artık açılmaz.</p>'
                 . '<p>Güvenlik için <code>install</code> klasörünü sunucudan silebilirsin.</p></section>'
-                . '<p><a class="chip on" href="' . V::h(dirname($this->base) . '/admin/') . '">Yönetim paneline git →</a></p>')];
+                . '<p><a class="chip on" href="' . V::h(rtrim(dirname($this->base), '/') . '/admin') . '">Yönetim paneline git →</a></p>')];
     }
 }

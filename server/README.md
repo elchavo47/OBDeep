@@ -4,7 +4,7 @@ Paylaşımlı hosting (cPanel/Plesk) için yazıldı. PHP 8.1+ (sodium, openssl,
 
 ## Kurulum
 
-En kolay yol web sihirbazı: `public/install/` (kurulum anahtarı `config.php` içindeki `setup_token`). Veritabanını test eder, tabloları kurar, `data/import/*.sql` dosyalarını parça parça yükler, sahip hesabını zorunlu 2FA ile oluşturur ve kendini kilitler. Yönetim paneli: `public/admin/`.
+En kolay yol web sihirbazı: `https://alanadin/install` (kurulum anahtarı `config.php` içindeki `setup_token`). Veritabanını test eder, tabloları kurar, `data/import/*.sql` dosyalarını parça parça yükler, sahip hesabını zorunlu 2FA ile oluşturur ve kendini kilitler. Yönetim paneli: `https://alanadin/admin`. Bütün adresler uzantısızdır ve tek `index.php` üzerinden çalışır; yalnızca kök klasördeki `.htaccess` kuralı gerekir (LiteSpeed, Apache; nginx’te `try_files $uri /index.php?$query_string`).
 
 Elle kurulum:
 
