@@ -63,5 +63,8 @@ final class Guard
         $this->db->run('DELETE FROM rate_counts WHERE bucket < ?', [intdiv($now, 86400) - 2]);
         $this->db->run('DELETE FROM sessions WHERE refresh_until < ?', [$now - 86400]);
         $this->db->run('DELETE FROM module_access WHERE day < ?', [(int) gmdate('Ymd', $now - 90 * 86400)]);
+        // Expired coding operations and their backups (no DB foreign key, so clean up here).
+        $this->db->run('DELETE FROM coding_operations WHERE expires_at < ?', [$now - 7 * 86400]);
+        $this->db->run('DELETE FROM coding_backups WHERE operation_id NOT IN (SELECT id FROM coding_operations)');
     }
 }

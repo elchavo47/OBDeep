@@ -185,11 +185,12 @@ struct Dial: View {
                         }
                     }
                 }
+                // The needle is always drawn; with no data it rests at the start of the scale.
                 Needle(fraction: fraction)
-                    .fill(hot ? theme.red : theme.text)
+                    .fill(value == nil ? theme.muted : (hot ? theme.red : theme.text))
                     .shadow(color: theme.red.opacity(scheme == .dark ? 0.5 : 0.2), radius: 3)
-                    .opacity(value == nil ? 0 : 1)
-                    .animation(animate ? .easeOut(duration: 0.22) : nil, value: value)
+                    .opacity(value == nil ? 0.55 : 1)
+                    .animation(animate ? .easeOut(duration: 0.22) : nil, value: fraction)
                 Circle().fill(.linearGradient(colors: [theme.muted, theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 11, height: 11)
                 VStack(spacing: 1) {
                     Text(unsupported ? "—" : (value.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—"))

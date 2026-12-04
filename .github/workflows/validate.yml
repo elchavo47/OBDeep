@@ -29,6 +29,7 @@ jobs:
       - run: for f in server/src/*.php server/bin/*.php server/public/index.php; do php -l "$f"; done
       - run: php server/tests/run.php
       - run: php server/tests/admin.php
+      - run: php server/tests/ops.php
 
   swift-core:
     runs-on: ubuntu-24.04

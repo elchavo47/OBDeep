@@ -28,6 +28,8 @@ final class Session: ObservableObject {
     /// Simulated live data with no adapter. Never true together with `connected`.
     @Published private(set) var demo = false
     private var demoTask: Task<Void, Never>?
+    /// Demo trouble codes, seeded on startDemo and cleared on exit. Never saved to real scan history.
+    private var demoCodes: [DiagnosticCode] = []
     let adapter = Adapter()
     let codingAccount = CodingAccount()
     private let store: URL
@@ -196,7 +198,11 @@ final class Session: ObservableObject {
     }
 
     func disconnect() {
-        if demo { adapterName = "" }
+        if demo {
+            adapterName = ""
+            demoCodes = []
+            report = nil // drop the simulated report so demo data never lingers
+        }
         demoTask?.cancel()
         demoTask = nil
         demo = false
@@ -286,6 +292,7 @@ final class Session: ObservableObject {
     }
 
     func diagnosticScan(clear: Bool = false) {
+        if demo { demoScan(clear: clear); return }
         guard connected, !working else { return }
         let token = epoch
         let currentPoller = poller
@@ -411,12 +418,56 @@ final class Session: ObservableObject {
 
     // MARK: Demo mode
 
+    /// Simulated DTC scan / clear. Builds a report from `demoCodes` without touching an ECU or the saved history.
+    private func demoScan(clear: Bool) {
+        guard !working else { return }
+        let token = epoch
+        working = true
+        cancelScan = false
+        scanTitle = clear ? "Silme sonrası doğrulama" : "DTC taraması"
+        stage = 0
+        job = Task {
+            for step in 1...4 {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard token == epoch, !cancelScan else { working = false; scanTitle = nil; return }
+                stage = step
+            }
+            if clear { demoCodes = [] }
+            var result = Report()
+            result.mil = !demoCodes.isEmpty
+            result.codes = demoCodes
+            result.readiness = "Demo"
+            result.monitors = ["Tekleme izleme": true, "Katalizör": demoCodes.isEmpty, "Oksijen sensörü": true, "Buhar emisyon sistemi": false]
+            if let misfire = demoCodes.first(where: { $0.code == "P0301" }) {
+                result.freezeCode = misfire.code
+                result.freezeReadings = [
+                    FreezeReading(id: 12, label: "Motor devri", unit: "rpm", value: 2480),
+                    FreezeReading(id: 13, label: "Hız", unit: "km/h", value: 64),
+                    FreezeReading(id: 5, label: "Soğutma suyu", unit: "°C", value: 89),
+                ]
+            }
+            result.phase = clear ? .afterClear : nil
+            // Demo reports are shown live but never written to garage.reports (real history stays clean).
+            report = result
+            stage = 4
+            if clear { message = "Demo: kodlar silindi. Tekrar taramada kayıtlı kod dönmedi." }
+            scanTitle = nil
+            working = false
+        }
+    }
+
     func startDemo() {
         disconnect()
         demo = true
         adapterName = "Demo"
         protocolID = "DEMO"
         supported = Set(PID.registry.map(\.id))
+        demoCodes = [
+            DiagnosticCode(code: "P0301", status: "Kayıtlı"),
+            DiagnosticCode(code: "P0420", status: "Kayıtlı"),
+            DiagnosticCode(code: "P0171", status: "Bekleyen"),
+            DiagnosticCode(code: "U0100", status: "Kalıcı"),
+        ]
         let started = Date()
         demoTask = Task { [weak self] in
             while !Task.isCancelled {

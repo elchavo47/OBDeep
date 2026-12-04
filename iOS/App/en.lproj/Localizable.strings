@@ -277,3 +277,5 @@
 "Tanım eksik." = "Definition missing.";
 "Açık" = "On";
 "Kapalı" = "Off";
+"Demo modu: örnek arıza kodları simüle edilir." = "Demo mode: sample trouble codes are simulated.";
+"Sunucu bakımda. Lütfen biraz sonra tekrar dene." = "The server is under maintenance. Please try again shortly.";

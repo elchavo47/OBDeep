@@ -22,7 +22,8 @@ android/app/src/main/java/com/aydworks/obdeep/
 android/tests/      plain-javac decoder tests (no JUnit, no Gradle)
 server/             PHP 8.1+ / MySQL coding server for shared hosting (replaces backend/). README.md is the install guide
   src/              App (router), Auth, Coding, Crypto (envelope + storage), Guard (limits, events), Db, Installer
-  src/Admin/        panel: Panel (session, CSRF, 2FA, roles), Pages, View, Totp
+  src/Admin/        panel: Panel (session, CSRF, 2FA, roles), Pages, View, Totp, Updater (ZIP update/rollback)
+  src/Settings.php  key/value settings (maintenance flag)
   public/           index.php = single entry for /api, /admin, /install (one root .htaccess rule; LiteSpeed has no
                     sub-folder rewrites), assets/. Keep URLs extensionless; never add sub-folder .htaccess routing
   bin/              import.php (profiles → MySQL or SQL chunks), account.php, keys.php — CLI only
@@ -36,7 +37,7 @@ docs/               API.md, SECURITY.md, TESTS.md (read only when the task touch
 
 | What | Command | Runs where |
 |---|---|---|
-| Server tests | `php server/tests/run.php && php server/tests/admin.php` | PHP 8.1+ with sodium, pdo_sqlite |
+| Server tests | `php server/tests/run.php && php server/tests/admin.php && php server/tests/ops.php` | PHP 8.1+ with sodium, pdo_sqlite, zip |
 | Legacy backend tests | `cd backend && python3 -m unittest -v` | anywhere (needs `cryptography`) |
 | Swift core tests | `swift test` | Linux or macOS |
 | Android decoder tests | `javac --release 17 -d /tmp/jt android/tests/ObdTest.java android/app/src/main/java/com/aydworks/obdeep/Obd.java && java -cp /tmp/jt com.aydworks.obdeep.ObdTest` | any JDK 17 |
@@ -76,7 +77,11 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 - Server never logs bodies or the `Authorization` header. Every query is a prepared statement.
 - An error thrown inside `Db::transaction` rolls back everything in it, including revocations and
   security events: commit those before throwing.
-- Schema changes go into `server/schema/mysql.sql`; tests derive SQLite DDL from it (`tests/schema.php`).
+- Schema changes go into `server/schema/mysql.sql`; tests derive SQLite DDL from it (`tests/schema.php`). For an
+  installed server, also add the new tables to `server/schema/upgrade.sql` (CREATE TABLE IF NOT EXISTS).
+- Backend ZIP update (`Updater`) writes only under src/, schema/, data/, verifies each file's sha256, backs up
+  first and rolls back on failure; applying/rolling back needs owner + step-up TOTP. Maintenance mode (settings)
+  pauses every API endpoint but /status.
 - `brand.png`, `Brand.png`, `AppIcon.png` are the same 396 KB image in three places; change all three.
 
 ## How to work here (token hygiene)

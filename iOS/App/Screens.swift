@@ -535,12 +535,13 @@ struct DiagnosticsScreen: View {
                     Text("Tamamlanan adım \(app.stage)/4").font(.caption).foregroundStyle(.secondary)
                     Button("Taramayı durdur") { app.cancelDiagnostics() }
                 } else {
-                    Text(app.connected ? "Kayıtlı, bekleyen ve kalıcı hata kodlarını tara." : "Taramaya başlamak için adaptöre bağlan.")
+                    Text(app.connected ? "Kayıtlı, bekleyen ve kalıcı hata kodlarını tara."
+                         : (app.demo ? "Demo modu: örnek arıza kodları simüle edilir." : "Taramaya başlamak için adaptöre bağlan."))
                         .font(.subheadline).foregroundStyle(.secondary)
                     HStack {
                         Button("Taramayı başlat") { app.feedback(); app.diagnosticScan() }.buttonStyle(.borderedProminent)
                         Button("Kodları sil", role: .destructive) { confirm = true }.buttonStyle(.bordered)
-                    }.disabled(!app.connected || app.working)
+                    }.disabled(!(app.connected || app.demo) || app.working)
                 }
             }.panel()
             if let report = app.report { ReportView(report: report, previous: previousReport(for: report)) }
@@ -654,6 +655,8 @@ struct ReportView: View {
                     HStack {
                         Text(item.code).font(.system(.headline, design: .monospaced))
                         Text(LocalizedStringKey(item.status)).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(verbatim: item.category).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     }
                     Text(LocalizedStringKey(item.title)).font(.subheadline)
                 }
