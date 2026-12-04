@@ -180,3 +180,14 @@
 "Protokol" = "Protokol";
 "OBD protokolü" = "OBD protokolü";
 "Otomatik" = "Otomatik";
+"Silme öncesi" = "Silme öncesi";
+"Silme sonrası" = "Silme sonrası";
+"Silme sonrası doğrulama" = "Silme sonrası doğrulama";
+"DTC taraması" = "DTC taraması";
+"Kısmi tarama" = "Kısmi tarama";
+"Yanıt yok" = "Yanıt yok";
+"Hiçbir kod grubu doğrulanamadı." = "Hiçbir kod grubu doğrulanamadı.";
+"Önceki taramaya göre" = "Önceki taramaya göre";
+"Yeni görüldü" = "Yeni görüldü";
+"Bu taramada dönmedi" = "Bu taramada dönmedi";
+"Raporu paylaş" = "Raporu paylaş";

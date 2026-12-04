@@ -292,7 +292,8 @@ struct DiagnosticsScreen: View {
                         Text(mil ? "MIL açık" : "MIL kapalı").font(.caption.bold()).foregroundStyle(mil ? Color.orange : Color.secondary)
                     }
                 }
-                if app.working && app.connected {
+                if let title = app.scanTitle {
+                    Text(LocalizedStringKey(title)).font(.subheadline.bold())
                     ProgressView(value: Double(app.stage), total: 4)
                     Text("Tamamlanan adım \(app.stage)/4").font(.caption).foregroundStyle(.secondary)
                     Button("Taramayı durdur") { app.cancelDiagnostics() }
@@ -302,10 +303,10 @@ struct DiagnosticsScreen: View {
                     HStack {
                         Button("Taramayı başlat") { app.feedback(); app.diagnosticScan() }.buttonStyle(.borderedProminent)
                         Button("Kodları sil", role: .destructive) { confirm = true }.buttonStyle(.bordered)
-                    }.disabled(!app.connected)
+                    }.disabled(!app.connected || app.working)
                 }
             }.panel()
-            if let report = app.report { ReportView(report: report) }
+            if let report = app.report { ReportView(report: report, previous: previousReport(for: report)) }
             if !app.history.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Tarama geçmişi").font(.headline)
@@ -314,9 +315,16 @@ struct DiagnosticsScreen: View {
                             selectedReport = item
                         } label: {
                             HStack {
-                                Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(LocalizedStringKey(item.label)).fontWeight(.medium)
+                                    Text(item.date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+                                }
                                 Spacer()
-                                Text("\(item.codes.count) kod").foregroundStyle(.secondary)
+                                if item.hasResponse && item.unavailable.isEmpty {
+                                    Text("\(item.codes.count) kod").foregroundStyle(.secondary)
+                                } else {
+                                    Text(item.hasResponse ? "Kısmi tarama" : "Yanıt yok").foregroundStyle(.secondary)
+                                }
                                 Image(systemName: "chevron.right").font(.caption)
                             }.font(.subheadline)
                         }
@@ -331,20 +339,78 @@ struct DiagnosticsScreen: View {
         }
         .sheet(item: $selectedReport) { report in
             NavigationStack {
-                ScrollView { ReportView(report: report).padding() }.navigationTitle("Tarama sonucu")
+                ScrollView { ReportView(report: report, previous: previousReport(for: report)).padding() }.navigationTitle("Tarama sonucu")
             }
         }
     }
+
+    private func previousReport(for report: Report) -> Report? {
+        guard let index = app.history.firstIndex(where: { $0.id == report.id }) else { return nil }
+        let older = app.history.dropFirst(index + 1)
+        if report.phase == .afterClear, let id = report.clearID {
+            return older.first { $0.clearID == id && $0.phase == .beforeClear }
+        }
+        return app.vehicle == nil ? nil : older.first
+    }
+
 }
 
 struct ReportView: View {
     let report: Report
+    let previous: Report?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Sonuç").font(.headline)
-            if report.codes.isEmpty {
+            HStack {
+                Text(LocalizedStringKey(report.label)).font(.headline)
+                Spacer()
+                if let text = report.exportText {
+                    ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel("Raporu paylaş")
+                }
+            }
+            ForEach(Report.groups, id: \.self) { group in
+                HStack {
+                    Text(LocalizedStringKey(group))
+                    Spacer()
+                    if report.unavailable.contains(group) {
+                        Text("Yanıt yok").foregroundStyle(.secondary)
+                    } else {
+                        Text("\(report.codes.filter { $0.status == group }.count) kod").monospacedDigit()
+                    }
+                }.font(.subheadline)
+            }
+            if !report.hasResponse {
+                Text("Hiçbir kod grubu doğrulanamadı.").font(.subheadline)
+            } else if report.codes.isEmpty {
                 Text(report.unavailable.isEmpty ? "ECU arıza kodu bildirmedi." : "Yanıt veren gruplarda arıza kodu dönmedi.")
                     .font(.subheadline)
+            }
+            if let previous {
+                let change = report.changes(since: previous)
+                if !change.added.isEmpty || !change.absent.isEmpty {
+                    Divider()
+                    Text("Önceki taramaya göre").font(.subheadline.bold())
+                    ForEach(change.added) { item in
+                        Label {
+                            HStack {
+                                Text(item.code).monospaced()
+                                Text("Yeni görüldü")
+                                Text(LocalizedStringKey(item.status)).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "plus.circle") }
+                        .font(.caption)
+                    }
+                    ForEach(change.absent) { item in
+                        Label {
+                            HStack {
+                                Text(item.code).monospaced()
+                                Text("Bu taramada dönmedi")
+                                Text(LocalizedStringKey(item.status)).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "minus.circle") }
+                        .font(.caption)
+                    }
+                }
             }
             ForEach(report.codes) { item in
                 VStack(alignment: .leading, spacing: 4) {

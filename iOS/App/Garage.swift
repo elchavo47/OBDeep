@@ -52,6 +52,33 @@ struct Report: Identifiable, Codable {
     var readiness: String?
     var freezeReadings: [FreezeReading]?
     var monitors: [String: Bool]?
+    enum Phase: String, Codable { case beforeClear, afterClear }
+    var phase: Phase?
+    var clearID: UUID?
+
+    static let groups = ["Kayıtlı", "Bekleyen", "Kalıcı"]
+    var hasResponse: Bool { Self.groups.contains { !unavailable.contains($0) } }
+    var label: String {
+        switch phase {
+        case .beforeClear: return "Silme öncesi"
+        case .afterClear: return "Silme sonrası"
+        case nil: return "DTC taraması"
+        }
+    }
+
+    func changes(since previous: Report) -> (added: [DiagnosticCode], absent: [DiagnosticCode]) {
+        let comparable = Set(Self.groups).subtracting(unavailable).subtracting(previous.unavailable)
+        let old = Set(previous.codes.filter { comparable.contains($0.status) })
+        let new = Set(codes.filter { comparable.contains($0.status) })
+        return (new.subtracting(old).sorted { $0.id < $1.id }, old.subtracting(new).sorted { $0.id < $1.id })
+    }
+
+    var exportText: String? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) }
+    }
 }
 
 struct Preferences: Codable {

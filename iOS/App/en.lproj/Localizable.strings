@@ -180,3 +180,14 @@
 "Protokol" = "Protocol";
 "OBD protokolü" = "OBD protocol";
 "Otomatik" = "Automatic";
+"Silme öncesi" = "Before clearing";
+"Silme sonrası" = "After clearing";
+"Silme sonrası doğrulama" = "Verifying after clearing";
+"DTC taraması" = "DTC scan";
+"Kısmi tarama" = "Partial scan";
+"Yanıt yok" = "No response";
+"Hiçbir kod grubu doğrulanamadı." = "No code group could be verified.";
+"Önceki taramaya göre" = "Changes since the previous scan";
+"Yeni görüldü" = "Newly reported";
+"Bu taramada dönmedi" = "Absent from this scan";
+"Raporu paylaş" = "Share report";

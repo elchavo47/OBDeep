@@ -20,6 +20,8 @@ final class Session: ObservableObject {
     @Published private(set) var protocolID = ""
     @Published private(set) var lastLatency = 0
     @Published private(set) var stage = 0
+    @Published private(set) var scanTitle: String?
+    private var saveError: Error?
     @Published private(set) var voltage: Double?
     @Published private(set) var report: Report?
     @Published var message: String? = nil
@@ -76,11 +78,17 @@ final class Session: ObservableObject {
         garage.reports.removeValue(forKey: vehicle.id.uuidString)
     }
 
+    private func writeGarage() throws {
+        try FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(garage).write(to: store, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
     private func persist() {
         do {
-            try FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(garage).write(to: store, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try writeGarage()
+            saveError = nil
         } catch {
+            saveError = error
             message = "Ayarlar kaydedilemedi."
         }
     }
@@ -187,6 +195,7 @@ final class Session: ObservableObject {
     func disconnect() {
         if clearInProgress { message = "Silme sonucu belirsiz. Bağlantıyı doğrulayıp yeniden tara." }
         clearInProgress = false
+        scanTitle = nil
         epoch = UUID()
         job?.cancel()
         poller?.cancel()
@@ -276,13 +285,21 @@ final class Session: ObservableObject {
         currentPoller?.cancel()
         working = true
         cancelScan = false
+        scanTitle = clear ? "Silme öncesi" : "DTC taraması"
         stage = 0
         job = Task {
             await currentPoller?.value
             var clearAttempted = false
             do {
                 try check(token)
+                let clearID: UUID? = clear ? UUID() : nil
                 if clear {
+                    var before = try await readReport(token)
+                    before.phase = .beforeClear
+                    before.clearID = clearID
+                    saveReport(before)
+                    if let saveError { throw saveError }
+                    stage = 0
                     for id in [12, 13] {
                         guard supported.contains(id), let pid = PID.registry.first(where: { $0.id == id }) else { throw OBDError.unsafe }
                         let responses = try await payloads(pid.request, [0x41, UInt8(pid.id)])
@@ -292,50 +309,14 @@ final class Session: ObservableObject {
                     guard foreground else { throw OBDError.unsafe }
                     clearAttempted = true
                     clearInProgress = true
-                    _ = try await payloads("04", [0x44])
+                    scanTitle = "Silme sonrası doğrulama"
+                    let acknowledgements = try await payloads("04", [0x44])
+                    guard acknowledgements.allSatisfy({ $0.allSatisfy { $0 == 0 } }) else { throw OBDError.invalid }
                 }
-                var result = Report()
-                if let monitors = try? await payloads("0101", [0x41, 0x01]), !monitors.isEmpty,
-                   monitors.allSatisfy({ $0.count == 4 }) {
-                    result.mil = monitors.contains { $0[0] & 0x80 != 0 }
-                    result.monitors = monitors.map(ELM.readiness).reduce(into: [:]) { combined, monitor in
-                        for (key, ready) in monitor { combined[key] = (combined[key] ?? true) && ready }
-                    }
-                    result.readiness = monitors.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") }.joined(separator: " / ")
-                }
-                let normalized = protocolID.hasPrefix("A") && protocolID.count > 1 ? String(protocolID.dropFirst()) : protocolID
-                let can = ["6", "7", "8", "9"].contains(normalized)
-                for (index, step) in [("03", UInt8(0x43), "Kayıtlı"), ("07", 0x47, "Bekleyen"), ("0A", 0x4A, "Kalıcı")].enumerated() {
-                    try scanCheck(token)
-                    do {
-                        guard can || ["1", "2", "3", "4", "5"].contains(normalized) else { throw OBDError.invalid }
-                        let values = try await payloads(step.0, [step.1])
-                        let codes = try values.flatMap { try ELM.codes($0, can: can) }
-                        result.codes += Set(codes).sorted().map { DiagnosticCode(code: $0, status: step.2) }
-                    } catch OBDError.noData { result.unavailable.append(step.2) }
-                      catch OBDError.invalid { result.unavailable.append(step.2) }
-                    stage = index + 1
-                }
-                try scanCheck(token)
-                if let frames = try? await payloads("020200", [0x42, 0x02, 0x00]),
-                   let first = frames.first { result.freezeCode = try? ELM.codes(first, can: false).first }
-                if result.freezeCode != nil {
-                    var readings: [FreezeReading] = []
-                    for pid in PID.registry where [4, 5, 12, 13, 15, 17].contains(pid.id) {
-                        try scanCheck(token)
-                        let request = String(format: "02%02X00", pid.id)
-                        do {
-                            let frames = try await payloads(request, [0x42, UInt8(pid.id), 0x00])
-                            let values = try frames.map { try pid.value($0) }
-                            guard let value = values.first, values.allSatisfy({ $0 == value }) else { continue }
-                            readings.append(FreezeReading(id: pid.id, label: pid.title, unit: pid.unit, value: value))
-                        } catch OBDError.noData {} catch OBDError.invalid {}
-                    }
-                    result.freezeReadings = readings
-                }
-                try scanCheck(token)
-                report = result
-                garage.reports[historyKey] = Array(([result] + history).prefix(50))
+                var result = try await readReport(token)
+                result.phase = clear ? .afterClear : nil
+                result.clearID = clearID
+                saveReport(result)
                 stage = 4
                 if clear {
                     clearInProgress = false
@@ -356,10 +337,62 @@ final class Session: ObservableObject {
                 }
             }
             guard token == epoch else { return }
+            scanTitle = nil
             clearInProgress = false
             working = false
             startPolling(token)
         }
+    }
+
+    private func saveReport(_ result: Report) {
+        report = result
+        garage.reports[historyKey] = Array(([result] + history).prefix(50))
+    }
+
+    private func readReport(_ token: UUID) async throws -> Report {
+        var result = Report()
+        if let monitors = try? await payloads("0101", [0x41, 0x01]), !monitors.isEmpty,
+           monitors.allSatisfy({ $0.count == 4 }) {
+            result.mil = monitors.contains { $0[0] & 0x80 != 0 }
+            result.monitors = monitors.map(ELM.readiness).reduce(into: [:]) { combined, monitor in
+                for (key, ready) in monitor { combined[key] = (combined[key] ?? true) && ready }
+            }
+            result.readiness = monitors.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") }.joined(separator: " / ")
+        }
+        let normalized = protocolID.hasPrefix("A") && protocolID.count > 1 ? String(protocolID.dropFirst()) : protocolID
+        let can = ["6", "7", "8", "9"].contains(normalized)
+        for (index, step) in [("03", UInt8(0x43), "Kayıtlı"), ("07", 0x47, "Bekleyen"), ("0A", 0x4A, "Kalıcı")].enumerated() {
+            try scanCheck(token)
+            do {
+                guard can || ["1", "2", "3", "4", "5"].contains(normalized) else { throw OBDError.invalid }
+                let values = try await payloads(step.0, [step.1])
+                let codes = try values.flatMap { try ELM.codes($0, can: can) }
+                result.codes += Set(codes).sorted().map { DiagnosticCode(code: $0, status: step.2) }
+            } catch OBDError.noData { result.unavailable.append(step.2) }
+              catch OBDError.invalid { result.unavailable.append(step.2) }
+            stage = index + 1
+        }
+        try scanCheck(token)
+        if let frames = try? await payloads("020200", [0x42, 0x02, 0x00]),
+           frames.count == 1, let frame = frames.first, frame.count == 2 {
+            result.freezeCode = try ELM.codes(frame, can: false).first
+        }
+        if result.freezeCode != nil {
+            var readings: [FreezeReading] = []
+            for pid in PID.registry where [4, 5, 12, 13, 15, 17].contains(pid.id) {
+                try scanCheck(token)
+                let request = String(format: "02%02X00", pid.id)
+                do {
+                    let frames = try await payloads(request, [0x42, UInt8(pid.id), 0x00])
+                    let values = try frames.map { try pid.value($0) }
+                    guard let value = values.first, values.allSatisfy({ $0 == value }) else { continue }
+                    readings.append(FreezeReading(id: pid.id, label: pid.title, unit: pid.unit, value: value))
+                } catch OBDError.noData {} catch OBDError.invalid {}
+            }
+            result.freezeReadings = readings
+        }
+        try scanCheck(token)
+        return result
     }
 
     private func scanCheck(_ token: UUID) throws {
