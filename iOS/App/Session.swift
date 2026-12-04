@@ -553,6 +553,9 @@ final class Session: ObservableObject {
         if let response = module.response?.filter(\.isHexDigit), response.count == 3 {
             _ = try await adapter.command("ATCRA " + response, seconds: 3)
         }
+        // Many ECUs accept WriteDataByIdentifier only after an extended diagnostic session (UDS 0x10 0x03).
+        // Best-effort: a module that is happy in the default session may reject this, which is fine.
+        _ = try? await adapter.command("10 03", seconds: 3)
         let result: T
         do { result = try await work() }
         catch {
