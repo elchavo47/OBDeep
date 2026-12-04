@@ -85,9 +85,25 @@ final class Panel
             $this->saveFlash();
             return [303, $headers + $this->cookieHeaders(), ''];
         } catch (\OBDeep\ApiError $error) {
-            $status = $error->status;
-            $html = View::page('Hata', '<p>' . View::h($error->status === 429 ? 'Çok fazla deneme. Biraz bekleyip tekrar dene.' : 'İstek reddedildi.') . '</p>', null, '', [], $this->base);
-            return [$status, $this->cookieHeaders(), $html];
+            if (in_array($error->error, ['csrf', 'cross_site', 'cross_origin'], true)) {
+                // An expired or stale form is the usual cause: send the user back to sign in instead of a dead end.
+                $this->guard->event('low', 'admin_form_refused', $this->admin['id'] ?? null, $error->error);
+                $this->flash[] = ['bad', 'Oturumun ya da formun süresi doldu. Tekrar giriş yap.'];
+                if ($this->admin !== null && empty($this->admin['pending'])) {
+                    $this->saveFlash();
+                    return [303, ['Location' => $this->base . '/'] + $this->cookieHeaders(), ''];
+                }
+                if ($this->admin !== null) {
+                    $this->db->run('DELETE FROM admin_sessions WHERE id_hash = ?', [$this->admin['id_hash']]);
+                }
+                $this->clearCookie();
+                $this->saveFlash();
+                return [303, ['Location' => $this->base . '/login'] + $this->cookieHeaders(), ''];
+            }
+            $message = $error->status === 429 ? 'Çok fazla deneme. Biraz bekleyip tekrar dene.' : 'İstek reddedildi.';
+            $html = View::page('Hata', '<p>' . View::h($message) . '</p><p class="muted">Kod: ' . View::h($error->error) . '</p>'
+                . '<p><a href="' . View::h($this->base . '/login') . '">Giriş sayfasına dön</a></p>', null, '', [], $this->base);
+            return [$error->status, $this->cookieHeaders(), $html];
         }
         return [200, $this->cookieHeaders(), $html];
     }
@@ -107,7 +123,7 @@ final class Panel
         $row = $this->db->one(
             'SELECT s.*, a.login, a.role, a.disabled, a.totp_secret, a.totp_last_step FROM admin_sessions s JOIN admins a ON a.id = s.admin_id WHERE s.id_hash = ?',
             [hash('sha256', $raw, true)]);
-        $idle = !empty($row['pending']) ? 300 : self::IDLE;
+        $idle = !empty($row['pending']) ? 600 : self::IDLE;
         if ($row === null || (int) $row['disabled'] === 1 || !hash_equals($row['ua_hash'], $this->uaHash())
             || $this->now - (int) $row['last_seen'] > $idle || $this->now - (int) $row['created_at'] > self::ABSOLUTE) {
             if ($row !== null) {

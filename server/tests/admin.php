@@ -79,12 +79,16 @@ check($status === 303 && str_ends_with($headers['Location'], '/login'), 'anonymo
 check($status === 403, 'panel refuses plain HTTP');
 [$status, $headers, $html] = hit('GET', '/login');
 check(str_contains(implode(' ', (array) $headers['Set-Cookie']), 'HttpOnly; SameSite=Strict; Secure'), 'pre-login cookie is HttpOnly, Strict, Secure');
-[$status] = hit('POST', '/login', ['_csrf' => 'wrong', 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
-check($status === 403, 'login without CSRF token refused');
-[$status] = hit('POST', '/login', ['_csrf' => field($html), 'login' => 'patron', 'password' => 'Uzun-Parola-2026!'], ['HTTP_SEC_FETCH_SITE' => 'cross-site']);
-check($status === 403, 'cross-site POST refused');
+[$status, $headers] = hit('POST', '/login', ['_csrf' => 'wrong', 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
+check($status === 303 && str_ends_with($headers['Location'], '/login') && !isset($jar['__Host-obdeep_admin']), 'login without CSRF token refused, back to login');
+[, , $html] = hit('GET', '/login');
+[$status, $headers] = hit('POST', '/login', ['_csrf' => field($html), 'login' => 'patron', 'password' => 'Uzun-Parola-2026!'], ['HTTP_SEC_FETCH_SITE' => 'cross-site']);
+check($status === 303 && str_ends_with($headers['Location'], '/login') && !isset($jar['__Host-obdeep_admin']), 'cross-site POST refused');
+check((int) $db->value("SELECT COUNT(*) FROM security_events WHERE kind = 'admin_form_refused'") === 2, 'refused forms logged');
+[, , $html] = hit('GET', '/login');
 
 // Password ok, TOTP pending: nothing else reachable
+[, , $html] = hit('GET', '/login');
 hit('POST', '/login', ['_csrf' => field($html), 'login' => 'patron', 'password' => 'Uzun-Parola-2026!']);
 check(isset($jar['__Host-obdeep_admin']), 'session cookie uses the __Host- prefix');
 $pendingCookie = $jar['__Host-obdeep_admin'];
@@ -116,7 +120,7 @@ signIn('patron', 'Uzun-Parola-2026!', Totp::code($secret(1), intdiv($now, 30)));
 [, , $html] = hit('GET', '/users');
 $csrf = field($html);
 [$status] = hit('POST', '/users/create', ['_csrf' => 'x', 'login' => 'yeni', 'password' => 'Guclu-Parola-99!']);
-check($status === 403, 'action without CSRF refused');
+check($status === 303 && $db->value("SELECT 1 FROM users WHERE login = 'yeni'") === null, 'action without CSRF refused');
 hit('POST', '/users/create', ['_csrf' => $csrf, 'login' => 'zayif', 'password' => 'kisa']);
 check($db->value("SELECT 1 FROM users WHERE login = 'zayif'") === null, 'weak password refused');
 hit('POST', '/users/create', ['_csrf' => $csrf, 'login' => 'yeni<b>', 'password' => 'Guclu-Parola-99!']);
