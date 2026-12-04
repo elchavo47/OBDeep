@@ -107,3 +107,32 @@ final class TranscriptTests: XCTestCase {
         XCTAssertThrowsError(try ELM.payloads(adapter.reply("0100"), request: "0100", prefix: [0x41, 0x00]))
     }
 }
+
+final class UDSTests: XCTestCase {
+    func testReadRequest() {
+        XCTAssertEqual(UDS.read(did: "3001"), "22 30 01")
+        XCTAssertEqual(UDS.read(did: "1194"), "22 11 94")
+    }
+
+    func testReadReplyPayload() throws {
+        // 62 30 01 <data>: the coding block the app shows and sends to the server as `current`.
+        let data = try UDS.payload("62 30 01 00 05\r>", service: 0x62, did: "3001")
+        XCTAssertEqual(UDS.hex(data), "0005")
+    }
+
+    func testWritePositiveReply() throws {
+        XCTAssertEqual(try UDS.payload("6E 30 01\r>", service: 0x6E, did: "3001").count, 0)
+    }
+
+    func testNegativeResponseThrowsReason() {
+        // 7F 2E 33: WriteDataByIdentifier refused, security access denied.
+        XCTAssertThrowsError(try UDS.payload("7F 2E 33\r>", service: 0x6E, did: "3001")) { error in
+            guard case OBDError.rejected(let reason) = error else { return XCTFail("expected rejected") }
+            XCTAssertTrue(reason.contains("güvenlik"))
+        }
+    }
+
+    func testWrongIdentifierIsNotData() {
+        XCTAssertThrowsError(try UDS.payload("62 40 02 11\r>", service: 0x62, did: "3001"))
+    }
+}

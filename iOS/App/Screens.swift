@@ -235,19 +235,6 @@ struct SettingsScreen: View {
                     get: { app.garage.preferences.autoConnect ?? false },
                     set: { app.garage.preferences.autoConnect = $0 }
                 ))
-                Divider()
-                FieldBox {
-                    TextField("Sunucu URL’si (HTTPS)", text: $app.garage.preferences.backend)
-                        .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
-                }
-                FieldBox {
-                    TextField("Sertifika SHA-256 (Base64)", text: Binding(
-                        get: { app.garage.preferences.fingerprints ?? "" },
-                        set: { app.garage.preferences.fingerprints = $0 }
-                    )).autocorrectionDisabled().textInputAutocapitalization(.never)
-                }
-                Text("Hesap bağlantısı için güncel sertifika parmak izini gir. Yedek izi virgülle ekleyebilirsin.")
-                    .font(.caption).foregroundStyle(theme.muted)
             }.panel()
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Görünüm", symbol: "circle.lefthalf.filled", color: theme.violet)
@@ -293,7 +280,7 @@ struct SettingsScreen: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar.")
-                            Text("VIN, sen araçtan okumayı seçersen saklanır. VIN eşleştirme için NHTSA’ya gönderim ayrı onay ister.")
+                            Text("VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır.")
                             Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                     }.navigationTitle("Gizlilik").toolbar(.visible, for: .navigationBar)
@@ -366,9 +353,10 @@ struct VehicleEditor: View {
     @State var vehicle: Vehicle
     @ObservedObject var app: Session
     @State private var vinConsent = false
-    @State private var lookupConsent = false
     @State private var finding = false
     @State private var showingCatalog = false
+    @State private var pickerMake: String?
+    @State private var candidates: [VehicleMatch] = []
     @State private var status: String?
     let save: (Vehicle) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -390,16 +378,39 @@ struct VehicleEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    Button { showingCatalog = true } label: {
+                    Button { vinConsent = true } label: {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: "barcode.viewfinder", color: .green, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Aracı VIN ile otomatik tanı").font(.headline)
+                                Text(app.connected ? "Adaptör üzerinden VIN okunur" : "Önce adaptöre bağlan")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if finding { ProgressView() }
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!app.connected || app.working || finding)
+                    if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+                } footer: {
+                    Text("Tanınmazsa aşağıdan marka, model ve kasayı seç.")
+                }
+                Section {
+                    Button { pickerMake = nil; showingCatalog = true } label: {
                         HStack(spacing: 12) {
                             IconTile(symbol: "car.side.fill", color: .blue, size: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 if chosen {
-                                    Text(verbatim: "\(vehicle.brand) \(vehicle.model)").font(.headline)
+                                    Text(verbatim: "\(vehicle.brand) \(vehicle.catalogName ?? vehicle.model)").font(.headline)
                                 } else {
-                                    Text("Marka ve model seç").font(.headline)
+                                    Text("Marka, model ve kasa seç").font(.headline)
                                 }
-                                Text("Katalog internet olmadan da çalışır").font(.caption).foregroundStyle(.secondary)
+                                if chosen && vehicle.catalogID == nil {
+                                    Text("Kodlama için kasa seçilmedi").font(.caption).foregroundStyle(.orange)
+                                } else {
+                                    Text("Liste kodlama veritabanıyla aynıdır").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
@@ -413,12 +424,11 @@ struct VehicleEditor: View {
                 Section("VIN") {
                     if let vin = vehicle.vin {
                         Text(vin).font(.system(.body, design: .monospaced)).privacySensitive()
-                        Button("VIN ile araç bilgilerini eşleştir") { lookupConsent = true }.disabled(finding)
                         Button("VIN’i kaldır", role: .destructive) { vehicle.vin = nil }.disabled(finding)
                     }
-                    Button("Araçtan VIN oku") { vinConsent = true }.disabled(!app.connected || app.working || finding)
-                    if finding { ProgressView() }
-                    if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+                    if vehicle.vin == nil {
+                        Text("VIN henüz okunmadı").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Section {
                     Picker("Kırmızı bölge başlangıcı", selection: $vehicle.redline) {
@@ -429,26 +439,34 @@ struct VehicleEditor: View {
                 } header: { Text("Gösterge") }
             }
             .sheet(isPresented: $showingCatalog) {
-                CatalogPicker(year: Int(vehicle.year)) { make, model in
+                CatalogPicker(initialMake: pickerMake) { make, model, generation in
                     vehicle.brand = make
                     vehicle.model = model
+                    vehicle.catalogID = generation?.id
+                    vehicle.catalogName = generation?.name
                 }
             }
             .confirmationDialog("VIN kaydedilsin mi?", isPresented: $vinConsent, titleVisibility: .visible) {
                 Button("VIN’i oku") {
                     Task {
-                        do { vehicle.vin = try await app.readVIN(); status = nil }
-                        catch { status = error.localizedDescription }
+                        finding = true
+                        defer { finding = false }
+                        do {
+                            let vin = try await app.readVIN()
+                            vehicle.vin = vin
+                            await identify(vin)
+                        } catch { status = error.localizedDescription }
                     }
                 }
             } message: {
                 Text("VIN, bu araç profilinde cihazda saklanır.")
             }
-            .confirmationDialog("VIN, NHTSA vPIC servisine gönderilsin mi?", isPresented: $lookupConsent, titleVisibility: .visible) {
-                Button("VIN ile eşleştir") { Task { await lookup() } }
-            } message: {
-                Text("NHTSA’ya yalnızca VIN gönderilir. Servisin sağladığı alanlar, boşsa profil taslağına yazılır.")
-            }
+            .confirmationDialog("Hangisi senin aracın?", isPresented: Binding(get: { !candidates.isEmpty }, set: { if !$0 { candidates = [] } }),
+                                titleVisibility: .visible, presenting: candidates) { list in
+                ForEach(list) { match in
+                    Button(match.make + " " + match.generation.name + " · " + match.generation.years) { apply(match) }
+                }
+            } message: { _ in Text("VIN birden fazla kasayla eşleşti.") }
             .navigationTitle("Araç Profili")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
@@ -463,21 +481,33 @@ struct VehicleEditor: View {
         }
     }
 
-    private func lookup() async {
-        guard let vin = vehicle.vin, ELM.isVIN(vin), !finding else { return }
-        finding = true
-        defer { finding = false }
-        do {
-            let result = try await VINLookup.details(vin)
-            guard vehicle.vin == vin else { return }
-            if vehicle.brand.isEmpty { vehicle.brand = result.make ?? "" }
-            if vehicle.model.isEmpty { vehicle.model = result.model ?? "" }
-            if vehicle.year.isEmpty { vehicle.year = result.year ?? "" }
-            if vehicle.fuel.isEmpty { vehicle.fuel = result.fuel ?? "" }
-            if vehicle.transmission.isEmpty { vehicle.transmission = result.transmission ?? "" }
-            status = String(localized: "VIN eşleştirmesi tamamlandı.")
-        } catch {
-            status = error.localizedDescription
+    private func apply(_ match: VehicleMatch) {
+        vehicle.brand = match.make
+        vehicle.model = match.model
+        vehicle.catalogID = match.generation.id
+        vehicle.catalogName = match.generation.name
+        if vehicle.year.isEmpty, let range = match.generation.range, range.lowerBound == range.upperBound {
+            vehicle.year = String(range.lowerBound)
+        }
+        status = String(localized: "Araç VIN ile tanındı.")
+        candidates = []
+    }
+
+    /// Offline: manufacturer from VIN characters 1–3, generation from the model code where the make encodes it.
+    private func identify(_ vin: String) async {
+        let result = VINResolver.resolve(vin, in: await VehicleCatalog.shared.makes(),
+                                         currentYear: Calendar.current.component(.year, from: Date()))
+        switch result.matches.count {
+        case 1: apply(result.matches[0])
+        case 2...: candidates = Array(result.matches.prefix(8))
+        default:
+            if let make = result.makes.first {
+                status = String(localized: "Marka bulundu, modeli ve kasayı seç.")
+                pickerMake = make
+                showingCatalog = true
+            } else {
+                status = String(localized: "VIN ile araç bulunamadı, listeden seç.")
+            }
         }
     }
 }
@@ -658,26 +688,31 @@ struct ReportView: View {
 
 struct CodingScreen: View {
     @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
     @Environment(\.colorScheme) private var scheme
-    @State private var status = "Sunucu ayarlanmadı"
+    @State private var online: Bool?
+    @State private var modules: [CodingModule] = []
     @State private var loading = false
+    @State private var problem: String?
     var theme: Palette { Palette(night: scheme == .dark) }
 
-    private var address: String { app.garage.preferences.backend }
-    private var fingerprints: String { app.garage.preferences.fingerprints ?? "" }
-    private var online: Bool { status == "Sunucu çevrimiçi" }
-    private var statusColor: Color { online ? theme.green : (address.isEmpty ? theme.muted : theme.amber) }
+    init(app: Session) {
+        self.app = app
+        self.account = app.codingAccount
+    }
+
+    private var generation: String? { app.vehicle?.catalogID }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Kodlama").font(.largeTitle.bold()).tracking(-1)
             hero
             checklist
-            if !address.isEmpty && !fingerprints.isEmpty {
-                AccountPanel(account: app.codingAccount, address: address, fingerprints: fingerprints)
-            }
+            AccountPanel(account: account)
+            if account.signedIn, account.premium, generation != nil { moduleList }
         }
-        .task(id: address + "|" + fingerprints) { await check() }
+        .task { await check(); account.load(); if account.signedIn { await account.refreshAccount() } }
+        .task(id: "\(generation ?? "")|\(account.signedIn)|\(account.premium)") { await loadModules() }
     }
 
     private var hero: some View {
@@ -687,27 +722,22 @@ struct CodingScreen: View {
                     .font(.system(size: 28, weight: .semibold))
                     .frame(width: 58, height: 58)
                     .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .white.opacity(0.25), radius: 10)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Kodlama kullanıma kapalı").font(.title3.bold())
-                    Text("Araç kodlama tanımları doğrulandığında bu bölümden erişilebilecek.")
+                    Text("Kodlama kataloğu").font(.title3.bold())
+                    Text("Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.")
                         .font(.subheadline).opacity(0.85)
                 }
             }
             HStack(spacing: 8) {
-                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.title) } ?? Text("Araç seçilmedi"), dot: nil)
-                chip(symbol: "server.rack", text: Text(LocalizedStringKey(status)), dot: statusColor)
+                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.catalogName ?? $0.title) } ?? Text("Araç seçilmedi"), dot: nil)
+                chip(symbol: "server.rack", text: online == true ? Text("Sunucu çevrimiçi") : (online == false ? Text("Sunucuya ulaşılamadı") : Text("Denetleniyor")),
+                     dot: online == true ? theme.green : (online == false ? theme.amber : theme.muted))
             }
         }
         .foregroundStyle(.white)
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.hero, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.system(size: 90, weight: .ultraLight)).foregroundStyle(.white.opacity(0.08))
-                .offset(x: -6, y: 6).accessibilityHidden(true)
-        }
     }
 
     private func chip(symbol: String, text: Text, dot: Color?) -> some View {
@@ -723,19 +753,46 @@ struct CodingScreen: View {
     private var checklist: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Hazırlık", symbol: "checklist", color: theme.accent)
-            requirement("Araç profili seçildi", done: app.vehicle != nil)
-            requirement("Sunucu adresi girildi", done: !address.isEmpty)
-            requirement("Sertifika parmak izi girildi", done: !fingerprints.isEmpty)
-            requirement("Sunucuya internet üzerinden ulaşıldı", done: online)
-            requirement("Doğrulanmış kodlama tanımları", done: false)
-            Text("Kodlama tanımları sunucuda tutulur. İnternet bağlantısı olmadan kodlama yapılamaz. Sunucu ayarları: Ayarlar → Bağlantı.")
-                .font(.caption).foregroundStyle(theme.muted)
-            Button { Task { await check() } } label: {
-                HStack {
-                    if loading { ProgressView().tint(.white) }
-                    Text("Sunucuyu denetle").font(.subheadline.weight(.semibold))
-                }.frame(maxWidth: .infinity).padding(.vertical, 4)
-            }.buttonStyle(.borderedProminent).disabled(loading || address.isEmpty)
+            requirement("Araç profili ve kasa seçildi", done: generation != nil)
+            requirement("Sunucuya internet üzerinden ulaşıldı", done: online == true)
+            requirement("Hesaba giriş yapıldı", done: account.signedIn)
+            requirement("Premium üyelik aktif", done: account.premium)
+            if app.vehicle != nil && generation == nil {
+                Text("Ayarlar → Araç Profili’nden aracını düzenleyip kasasını seç.").font(.caption).foregroundStyle(theme.muted)
+            }
+        }.panel()
+    }
+
+    private var moduleList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SectionHeader(title: "Modüller", symbol: "square.stack.3d.up.fill", color: theme.violet)
+                Spacer()
+                if loading { ProgressView() }
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(theme.amber) }
+            if !loading && modules.isEmpty && problem == nil {
+                Text("Bu kasa için kodlama verisi yok.").font(.subheadline).foregroundStyle(theme.muted)
+            }
+            ForEach(modules) { module in
+                NavigationLink {
+                    ModuleFeaturesView(app: app, account: account, module: module)
+                } label: {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "cpu", color: theme.violet, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: module.name.replacingOccurrences(of: "_", with: " ")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(verbatim: "\(module.features) · " + module.categories.values.map(\.label).sorted().prefix(3).joined(separator: ", "))
+                                .font(.caption).foregroundStyle(theme.muted).lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                    }
+                    .padding(10)
+                    .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
         }.panel()
     }
 
@@ -752,23 +809,225 @@ struct CodingScreen: View {
     }
 
     private func check() async {
-        guard !address.isEmpty else { status = "Sunucu ayarlanmadı"; return }
+        let healthy = (try? await CodingAPI().health()) ?? false
+        if !Task.isCancelled { online = healthy }
+    }
+
+    private func loadModules() async {
+        guard account.signedIn, account.premium, let generation else { modules = []; return }
         loading = true
+        problem = nil
+        defer { loading = false }
+        do { modules = try await account.modules(generation: generation) }
+        catch { if !Task.isCancelled { problem = error.localizedDescription; modules = [] } }
+    }
+}
+
+/// Feature list of one module. Writable features open a sheet that reads the current value from the car,
+/// sends the server-computed write, verifies the re-read, and can restore the original.
+struct ModuleFeaturesView: View {
+    @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
+    let module: CodingModule
+    @State private var features: [CodingFeature] = []
+    @State private var categories: [String: CodingCategory] = [:]
+    @State private var page = 0
+    @State private var pages = 1
+    @State private var loading = false
+    @State private var problem: String?
+    @State private var query = ""
+    @State private var editing: CodingFeature?
+
+    var body: some View {
+        List {
+            if let problem { Text(problem).foregroundStyle(.orange) }
+            ForEach(features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }) { feature in
+                Button { if feature.writable { editing = feature } } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: feature.label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            if let detail = feature.detail, !detail.isEmpty {
+                                Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let category = feature.category, let label = categories[category]?.label {
+                                Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if feature.writable {
+                            Image(systemName: "slider.horizontal.3").foregroundStyle(.tint)
+                        } else {
+                            Text("Salt okunur").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!feature.writable)
+            }
+            if page + 1 < pages || loading {
+                HStack {
+                    Spacer()
+                    if loading { ProgressView() } else { Button("Daha fazla yükle") { Task { await load(page + 1) } } }
+                    Spacer()
+                }
+            }
+        }
+        .searchable(text: $query, prompt: "Özellik ara")
+        .navigationTitle(module.name.replacingOccurrences(of: "_", with: " "))
+        .toolbar(.visible, for: .navigationBar)
+        .task { if features.isEmpty { await load(0) } }
+        .sheet(item: $editing) { feature in
+            FeatureWriteSheet(app: app, account: account, module: module, feature: feature)
+        }
+    }
+
+    private func load(_ next: Int) async {
+        guard !loading else { return }
+        loading = true
+        problem = nil
         defer { loading = false }
         do {
-            let api = try CodingAPI(address: address, fingerprints: fingerprints)
-            let valid = try await api.health()
-            if !Task.isCancelled { status = valid ? "Sunucu çevrimiçi" : "Sunucu yanıtı doğrulanamadı" }
-        } catch {
-            if !Task.isCancelled { status = "Sunucuya ulaşılamadı" }
+            let result = try await account.features(module: module.id, page: next)
+            features.append(contentsOf: result.features)
+            categories.merge(result.categories) { current, _ in current }
+            page = result.page
+            pages = result.pages
+        } catch { problem = error.localizedDescription }
+    }
+}
+
+/// The write flow for one feature: read current from the ECU, choose a value, write, verify, optionally restore.
+struct FeatureWriteSheet: View {
+    @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
+    let module: CodingModule
+    let feature: CodingFeature
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var phase = Phase.reading
+    @State private var current: [UInt8] = []
+    @State private var choice = ""
+    @State private var lastOperation: String?
+    @State private var message: String?
+    var theme: Palette { Palette(night: scheme == .dark) }
+
+    enum Phase { case reading, ready, working, done, failed }
+
+    private var vin: String { app.vehicle?.vin ?? "" }
+    private var options: [CodingOption] {
+        if !feature.options.isEmpty { return feature.options }
+        var list: [CodingOption] = []
+        if let on = feature.valueOn { list.append(CodingOption(value: on, label: "Açık")) }
+        if let off = feature.valueOff { list.append(CodingOption(value: off, label: "Kapalı")) }
+        return list
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(verbatim: feature.label).font(.headline)
+                    if let detail = feature.detail, !detail.isEmpty { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
+                }
+                switch phase {
+                case .reading:
+                    Section { HStack { ProgressView(); Text("Araçtan mevcut değer okunuyor…").foregroundStyle(.secondary) } }
+                case .ready:
+                    Section("Mevcut değer") {
+                        Text(verbatim: currentText)
+                    }
+                    Section("Yeni değer") {
+                        if options.isEmpty {
+                            Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
+                        } else {
+                            Picker("Değer", selection: $choice) {
+                                ForEach(options, id: \.value) { option in
+                                    Text(verbatim: option.label ?? option.value).tag(option.value)
+                                }
+                            }.pickerStyle(.inline).labelsHidden()
+                        }
+                    }
+                    Section {
+                        Button("Araca yaz") { Task { await write() } }
+                            .disabled(choice.isEmpty)
+                        Text("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                case .working:
+                    Section { HStack { ProgressView(); Text("Yazılıyor ve doğrulanıyor…").foregroundStyle(.secondary) } }
+                case .done:
+                    Section { Label(message ?? "Yazıldı ve doğrulandı.", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
+                    if lastOperation != nil {
+                        Section { Button("Eski değere geri dön") { Task { await restore() } } }
+                    }
+                case .failed:
+                    Section { Label(message ?? "İşlem başarısız.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    Section { Button("Tekrar dene") { Task { await start() } } }
+                }
+            }
+            .navigationTitle("Kodlama")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+            .task { await start() }
         }
+    }
+
+    private var currentText: String {
+        guard !current.isEmpty else { return "—" }
+        let hex = UDS.hex(current)
+        if let on = feature.isOn(in: current) { return (on ? "Açık" : "Kapalı") + " (\(hex))" }
+        return hex
+    }
+
+    private func start() async {
+        phase = .reading
+        message = nil
+        if case .blocked(let reason) = app.codingReadiness() { fail(reason); return }
+        guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
+        guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
+        do {
+            current = try await app.codingRead(module: module, read: read, did: did)
+            if choice.isEmpty { choice = feature.isOn(in: current) == true ? (feature.valueOff ?? options.first?.value ?? "") : (feature.valueOn ?? options.last?.value ?? "") }
+            phase = .ready
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func write() async {
+        guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
+        guard let did = feature.did else { fail("Tanım eksik."); return }
+        phase = .working
+        do {
+            let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
+                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did)
+            let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            lastOperation = plan.operation
+            current = observed
+            if state == "verified" { phase = .done; message = "Yazıldı ve doğrulandı." }
+            else { phase = .failed; message = "Yazma doğrulanamadı (durum: \(state)). Değer beklenen gibi değil." }
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func restore() async {
+        guard case .ok(let c) = app.codingReadiness(), let operation = lastOperation, let did = feature.did else { return }
+        phase = .working
+        do {
+            let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did)
+            _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            current = observed
+            lastOperation = nil
+            phase = .done
+            message = "Eski değere dönüldü."
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private func fail(_ text: String?) {
+        phase = .failed
+        message = text
     }
 }
 
 private struct AccountPanel: View {
     @ObservedObject var account: CodingAccount
-    let address: String
-    let fingerprints: String
     @Environment(\.colorScheme) private var scheme
     @State private var name = ""
     @State private var password = ""
@@ -776,25 +1035,35 @@ private struct AccountPanel: View {
     var body: some View {
         let theme = Palette(night: scheme == .dark)
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Sunucu hesabı", symbol: "person.badge.key.fill", color: theme.violet)
+            SectionHeader(title: "Hesap", symbol: "person.badge.key.fill", color: theme.violet)
             if account.signedIn {
-                Button("Oturumu doğrula") { Task { await account.validate(address, fingerprints: fingerprints) } }
-                    .buttonStyle(.bordered)
-                Button("Çıkış yap", role: .destructive) {
-                    Task { await account.validate(address, fingerprints: fingerprints, logout: true) }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: account.name.isEmpty ? "—" : account.name).font(.subheadline.weight(.semibold))
+                        if let until = account.premiumUntil, account.premium {
+                            Text("Premium bitişi: \(until.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(theme.muted)
+                        } else {
+                            Text("Premium üyelik yok").font(.caption).foregroundStyle(theme.amber)
+                        }
+                    }
+                    Spacer()
+                    Button("Çıkış yap", role: .destructive) { Task { await account.logout() } }.buttonStyle(.bordered)
                 }
             } else {
-                FieldBox { TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                FieldBox { TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username) }
                 FieldBox { SecureField("Parola", text: $password).textContentType(.password) }
                 Button {
                     let submitted = password
                     password = ""
-                    Task { await account.login(address, fingerprints: fingerprints, name: name, password: submitted) }
+                    Task { await account.login(name: name, password: submitted) }
                 } label: {
-                    Text("Giriş yap").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 4)
+                    HStack {
+                        if account.busy { ProgressView().tint(.white) }
+                        Text("Giriş yap").font(.subheadline.weight(.semibold))
+                    }.frame(maxWidth: .infinity).padding(.vertical, 4)
                 }.buttonStyle(.borderedProminent).disabled(name.isEmpty || password.isEmpty || account.busy)
             }
-            if let error = account.error { Text(error).font(.caption).foregroundStyle(theme.muted) }
-        }.panel().task(id: address + "|" + fingerprints) { account.load(address, fingerprints: fingerprints) }
+            if let error = account.error { Text(error).font(.caption).foregroundStyle(theme.amber) }
+        }.panel()
     }
 }

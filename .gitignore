@@ -10,3 +10,8 @@ backend/instance/
 local.properties
 .build/
 .swiftpm/
+server/config/config.php
+# Coding data never goes into git: the repository is public.
+profiles/
+*.sql.gz
+server/out/

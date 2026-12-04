@@ -175,3 +175,49 @@ struct PID: Identifiable {
         .init(id: 0x14, title: "Oksijen sensörü 1", unit: "V", length: 2) { $0[0] / 200 }
     ]
 }
+
+/// UDS (ISO 14229) ReadDataByIdentifier (0x22) and WriteDataByIdentifier (0x2E) for ECU coding.
+/// The server computes every write command; these helpers only build the read request and parse
+/// the ECU's reply. A negative response (0x7F) throws `.rejected` with the reason code.
+enum UDS {
+    /// Human text for the common negative-response codes, so a refused write is understandable.
+    static func reason(_ code: UInt8) -> String {
+        switch code {
+        case 0x10: return "genel ret"
+        case 0x13: return "mesaj uzunluğu/biçimi hatalı"
+        case 0x22: return "koşullar uygun değil"
+        case 0x31: return "istek aralık dışında"
+        case 0x33: return "güvenlik erişimi reddedildi"
+        case 0x35: return "geçersiz anahtar"
+        case 0x7E, 0x7F: return "hizmet bu oturumda desteklenmiyor"
+        default: return String(format: "0x%02X", code)
+        }
+    }
+
+    /// The hex request that reads a data identifier, e.g. did "3001" -> "22 30 01".
+    static func read(did: String) -> String {
+        "22 " + stride(from: 0, to: did.count, by: 2).map { i in
+            String(Array(did)[i..<min(i + 2, did.count)])
+        }.joined(separator: " ")
+    }
+
+    /// Parses the ECU reply to a read/write and returns the data bytes after the echoed service+DID.
+    /// `service` is 0x62 for a read reply, 0x6E for a write reply; `did` is the 2-byte identifier.
+    static func payload(_ raw: String, service: UInt8, did: String) throws -> [UInt8] {
+        guard let identifier = ELM.hex(did), identifier.count == 2 else { throw OBDError.invalid }
+        for line in ELM.rows(raw, request: "") {
+            guard let bytes = ELM.hex(line) else { continue }
+            if bytes.count >= 3 && bytes[0] == 0x7F {
+                throw OBDError.rejected(reason(bytes[2]))
+            }
+            if bytes.count >= 3 && bytes[0] == service && bytes[1] == identifier[0] && bytes[2] == identifier[1] {
+                return Array(bytes.dropFirst(3))
+            }
+        }
+        throw OBDError.noData
+    }
+
+    static func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02X", $0) }.joined()
+    }
+}
