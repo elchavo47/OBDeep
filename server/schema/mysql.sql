@@ -180,3 +180,39 @@ CREATE TABLE coding_backups (
   encrypted_snapshot BLOB NOT NULL,
   CONSTRAINT coding_backups_op FOREIGN KEY (operation_id) REFERENCES coding_operations (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- Operations: maintenance flag + key/value settings
+CREATE TABLE settings (
+  name VARCHAR(40) NOT NULL PRIMARY KEY,
+  value VARCHAR(255) NOT NULL,
+  updated_at INT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- API request log (errors always; successes sampled). Swept after a few days.
+CREATE TABLE api_log (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  at INT UNSIGNED NOT NULL,
+  method VARCHAR(8) NOT NULL,
+  path VARCHAR(120) NOT NULL,
+  status SMALLINT UNSIGNED NOT NULL,
+  ms SMALLINT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NULL,
+  ip_hash CHAR(24) NOT NULL,
+  detail VARCHAR(80) NOT NULL DEFAULT '',
+  KEY api_log_at (at),
+  KEY api_log_status (status, at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Backend update history (ZIP uploads, backups, rollbacks)
+CREATE TABLE update_history (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  at INT UNSIGNED NOT NULL,
+  admin_id INT UNSIGNED NULL,
+  version VARCHAR(40) NOT NULL,
+  action VARCHAR(16) NOT NULL,
+  files SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  sha256 CHAR(64) NOT NULL DEFAULT '',
+  backup VARCHAR(80) NOT NULL DEFAULT '',
+  result VARCHAR(16) NOT NULL,
+  detail VARCHAR(200) NOT NULL DEFAULT ''
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

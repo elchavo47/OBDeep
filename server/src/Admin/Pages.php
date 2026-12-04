@@ -55,6 +55,8 @@ final class Pages
             'users/view' => $this->user((int) ($query['id'] ?? 0)),
             'events' => $this->events($query),
             'catalog' => $this->catalog(),
+            'ops' => $this->ops($query),
+            'update' => $this->updates(),
             'audit' => $this->auditLog(),
             'security' => $this->security(),
             'admins' => $this->admins(),
@@ -69,6 +71,9 @@ final class Pages
             'logout' => $this->p->endSession(),
             'users/create' => $this->createUser($post),
             'users/update' => $this->updateUser($post),
+            'ops/maintenance' => $this->toggleMaintenance($post),
+            'update/apply' => $this->applyUpdate($post),
+            'update/rollback' => $this->rollbackUpdate($post),
             'admins/create' => $this->createAdmin($post),
             'admins/update' => $this->updateAdmin($post),
             'profile/password' => $this->changePassword($post),
@@ -394,6 +399,163 @@ final class Pages
         ];
         $rows = array_map(static fn(array $c): array => [V::h($c[0]), $c[1] ? V::badge('Tamam', 'good') : V::badge('Kontrol et', 'warn'), V::h($c[2])], $checks);
         return $this->page('Güvenlik kontrolü', '<section class="card">' . V::table(['Kontrol', 'Durum', 'Not'], $rows) . '</section>', 'security');
+    }
+
+    // MARK: operations (maintenance, logs, health)
+
+    private function settings(): \OBDeep\Settings
+    {
+        return new \OBDeep\Settings($this->p->db);
+    }
+
+    private function ops(array $query): string
+    {
+        $this->p->require('admin');
+        $db = $this->p->db;
+        $now = $this->p->now;
+        $maintenance = $this->settings()->bool('maintenance');
+        $errors = (int) $db->value('SELECT COUNT(*) FROM api_log WHERE status >= 500 AND at > ?', [$now - 86400]);
+        $client = (int) $db->value('SELECT COUNT(*) FROM api_log WHERE status >= 400 AND status < 500 AND at > ?', [$now - 86400]);
+        $writes = (int) $db->value("SELECT COUNT(*) FROM coding_operations WHERE state = 'verified' AND created_at > ?", [$now - 86400]);
+        $html = '<section class="card"><h2>Bakım modu</h2><div class="row">'
+            . V::badge($maintenance ? 'Açık' : 'Kapalı', $maintenance ? 'warn' : 'good')
+            . V::form($this->p->base . '/ops/maintenance', $this->csrf(), ['on' => $maintenance ? '0' : '1'],
+                '<button class="' . ($maintenance ? 'primary' : 'danger') . '">' . ($maintenance ? 'Bakımı kapat' : 'Bakıma al') . '</button>',
+                $maintenance ? '' : 'Bakım modunda uygulama kodlama verisine erişemez. Devam?')
+            . '</div><p class="muted">Bakım açıkken uygulama yalnızca durum bilgisini alır; kodlama uçları 503 döner.</p></section>';
+        $html .= '<section class="stats">'
+            . V::stat('Son 24s sunucu hatası', V::number($errors), $errors > 0 ? 'incele' : 'temiz')
+            . V::stat('Son 24s istemci hatası', V::number($client))
+            . V::stat('Son 24s doğrulanan kodlama', V::number($writes))
+            . V::stat('Veritabanı', $this->databaseSize())
+            . V::stat('PHP', PHP_VERSION)
+            . V::stat('Boş disk', $this->diskFree())
+            . '</section>';
+        $severity = in_array($query['s'] ?? '', ['server', 'client'], true) ? $query['s'] : 'server';
+        $range = $severity === 'client' ? [400, 500] : [500, 600];
+        $rows = $db->all('SELECT * FROM api_log WHERE status >= ? AND status < ? ORDER BY id DESC LIMIT 100', $range);
+        $tabs = '<a class="chip' . ($severity === 'server' ? ' on' : '') . '" href="?r=ops&amp;s=server">Sunucu (5xx)</a>'
+            . '<a class="chip' . ($severity === 'client' ? ' on' : '') . '" href="?r=ops&amp;s=client">İstemci (4xx)</a>';
+        $html .= '<section class="card"><h2>API hata kaydı</h2><p class="row">' . $tabs . '</p>'
+            . V::table(['Zaman', 'Yöntem', 'Yol', 'Durum', 'ms', 'Ayrıntı'], array_map(static fn(array $r): array => [
+                V::h(V::date((int) $r['at'])), V::h($r['method']), V::h($r['path']),
+                V::badge((string) $r['status'], (int) $r['status'] >= 500 ? 'bad' : 'warn'), V::h($r['ms']), V::h($r['detail'])], $rows), 'Kayıt yok') . '</section>';
+        return $this->page('İşletim', $html, 'ops');
+    }
+
+    private function toggleMaintenance(array $post): never
+    {
+        $this->p->require('admin');
+        $on = ($post['on'] ?? '') === '1';
+        $this->settings()->set('maintenance', $on ? '1' : '0');
+        $this->p->audit($on ? 'maintenance_on' : 'maintenance_off');
+        $this->p->guard->event('medium', $on ? 'maintenance_on' : 'maintenance_off', null, (string) $this->p->admin['login']);
+        $this->p->flash[] = ['good', $on ? 'Bakım modu açıldı.' : 'Bakım modu kapatıldı.'];
+        $this->p->redirect('ops');
+    }
+
+    private function databaseSize(): string
+    {
+        try {
+            if ($this->p->db->driver === 'sqlite') {
+                $path = (string) $this->p->db->value("SELECT file FROM pragma_database_list WHERE name = 'main'");
+                return $path !== '' ? $this->bytes((int) @filesize($path)) : '—';
+            }
+            $mb = (float) $this->p->db->value('SELECT COALESCE(SUM(data_length + index_length), 0) / 1048576 FROM information_schema.tables WHERE table_schema = DATABASE()');
+            return number_format($mb, 1, ',', '.') . ' MB';
+        } catch (\Throwable) {
+            return '—';
+        }
+    }
+
+    private function diskFree(): string
+    {
+        $free = @disk_free_space(dirname(__DIR__, 2));
+        return $free === false ? '—' : $this->bytes((int) $free);
+    }
+
+    private function bytes(int $n): string
+    {
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $i = 0;
+        $value = (float) $n;
+        while ($value >= 1024 && $i < count($units) - 1) { $value /= 1024; $i++; }
+        return number_format($value, $i === 0 ? 0 : 1, ',', '.') . ' ' . $units[$i];
+    }
+
+    // MARK: backend update (ZIP)
+
+    private function updater(): Updater
+    {
+        return new Updater($this->p->db, dirname(__DIR__, 2));
+    }
+
+    private function updates(): string
+    {
+        $this->p->require('owner');
+        $updater = $this->updater();
+        $upload = '<section class="card"><h2>ZIP ile güncelleme</h2>'
+            . '<form method="post" action="' . V::h($this->p->base . '/update/apply') . '" enctype="multipart/form-data" data-confirm="Güncelleme uygulansın mı? Mevcut dosyalar otomatik yedeklenecek.">'
+            . '<input type="hidden" name="_csrf" value="' . V::h($this->csrf()) . '">'
+            . '<label>Güncelleme paketi (.zip)<input type="file" name="package" accept=".zip" required></label>'
+            . '<label>Doğrulama kodu<input name="code" inputmode="numeric" maxlength="11" required autocomplete="one-time-code"></label>'
+            . '<button class="primary">Yükle ve uygula</button></form>'
+            . '<p class="muted">Paket <code>manifest.json</code> (sürüm + dosya sha256) ve <code>payload/</code> içermeli. '
+            . 'Her dosyanın bütünlüğü doğrulanır; yalnızca src/, schema/, data/ altındaki dosyalar yazılır; uygulamadan önce otomatik yedek alınır ve hata olursa geri alınır.</p></section>';
+        $backups = $updater->backups();
+        $restore = '<section class="card"><h2>Yedekler</h2>' . V::table(['Yedek', 'Tarih', 'Dosya', ''], array_map(fn(array $b): array => [
+            V::h($b['name']), V::h(V::date($b['at'])), V::h($b['files']),
+            V::form($this->p->base . '/update/rollback', $this->csrf(), ['backup' => $b['name']],
+                '<input name="code" inputmode="numeric" maxlength="11" placeholder="Kod" required autocomplete="one-time-code"><button class="danger">Geri dön</button>',
+                'Bu yedeğe geri dönülsün mü?', 'inline'),
+        ], $backups), 'Henüz yedek yok') . '</section>';
+        $history = $updater->history(50);
+        $log = '<section class="card"><h2>Güncelleme geçmişi</h2>' . V::table(['Zaman', 'Sürüm', 'İşlem', 'Dosya', 'Sonuç', 'Yönetici', 'Ayrıntı'], array_map(static fn(array $h): array => [
+            V::h(V::date((int) $h['at'])), V::h($h['version']), V::h($h['action']), V::h($h['files']),
+            V::badge($h['result'], $h['result'] === 'applied' ? 'good' : ($h['result'] === 'failed' ? 'bad' : 'warn')),
+            V::h($h['login'] ?? '—'), V::h($h['detail'])], $history)) . '</section>';
+        return $this->page('Güncelleme', $upload . $restore . $log, 'update');
+    }
+
+    private function applyUpdate(array $post): string
+    {
+        $this->p->require('owner');
+        if (!$this->p->stepUp(preg_replace('/\s+/', '', (string) ($post['code'] ?? '')))) {
+            $this->p->flash[] = ['bad', self::SENSITIVE];
+            $this->p->redirect('update');
+        }
+        $file = $this->p->files['package'] ?? null;
+        if (!is_array($file) || ($file['error'] ?? 1) !== 0 || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
+            $this->p->flash[] = ['bad', 'Dosya yüklenemedi.'];
+            $this->p->redirect('update');
+        }
+        try {
+            $result = $this->updater()->apply((string) $file['tmp_name'], (int) $this->p->admin['id'], $this->p->now);
+            $this->p->audit('update_apply', $result['version'], $result['files'] . ' dosya');
+            $this->p->guard->event('high', 'backend_updated', null, $result['version'] . ' by ' . $this->p->admin['login']);
+            $this->p->flash[] = ['good', 'Güncelleme uygulandı: sürüm ' . $result['version'] . ', ' . $result['files'] . ' dosya. Yedek: ' . $result['backup']];
+        } catch (UpdateError $error) {
+            $this->p->flash[] = ['bad', 'Güncelleme başarısız: ' . $error->getMessage()];
+        }
+        $this->p->redirect('update');
+    }
+
+    private function rollbackUpdate(array $post): string
+    {
+        $this->p->require('owner');
+        if (!$this->p->stepUp(preg_replace('/\s+/', '', (string) ($post['code'] ?? '')))) {
+            $this->p->flash[] = ['bad', self::SENSITIVE];
+            $this->p->redirect('update');
+        }
+        try {
+            $count = $this->updater()->rollback((string) ($post['backup'] ?? ''), (int) $this->p->admin['id'], $this->p->now);
+            $this->p->audit('update_rollback', (string) ($post['backup'] ?? ''), $count . ' dosya');
+            $this->p->guard->event('high', 'backend_rolled_back', null, (string) ($post['backup'] ?? ''));
+            $this->p->flash[] = ['good', 'Yedeğe dönüldü: ' . $count . ' dosya geri yüklendi.'];
+        } catch (UpdateError $error) {
+            $this->p->flash[] = ['bad', 'Geri alma başarısız: ' . $error->getMessage()];
+        }
+        $this->p->redirect('update');
     }
 
     // MARK: admins and profile

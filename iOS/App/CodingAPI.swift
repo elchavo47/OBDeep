@@ -14,7 +14,7 @@ enum Server {
 }
 
 enum ClientError: LocalizedError {
-    case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
+    case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline, maintenance
     var errorDescription: String? {
         switch self {
         case .address: return String(localized: "Sunucu adresi geçersiz.")
@@ -26,6 +26,7 @@ enum ClientError: LocalizedError {
         case .suspended: return String(localized: "Hesap askıya alındı.")
         case .deviceLimit: return String(localized: "Bu hesap en fazla cihaz sayısına ulaştı.")
         case .offline: return String(localized: "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.")
+        case .maintenance: return String(localized: "Sunucu bakımda. Lütfen biraz sonra tekrar dene.")
         }
     }
 }
@@ -129,6 +130,7 @@ struct CodingAPI {
             case (429, "daily_quota"): throw ClientError.quota
             case (403, "account_suspended"): throw ClientError.suspended
             case (403, "device_limit"): throw ClientError.deviceLimit
+            case (503, "maintenance"): throw ClientError.maintenance
             default: throw ClientError.response
             }
         }

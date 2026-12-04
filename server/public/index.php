@@ -38,7 +38,7 @@ if ($path === '/admin' || str_starts_with($path, '/admin/')) {
         return;
     }
     $panel = new OBDeep\Admin\Panel($config, $base . '/admin', $_SERVER, $_COOKIE, time());
-    [$status, $headers, $html] = $panel->handle((string) $_SERVER['REQUEST_METHOD'], substr($path, 6) ?: '/', $_GET, $_POST);
+    [$status, $headers, $html] = $panel->handle((string) $_SERVER['REQUEST_METHOD'], substr($path, 6) ?: '/', $_GET, $_POST, $_FILES);
     obdeep_send($status, OBDeep\Admin\Panel::headers() + $headers, $html);
     return;
 }

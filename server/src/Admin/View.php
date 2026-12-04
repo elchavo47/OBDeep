@@ -58,7 +58,8 @@ final class View
         if ($admin !== null) {
             $items = [
                 '' => ['Genel bakış', 'viewer'], 'users' => ['Kullanıcılar', 'viewer'], 'events' => ['Güvenlik olayları', 'viewer'],
-                'catalog' => ['Kodlama verisi', 'viewer'], 'audit' => ['Denetim kaydı', 'viewer'], 'security' => ['Güvenlik kontrolü', 'viewer'],
+                'catalog' => ['Kodlama verisi', 'viewer'], 'ops' => ['İşletim', 'admin'], 'update' => ['Güncelleme', 'owner'],
+                'audit' => ['Denetim kaydı', 'viewer'], 'security' => ['Güvenlik kontrolü', 'viewer'],
                 'admins' => ['Yöneticiler', 'owner'], 'profile' => ['Profilim', 'viewer'],
             ];
             foreach ($items as $path => [$label, $role]) {

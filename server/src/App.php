@@ -9,6 +9,9 @@ final class App
     public const VERSION = '2.0.0';
     private const MAX_BODY = 16384;
 
+    private ?Db $db = null;
+    private ?Guard $guard = null;
+
     public function __construct(private readonly array $config)
     {
     }
@@ -17,6 +20,7 @@ final class App
     public function handle(string $method, string $path, array $query, string $rawBody, array $server, ?int $now = null): array
     {
         $now ??= time();
+        $started = microtime(true);
         $headers = [];
         try {
             if (empty($this->config['allow_http']) && !self::https($server, $this->config)) {
@@ -28,17 +32,23 @@ final class App
             if (!is_array($this->config['db'] ?? null)) {
                 throw new ApiError(503, 'not_installed');
             }
-            $db = new Db($this->config['db']);
+            $this->db = new Db($this->config['db']);
+            $db = $this->db;
             $guard = new Guard($db, $this->config, self::clientIp($server, $this->config));
+            $this->guard = $guard;
             $guard->sweep($now);
             $guard->limitIp('all', (int) ($this->config['limits']['requests_per_minute_per_ip'] ?? 120), 60);
+            // Maintenance mode: everything but the status probe is paused; the app shows the message and retries.
+            if ((new Settings($db))->bool('maintenance') && $path !== '/api/v1/status') {
+                throw new ApiError(503, 'maintenance');
+            }
             $auth = new Auth($db, $guard, (string) $this->config['keys']['pepper']);
             $coding = new Coding($db, Crypto::fromConfig($this->config['keys']), $guard, $this->config['limits'] ?? []);
             $body = $method === 'POST' ? self::json($rawBody, $server) : [];
             $bearer = $server['HTTP_AUTHORIZATION'] ?? $server['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
 
             $result = match ("$method $path") {
-                'GET /api/v1/status' => ['service' => 'obdeep', 'version' => self::VERSION, 'coding' => $coding->enabled() ? 'enabled' : 'disabled'],
+                'GET /api/v1/status' => ['service' => 'obdeep', 'version' => self::VERSION, 'coding' => $coding->enabled() ? 'enabled' : 'disabled', 'maintenance' => (new Settings($db))->bool('maintenance')],
                 'POST /api/v1/auth/session' => $auth->login($body, $now),
                 'POST /api/v1/auth/refresh' => $auth->refresh($body, $now),
                 'POST /api/v1/auth/logout' => $auth->logout($auth->require($bearer, $now)),
@@ -51,16 +61,39 @@ final class App
                 'POST /api/v1/coding/restore' => $coding->restore($auth->require($bearer, $now), $body, $now),
                 default => throw new ApiError(404, 'not_found'),
             };
+            $this->log($method, $path, 200, $now, $started, '');
             return [200, $headers, $result];
         } catch (ApiError $error) {
             if ($error->retryAfter !== null) {
                 $headers['Retry-After'] = (string) max(1, $error->retryAfter);
             }
+            $this->log($method, $path, $error->status, $now, $started, $error->error);
             return [$error->status, $headers, ['error' => $error->error]];
         } catch (\Throwable $error) {
             // Never log bodies or credentials: class, file and line only.
             error_log('obdeep: ' . get_class($error) . ' at ' . basename($error->getFile()) . ':' . $error->getLine());
+            $this->log($method, $path, 500, $now, $started, get_class($error));
             return [500, $headers, ['error' => 'server_error']];
+        }
+    }
+
+    /** Logs errors always and a small sample of successes, so the admin can see traffic without a huge table. */
+    private function log(string $method, string $path, int $status, int $now, float $started, string $detail): void
+    {
+        if ($this->db === null || $this->guard === null) {
+            return;
+        }
+        if ($status < 400 && random_int(1, 25) !== 1) {
+            return;
+        }
+        try {
+            $this->db->run('INSERT INTO api_log (at, method, path, status, ms, ip_hash, detail) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [$now, substr($method, 0, 8), mb_substr($path, 0, 120), $status, (int) min(60000, (microtime(true) - $started) * 1000), $this->guard->ipHash(), mb_substr($detail, 0, 80)]);
+            if (random_int(1, 50) === 1) {
+                $this->db->run('DELETE FROM api_log WHERE at < ?', [$now - 7 * 86400]);
+            }
+        } catch (\Throwable) {
+            // logging must never break a response
         }
     }
 

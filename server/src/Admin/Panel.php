@@ -24,6 +24,8 @@ final class Panel
     public readonly Guard $guard;
     public readonly Crypto $crypto;
     public ?array $admin = null;
+    /** Uploaded files for the current request ($_FILES), used by the update page. */
+    public array $files = [];
     /** @var list<array{0:string,1:string}> */
     public array $flash = [];
     private array $cookies = [];
@@ -53,9 +55,10 @@ final class Panel
     }
 
     /** @return array{0:int,1:array,2:string} status, headers, html */
-    public function handle(string $method, string $path, array $query, array $post): array
+    public function handle(string $method, string $path, array $query, array $post, array $files = []): array
     {
         $headers = [];
+        $this->files = $files;
         try {
             if (empty($this->config['allow_http']) && strtolower((string) ($this->server['HTTPS'] ?? '')) !== 'on' && ($this->server['HTTPS'] ?? '') !== '1') {
                 return [403, [], 'HTTPS gerekli.'];
