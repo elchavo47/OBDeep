@@ -1,0 +1,170 @@
+import Foundation
+
+enum OBDError: LocalizedError {
+    case disconnected, timeout, invalid, busy, noData, unsupported, rejected(String), unsafe
+    var errorDescription: String? {
+        switch self {
+        case .disconnected: return "Adaptör bağlantısı kesildi."
+        case .timeout: return "Adaptör zamanında yanıt vermedi."
+        case .invalid: return "Adaptör veya ECU yanıtı geçersiz."
+        case .busy: return "Adaptörde başka bir işlem sürüyor."
+        case .noData: return "ECU veri döndürmedi."
+        case .unsupported: return "Bu adaptör veya bağlantı profili desteklenmiyor."
+        case .rejected(let value): return value
+        case .unsafe: return "Silmek için araç durmalı ve motor kapalı, kontak açık olmalı."
+        }
+    }
+}
+
+enum ELM {
+    static func rows(_ raw: String, request: String) -> [String] {
+        raw.uppercased().replacingOccurrences(of: "SEARCHING...", with: "")
+            .components(separatedBy: .newlines)
+            .map { $0.replacingOccurrences(of: ">", with: "").filter { !$0.isWhitespace } }
+            .filter { !$0.isEmpty && $0 != request.uppercased().filter { !$0.isWhitespace } }
+    }
+
+    static func hex(_ text: String) -> [UInt8]? {
+        guard text.count.isMultiple(of: 2) else { return nil }
+        var bytes: [UInt8] = []
+        var start = text.startIndex
+        while start < text.endIndex {
+            let end = text.index(start, offsetBy: 2)
+            guard let byte = UInt8(text[start..<end], radix: 16) else { return nil }
+            bytes.append(byte)
+            start = end
+        }
+        return bytes
+    }
+
+    static func payloads(_ raw: String, request: String, prefix: [UInt8]) throws -> [[UInt8]] {
+        let lines = rows(raw, request: request)
+        if lines == ["NODATA"] { throw OBDError.noData }
+        var output: [[UInt8]] = []
+        var assembled: [UInt8] = []
+        var announcedLength: Int?
+        var nextRow = 0
+        for line in lines {
+            let pieces = line.split(separator: ":", omittingEmptySubsequences: false)
+            if pieces.count == 2 {
+                guard let length = announcedLength, let number = Int(pieces[0], radix: 16),
+                      number == nextRow % 16, let values = hex(String(pieces[1])) else { throw OBDError.invalid }
+                assembled += values
+                nextRow += 1
+                if assembled.count >= length {
+                    let message = Array(assembled.prefix(length))
+                    guard message.starts(with: prefix) else { throw OBDError.invalid }
+                    output.append(Array(message.dropFirst(prefix.count)))
+                    announcedLength = nil
+                    assembled = []
+                    nextRow = 0
+                }
+                continue
+            }
+            guard announcedLength == nil else { throw OBDError.invalid }
+            if line.count == 3, let length = Int(line, radix: 16), length >= prefix.count, length <= 4095 {
+                announcedLength = length
+                continue
+            }
+            guard let message = hex(line), message.starts(with: prefix) else { throw OBDError.invalid }
+            output.append(Array(message.dropFirst(prefix.count)))
+        }
+        guard announcedLength == nil, !output.isEmpty else { throw OBDError.invalid }
+        return output
+    }
+
+    static func supported(_ bytes: [UInt8], base: Int) throws -> Set<Int> {
+        guard bytes.count == 4 else { throw OBDError.invalid }
+        return Set((0..<32).compactMap { bit in
+            bytes[bit / 8] & UInt8(0x80 >> (bit % 8)) != 0 ? base + bit + 1 : nil
+        })
+    }
+
+    static func vin(_ payloads: [[UInt8]]) throws -> String {
+        let direct = payloads.compactMap { $0.first == 1 && $0.count == 18 ? String(bytes: $0.dropFirst(), encoding: .ascii) : nil }
+        if let first = direct.first, direct.allSatisfy({ $0 == first }), payloads.count == direct.count,
+           isVIN(first) { return first }
+        let ordered = payloads.sorted { ($0.first ?? 0) < ($1.first ?? 0) }
+        guard ordered.count == 5, ordered.enumerated().allSatisfy({ $0.element.count == 5 && $0.element.first == UInt8($0.offset + 1) }) else {
+            throw OBDError.invalid
+        }
+        let data = ordered.flatMap { $0.dropFirst() }.drop(while: { $0 == 0 })
+        guard let text = String(bytes: data, encoding: .ascii), isVIN(text) else { throw OBDError.invalid }
+        return text
+    }
+
+    static func isVIN(_ text: String) -> Bool {
+        text.range(of: "^[A-HJ-NPR-Z0-9]{17}$", options: .regularExpression) != nil &&
+        text.utf8.count == 17
+    }
+
+    static func readiness(_ data: [UInt8]) -> [String: Bool] {
+        guard data.count == 4 else { return [:] }
+        let continuous = ["Tekleme izleme", "Yakıt sistemi", "Sürekli bileşenler"]
+        let spark = ["Katalizör", "Isıtmalı katalizör", "Buhar emisyon sistemi", "İkincil hava", "",
+                     "Oksijen sensörü", "Oksijen sensörü ısıtıcısı", "EGR veya VVT"]
+        let diesel = ["NMHC katalizörü", "NOx veya SCR", "", "Takviye basıncı", "",
+                      "Egzoz gazı sensörü", "Partikül filtresi", "EGR veya VVT"]
+        var output: [String: Bool] = [:]
+        for (bit, name) in continuous.enumerated() where data[1] & UInt8(1 << bit) != 0 {
+            output[name] = data[1] & UInt8(1 << (bit + 4)) == 0
+        }
+        let monitors = data[1] & 8 == 0 ? spark : diesel
+        for (bit, name) in monitors.enumerated() where !name.isEmpty && data[2] & UInt8(1 << bit) != 0 {
+            output[name] = data[3] & UInt8(1 << bit) == 0
+        }
+        return output
+    }
+
+    static func codes(_ payload: [UInt8], can: Bool) throws -> [String] {
+        let data: [UInt8]
+        if can {
+            guard let count = payload.first, payload.count >= 1 + Int(count) * 2,
+                  payload.dropFirst(1 + Int(count) * 2).allSatisfy({ $0 == 0 }) else { throw OBDError.invalid }
+            data = Array(payload.dropFirst().prefix(Int(count) * 2))
+        } else {
+            guard payload.count.isMultiple(of: 2) else { throw OBDError.invalid }
+            data = payload
+        }
+        let prefixes = ["P", "C", "B", "U"]
+        return stride(from: 0, to: data.count, by: 2).compactMap { index in
+            let a = data[index], b = data[index + 1]
+            guard a != 0 || b != 0 else { return nil }
+            return String(format: "%@%d%X%02X", prefixes[Int(a >> 6)], Int((a >> 4) & 3), Int(a & 15), Int(b))
+        }
+    }
+}
+
+struct PID: Identifiable {
+    let id: Int
+    let title: String
+    let unit: String
+    let length: Int
+    let decode: ([Double]) -> Double
+    var request: String { String(format: "01%02X", id) }
+    func value(_ bytes: [UInt8]) throws -> Double {
+        guard bytes.count == length else { throw OBDError.invalid }
+        return decode(bytes.map(Double.init))
+    }
+    static let registry: [PID] = [
+        .init(id: 0x0D, title: "Hız", unit: "km/h", length: 1) { $0[0] },
+        .init(id: 0x0C, title: "Motor devri", unit: "rpm", length: 2) { ($0[0] * 256 + $0[1]) / 4 },
+        .init(id: 0x05, title: "Soğutma suyu", unit: "°C", length: 1) { $0[0] - 40 },
+        .init(id: 0x04, title: "Motor yükü", unit: "%", length: 1) { $0[0] * 100 / 255 },
+        .init(id: 0x11, title: "Gaz kelebeği", unit: "%", length: 1) { $0[0] * 100 / 255 },
+        .init(id: 0x0F, title: "Emme havası", unit: "°C", length: 1) { $0[0] - 40 },
+        .init(id: 0x0B, title: "Manifold basıncı", unit: "kPa", length: 1) { $0[0] },
+        .init(id: 0x10, title: "Hava akışı", unit: "g/s", length: 2) { ($0[0] * 256 + $0[1]) / 100 },
+        .init(id: 0x2F, title: "Yakıt seviyesi", unit: "%", length: 1) { $0[0] * 100 / 255 },
+        .init(id: 0x1F, title: "Motor çalışma süresi", unit: "s", length: 2) { $0[0] * 256 + $0[1] },
+        .init(id: 0x42, title: "ECU voltajı", unit: "V", length: 2) { ($0[0] * 256 + $0[1]) / 1000 },
+        .init(id: 0x33, title: "Atmosfer basıncı", unit: "kPa", length: 1) { $0[0] },
+        .init(id: 0x46, title: "Ortam sıcaklığı", unit: "°C", length: 1) { $0[0] - 40 },
+        .init(id: 0x5C, title: "Motor yağı", unit: "°C", length: 1) { $0[0] - 40 },
+        .init(id: 0x0A, title: "Yakıt basıncı", unit: "kPa", length: 1) { $0[0] * 3 },
+        .init(id: 0x06, title: "Kısa dönem yakıt düzeltmesi B1", unit: "%", length: 1) { ($0[0] - 128) * 100 / 128 },
+        .init(id: 0x07, title: "Uzun dönem yakıt düzeltmesi B1", unit: "%", length: 1) { ($0[0] - 128) * 100 / 128 },
+        .init(id: 0x5E, title: "Yakıt debisi", unit: "L/h", length: 2) { ($0[0] * 256 + $0[1]) / 20 },
+        .init(id: 0x14, title: "Oksijen sensörü 1", unit: "V", length: 2) { $0[0] / 200 }
+    ]
+}

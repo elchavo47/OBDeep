@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "Bluetooth connects to your OBD-II adapter to read vehicle data.";
+"NSLocalNetworkUsageDescription" = "Local network access connects OBDeep to your Wi-Fi OBD-II adapter.";

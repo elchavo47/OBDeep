@@ -1,0 +1,8 @@
+# Güvenlik ve kapsam
+
+- Mobil hesap erişimi için sistem TLS doğrulamasına ek olarak elle yapılandırılan SHA-256 yaprak sertifika parmak izi gerekir. İki parmak iziyle sertifika geçişi yapılabilir. Belirteçler cihazın Keychain alanında tutulur. Cihaz doğrulaması henüz entegre edilmedi.
+- Sunucu, oturum belirteçlerinin özetlerini ve scrypt ile türetilmiş parola kayıtlarını saklar. Yenileme eşzamanlı işlemler için SQLite transaction içinde yapılır. Oran sınırları IP, kullanıcı ve cihaz kapsamındadır.
+- Araç/ECU/kural/işlem/yedek şeması sunucuda kalır. Kural ve yedek depolama için AES-256-GCM yardımcı modülü kayıt bağlamına bağlı doğrulama sağlar. İşlem hazırlama, yetkilendirme ve geri okuma doğrulaması ayrı adımlardır. AES-GCM yükleri X25519/HKDF ile ayrılmış anahtarlar kullanır ve sunucu yanıtları Ed25519 imzalıdır. Mobil ECU yazma bağlantısı ve cihaz bütünlüğü doğrulaması bulunmuyor.
+- Gerçek tanımlar ve bağımsız anahtarlar sağlanana kadar kodlama uçları kapalıdır. Sunucu yalnızca izin verilmiş konfor aydınlatması veri kayıtlarını işler. Sağlanan kod kapsamı fiziksel yazma içermez. Bir mobil istemciye gönderilen bir ECU komutu, denetimi ele geçirilmiş cihazda işlem sırasında gözlemlenebilir. Veri tabanının tamamını dağıtmamak ve erişimi işlem bazında kısıtlamak üretim tasarımının sınırıdır.
+- Yerel araç ve teşhis kayıtları iOS dosya korumasıyla saklanır. VIN yalnızca kullanıcı araçtan okumaya onay verirse kaydedilir. Çevrimiçi vPIC sorgusu ayrı onay gerektirir.
+- Standart OBD-II teşhisi üreticiye özel ABS, airbag, BCM veya başka sistemlerin teşhisi anlamına gelmez. DTC yorumları sınırlı yerel açıklama kümesinden gelir.

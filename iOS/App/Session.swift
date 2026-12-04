@@ -1,0 +1,379 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+struct Measurement: Identifiable {
+    let id = UUID()
+    let date = Date()
+    let value: Double
+}
+
+@MainActor
+final class Session: ObservableObject {
+    @Published var garage: Garage { didSet { persist() } }
+    @Published private(set) var samples: [Int: Measurement] = [:]
+    @Published private(set) var series: [Int: [Measurement]] = [:]
+    @Published private(set) var supported: Set<Int> = []
+    @Published private(set) var connected = false
+    @Published private(set) var working = false
+    @Published private(set) var adapterName = ""
+    @Published private(set) var protocolID = ""
+    @Published private(set) var lastLatency = 0
+    @Published private(set) var stage = 0
+    @Published private(set) var voltage: Double?
+    @Published private(set) var report: Report?
+    @Published var message: String? = nil
+    let adapter = Adapter()
+    let codingAccount = CodingAccount()
+    private let store: URL
+    private var poller: Task<Void, Never>?
+    private var job: Task<Void, Never>?
+    private var epoch = UUID()
+    private var cancelScan = false
+    private var clearInProgress = false
+    private var target: Target?
+    private var foreground = true
+    private enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
+
+    init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let file = base.appendingPathComponent("OBDeep/garage.json")
+        store = file
+        if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Garage.self, from: data) {
+            garage = saved
+        } else {
+            garage = Garage()
+            if FileManager.default.fileExists(atPath: file.path) {
+                message = "Garaj dosyası okunamadı."
+            }
+        }
+    }
+
+    var vehicle: Vehicle? { garage.vehicles.first { $0.id == garage.active } }
+    private var historyKey: String { garage.active?.uuidString ?? "unassigned" }
+    var history: [Report] { garage.reports[historyKey] ?? [] }
+
+    func activate(_ id: UUID) {
+        guard garage.active != id else { return }
+        disconnect()
+        garage.active = id
+    }
+
+    func saveVehicle(_ vehicle: Vehicle) {
+        if let index = garage.vehicles.firstIndex(where: { $0.id == vehicle.id }) {
+            garage.vehicles[index] = vehicle
+            if garage.active == vehicle.id { disconnect() }
+        } else {
+            garage.vehicles.append(vehicle)
+            activate(vehicle.id)
+        }
+    }
+
+    func deleteVehicle(_ vehicle: Vehicle) {
+        if garage.active == vehicle.id { disconnect(); garage.active = nil }
+        garage.vehicles.removeAll { $0.id == vehicle.id }
+        garage.reports.removeValue(forKey: vehicle.id.uuidString)
+    }
+
+    private func persist() {
+        do {
+            try FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(garage).write(to: store, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            message = "Ayarlar kaydedilemedi."
+        }
+    }
+
+    func connectTCP() {
+        guard let port = UInt16(garage.preferences.port), port > 0 else { message = "Port 1–65535 arasında olmalı."; return }
+        let host = garage.preferences.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else { message = "Adaptör adresi gerekli."; return }
+        begin(.tcp(host, port))
+    }
+
+    func connectAccessory(_ item: AccessoryChoice) { begin(.accessory(item)) }
+
+    func connectBLE(_ item: AdapterChoice) { begin(.ble(item.id, item.name)) }
+
+    private func begin(_ destination: Target, attempts: Int = 0) {
+        disconnect()
+        target = destination
+        let token = epoch
+        working = true
+        job = Task {
+            if attempts > 0 {
+                do { try await Task.sleep(nanoseconds: UInt64(1 << attempts) * 1_000_000_000) }
+                catch { return }
+            }
+            do {
+                switch destination {
+                case .tcp(let host, let port):
+                    adapterName = host + ":" + String(port)
+                    try await adapter.openTCP(host: host, port: port)
+                case .ble(let id, let name):
+                    adapterName = name
+                    try await adapter.openBLE(id)
+                case .accessory(let item):
+                    adapterName = item.name
+                    try adapter.openAccessory(item)
+                }
+                try check(token)
+                let reset = try await adapter.command("ATZ", seconds: 8)
+                guard reset.uppercased().contains("ELM") || reset.uppercased().contains("STN") else { throw OBDError.unsupported }
+                for command in ["ATE0", "ATL0", "ATS0", "ATH0", "ATSP" + (garage.preferences.protocolOverride ?? "0")] {
+                    try check(token)
+                    guard ELM.rows(try await adapter.command(command), request: command).contains("OK") else { throw OBDError.invalid }
+                }
+                var base = 0
+                while base <= 0x40 {
+                    try check(token)
+                    let request = String(format: "01%02X", base)
+                    let blocks = try await payloads(request, [0x41, UInt8(base)], seconds: 12)
+                    for block in blocks { supported.formUnion(try ELM.supported(block, base: base)) }
+                    base += 0x20
+                    if !supported.contains(base) { break }
+                }
+                let protocolResponse = try await adapter.command("ATDPN")
+                try check(token)
+                protocolID = ELM.rows(protocolResponse, request: "ATDPN").first ?? ""
+                connected = true
+                working = false
+                startPolling(token)
+            } catch {
+                guard epoch == token else { return }
+                adapter.close()
+                supported = []
+                if foreground, garage.preferences.reconnect, attempts < 3 {
+                    begin(destination, attempts: attempts + 1)
+                } else {
+                    message = error.localizedDescription
+                    working = false
+                }
+            }
+        }
+    }
+
+    func readVIN() async throws -> String {
+        guard connected, !working else { throw OBDError.disconnected }
+        let token = epoch
+        let previous = poller
+        working = true
+        previous?.cancel()
+        await previous?.value
+        defer {
+            if token == epoch {
+                working = false
+                startPolling(token)
+            }
+        }
+        try check(token)
+        let data = try await payloads("0902", [0x49, 0x02], seconds: 8)
+        try check(token)
+        return try ELM.vin(data)
+    }
+
+    func disconnect() {
+        if clearInProgress { message = "Silme sonucu belirsiz. Bağlantıyı doğrulayıp yeniden tara." }
+        clearInProgress = false
+        epoch = UUID()
+        job?.cancel()
+        poller?.cancel()
+        adapter.close()
+        connected = false
+        working = false
+        stage = 0
+        supported = []
+        samples = [:]
+        series = [:]
+        voltage = nil
+        report = nil
+        protocolID = ""
+        target = nil
+    }
+
+    func active(_ active: Bool) {
+        foreground = active
+        if active, connected, !working { startPolling(epoch) }
+        if !active { poller?.cancel() }
+    }
+
+    private func check(_ token: UUID) throws {
+        try Task.checkCancellation()
+        guard token == epoch else { throw CancellationError() }
+    }
+
+    private func payloads(_ command: String, _ prefix: [UInt8], seconds: UInt64 = 5) async throws -> [[UInt8]] {
+        let start = Date()
+        let raw = try await adapter.command(command, seconds: seconds)
+        try Task.checkCancellation()
+        lastLatency = Int(Date().timeIntervalSince(start) * 1000)
+        return try ELM.payloads(raw, request: command, prefix: prefix)
+    }
+
+    private func startPolling(_ token: UUID) {
+        guard foreground, token == epoch else { return }
+        let previous = poller
+        previous?.cancel()
+        poller = Task {
+            await previous?.value
+            var cycle = 0
+            let primary = PID.registry.filter { [12, 13].contains($0.id) && supported.contains($0.id) }
+            let secondary = PID.registry.filter { ![12, 13].contains($0.id) && supported.contains($0.id) }
+            while !Task.isCancelled {
+                do {
+                    try check(token)
+                    var batch = primary
+                    if !secondary.isEmpty { batch.append(secondary[cycle % secondary.count]) }
+                    for pid in batch {
+                        try check(token)
+                        do {
+                            let data = try await payloads(pid.request, [0x41, UInt8(pid.id)])
+                            let values = try data.map { try pid.value($0) }
+                            guard let value = values.first, values.allSatisfy({ $0 == value }) else { continue }
+                            let sample = Measurement(value: value)
+                            samples[pid.id] = sample
+                            series[pid.id, default: []].append(sample)
+                            if let count = series[pid.id]?.count, count > 150 {
+                                series[pid.id]?.removeFirst(count - 150)
+                            }
+                        } catch OBDError.noData {} catch OBDError.invalid {}
+                    }
+                    if cycle % 12 == 0 {
+                        let raw = try await adapter.command("ATRV")
+                        try check(token)
+                        voltage = ELM.rows(raw, request: "ATRV").first.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "V"))) }
+                    }
+                    cycle = (cycle + 1) % 120_000
+                    try await Task.sleep(nanoseconds: 140_000_000)
+                } catch {
+                    guard !Task.isCancelled, token == epoch else { return }
+                    let destination = target
+                    disconnect()
+                    if foreground, garage.preferences.reconnect, let destination { begin(destination, attempts: 1) }
+                    else { message = error.localizedDescription }
+                    return
+                }
+            }
+        }
+    }
+
+    func diagnosticScan(clear: Bool = false) {
+        guard connected, !working else { return }
+        let token = epoch
+        let currentPoller = poller
+        currentPoller?.cancel()
+        working = true
+        cancelScan = false
+        stage = 0
+        job = Task {
+            await currentPoller?.value
+            var clearAttempted = false
+            do {
+                try check(token)
+                if clear {
+                    for id in [12, 13] {
+                        guard supported.contains(id), let pid = PID.registry.first(where: { $0.id == id }) else { throw OBDError.unsafe }
+                        let responses = try await payloads(pid.request, [0x41, UInt8(pid.id)])
+                        guard try responses.allSatisfy({ try pid.value($0) == 0 }) else { throw OBDError.unsafe }
+                    }
+                    try scanCheck(token)
+                    guard foreground else { throw OBDError.unsafe }
+                    clearAttempted = true
+                    clearInProgress = true
+                    _ = try await payloads("04", [0x44])
+                }
+                var result = Report()
+                if let monitors = try? await payloads("0101", [0x41, 0x01]), !monitors.isEmpty,
+                   monitors.allSatisfy({ $0.count == 4 }) {
+                    result.mil = monitors.contains { $0[0] & 0x80 != 0 }
+                    result.monitors = monitors.map(ELM.readiness).reduce(into: [:]) { combined, monitor in
+                        for (key, ready) in monitor { combined[key] = (combined[key] ?? true) && ready }
+                    }
+                    result.readiness = monitors.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") }.joined(separator: " / ")
+                }
+                let normalized = protocolID.hasPrefix("A") && protocolID.count > 1 ? String(protocolID.dropFirst()) : protocolID
+                let can = ["6", "7", "8", "9"].contains(normalized)
+                for (index, step) in [("03", UInt8(0x43), "Kayıtlı"), ("07", 0x47, "Bekleyen"), ("0A", 0x4A, "Kalıcı")].enumerated() {
+                    try scanCheck(token)
+                    do {
+                        guard can || ["1", "2", "3", "4", "5"].contains(normalized) else { throw OBDError.invalid }
+                        let values = try await payloads(step.0, [step.1])
+                        let codes = try values.flatMap { try ELM.codes($0, can: can) }
+                        result.codes += Set(codes).sorted().map { DiagnosticCode(code: $0, status: step.2) }
+                    } catch OBDError.noData { result.unavailable.append(step.2) }
+                      catch OBDError.invalid { result.unavailable.append(step.2) }
+                    stage = index + 1
+                }
+                try scanCheck(token)
+                if let frames = try? await payloads("020200", [0x42, 0x02, 0x00]),
+                   let first = frames.first { result.freezeCode = try? ELM.codes(first, can: false).first }
+                if result.freezeCode != nil {
+                    var readings: [FreezeReading] = []
+                    for pid in PID.registry where [4, 5, 12, 13, 15, 17].contains(pid.id) {
+                        try scanCheck(token)
+                        let request = String(format: "02%02X00", pid.id)
+                        do {
+                            let frames = try await payloads(request, [0x42, UInt8(pid.id), 0x00])
+                            let values = try frames.map { try pid.value($0) }
+                            guard let value = values.first, values.allSatisfy({ $0 == value }) else { continue }
+                            readings.append(FreezeReading(id: pid.id, label: pid.title, unit: pid.unit, value: value))
+                        } catch OBDError.noData {} catch OBDError.invalid {}
+                    }
+                    result.freezeReadings = readings
+                }
+                try scanCheck(token)
+                report = result
+                garage.reports[historyKey] = Array(([result] + history).prefix(50))
+                stage = 4
+                if clear {
+                    clearInProgress = false
+                    message = result.unavailable.contains("Kayıtlı") ? "ECU komutu aldı. Kayıtlı kodlar doğrulanamadı." :
+                        (result.codes.contains { $0.status == "Kayıtlı" } ? "ECU yanıt verdi. Kayıtlı kodlar hâlâ mevcut." : "Silme onaylandı. Tekrar taramada kayıtlı kod dönmedi.")
+                }
+            } catch {
+                guard token == epoch else { return }
+                if clearAttempted { message = "Silme sonucu belirsiz. Bağlantıyı doğrulayıp yeniden tara." }
+                else if !(error is CancellationError) { message = error.localizedDescription }
+                if (error as? OBDError).map({ value in
+                    switch value { case .timeout, .disconnected: return true; default: return false }
+                }) == true {
+                    let status = message
+                    disconnect()
+                    message = status
+                    return
+                }
+            }
+            guard token == epoch else { return }
+            clearInProgress = false
+            working = false
+            startPolling(token)
+        }
+    }
+
+    private func scanCheck(_ token: UUID) throws {
+        try check(token)
+        if cancelScan { throw CancellationError() }
+    }
+
+    func cancelDiagnostics() { cancelScan = true }
+
+    func converted(_ value: Double, unit: String) -> (Double, String) {
+        let settings = garage.preferences
+        switch unit {
+        case "km/h" where settings.speed == "mph": return (value / 1.609344, "mph")
+        case "°C" where settings.temperature == "°F": return (value * 1.8 + 32, "°F")
+        case "kPa" where settings.pressure == "bar": return (value / 100, "bar")
+        case "kPa" where settings.pressure == "PSI": return (value / 6.894757, "PSI")
+        default: return (value, unit)
+        }
+    }
+
+    func feedback() {
+        if garage.preferences.haptics { UISelectionFeedbackGenerator().selectionChanged() }
+    }
+
+    func clearHistory() {
+        garage.reports.removeValue(forKey: historyKey)
+        report = nil
+    }
+}

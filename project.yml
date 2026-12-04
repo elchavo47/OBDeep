@@ -1,0 +1,45 @@
+name: OBDeep
+options:
+  developmentLanguage: tr
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  OBDeep:
+    type: application
+    platform: iOS
+    sources: [iOS/App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDisplayName: OBDeep
+        NSBluetoothAlwaysUsageDescription: OBD-II adaptörüne bağlanarak araç verilerini okumak için Bluetooth kullanılır.
+        NSLocalNetworkUsageDescription: Wi-Fi OBD-II adaptörüyle iletişim için yerel ağ kullanılır.
+        UILaunchScreen: {}
+        UISupportedExternalAccessoryProtocols: []
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  OBDeepTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: OBDeep
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep.tests
+schemes:
+  OBDeep:
+    build:
+      targets:
+        OBDeep: all
+    test:
+      targets: [OBDeepTests]

@@ -1,0 +1,67 @@
+name: Validate OBDeep
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: iOS unit tests
+        run: |
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k, a in sorted(d.items(), reverse=True) if "iOS" in k for x in a if x["name"].startswith("iPhone ")))')
+          xcodebuild -scheme OBDeep -destination "platform=iOS Simulator,id=$simulator" -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO test
+      - name: Build unsigned IPA
+        run: |
+          xcodebuild -scheme OBDeep -sdk iphoneos -configuration Release -derivedDataPath build/iphoneos CODE_SIGNING_ALLOWED=NO build
+          mkdir -p build/package/Payload
+          cp -R build/iphoneos/Build/Products/Release-iphoneos/OBDeep.app build/package/Payload/
+          cd build/package
+          zip -qr OBDeep-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBDeep-unsigned
+          path: build/package/OBDeep-unsigned.ipa
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Decoder tests
+        run: |
+          mkdir -p build/java-tests
+          javac --release 17 -d build/java-tests android/tests/ObdTest.java android/app/src/main/java/com/aydworks/obdeep/Obd.java
+          java -cp build/java-tests com.aydworks.obdeep.ObdTest
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: gradle -p android lintDebug assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBDeep-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "OBD-II adaptörüne bağlanarak araç verilerini okumak için Bluetooth kullanılır.";
+"NSLocalNetworkUsageDescription" = "Wi-Fi OBD-II adaptörüyle iletişim için yerel ağ kullanılır.";

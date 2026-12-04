@@ -1,0 +1,10 @@
+.DS_Store
+build/
+*.xcodeproj/
+__pycache__/
+.venv/
+.env
+backend/instance/
+*.sqlite3*
+.gradle/
+local.properties
