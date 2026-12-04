@@ -1,4 +1,5 @@
 -- OBDeep upgrade: new tables for coding write flow + operations. Import once in phpMyAdmin.
+-- Safe to re-run: every table uses CREATE TABLE IF NOT EXISTS and none has cross-table foreign keys.
 SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -48,11 +49,10 @@ CREATE TABLE IF NOT EXISTS coding_operations (
   state VARCHAR(12) NOT NULL,
   is_restore TINYINT(1) NOT NULL DEFAULT 0,
   KEY coding_operations_user (user_id, created_at),
-  CONSTRAINT coding_operations_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
+  KEY coding_operations_session (session_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS coding_backups (
   operation_id CHAR(36) NOT NULL PRIMARY KEY,
-  encrypted_snapshot BLOB NOT NULL,
-  CONSTRAINT coding_backups_op FOREIGN KEY (operation_id) REFERENCES coding_operations (id) ON DELETE CASCADE
+  encrypted_snapshot BLOB NOT NULL
 ) ENGINE=InnoDB;

@@ -172,13 +172,14 @@ CREATE TABLE coding_operations (
   state VARCHAR(12) NOT NULL,
   is_restore TINYINT(1) NOT NULL DEFAULT 0,
   KEY coding_operations_user (user_id, created_at),
-  CONSTRAINT coding_operations_session FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
+  KEY coding_operations_session (session_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- No foreign keys on these two: shared-hosting MySQL often rejects cross-table FKs (errno 150) on import.
+-- Cleanup is done in code (Guard::sweep removes expired operations and their orphaned backups).
 CREATE TABLE coding_backups (
   operation_id CHAR(36) NOT NULL PRIMARY KEY,
-  encrypted_snapshot BLOB NOT NULL,
-  CONSTRAINT coding_backups_op FOREIGN KEY (operation_id) REFERENCES coding_operations (id) ON DELETE CASCADE
+  encrypted_snapshot BLOB NOT NULL
 ) ENGINE=InnoDB;
 
 -- Operations: maintenance flag + key/value settings
