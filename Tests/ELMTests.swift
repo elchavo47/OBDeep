@@ -34,6 +34,19 @@ final class ELMTests: XCTestCase {
         XCTAssertEqual(ELM.readiness([0, 8]), [:])
     }
 
+    func testVINParsingAndConflictingECUs() throws {
+        let expected = "WP0AA299XVS320451"
+        let can = [UInt8(1)] + Array(expected.utf8)
+        XCTAssertEqual(try ELM.vin([can]), expected)
+        let legacy = [UInt8(0), 0, 0] + Array(expected.utf8)
+        let rows = stride(from: 0, to: 20, by: 4).enumerated().map { index, offset in
+            [UInt8(index + 1)] + Array(legacy[offset..<(offset + 4)])
+        }
+        XCTAssertEqual(try ELM.vin(rows.reversed().map { $0 }), expected)
+        XCTAssertThrowsError(try ELM.vin([can, [1] + Array("WP0AA299XVS320452".utf8)]))
+        XCTAssertFalse(ELM.isVIN("WP0AA299IVS320451"))
+    }
+
     func testNoDataAndMalformed() {
         XCTAssertThrowsError(try ELM.payloads("NO DATA\r>", request: "04", prefix: [0x44])) { error in
             guard let error = error as? OBDError, case .noData = error else { return XCTFail("Unexpected error: \(error)") }
