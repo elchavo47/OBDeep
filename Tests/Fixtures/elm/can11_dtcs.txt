@@ -1,5 +1,4 @@
-# Reading trouble codes on CAN: Mode 03 with a count byte, then the queued 0A, 07 and 03 again
-# (the queue is sent last-in first-out).
+# OBDeep test session: Mode 03 / 0A / 07 replies on CAN, each starting with a DTC count byte.
 @include can11_detect.txt
 @service 03
 TX 03

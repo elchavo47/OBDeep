@@ -1,5 +1,4 @@
-# ISO 9141-2: ECU detection with 3-byte headers (48 6B 10 ... checksum), then a Mode 09 VIN
-# as five numbered 7-byte lines without a byte count (SVC PID MSGID DATA).
+# OBDeep test session: ISO 9141-2: BUS INIT before the first reply, then a VIN as five numbered lines.
 @include elm327_at_init.txt
 RX SEARCHING...
 RX BUS INIT: ...OK

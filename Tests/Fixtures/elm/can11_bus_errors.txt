@@ -1,5 +1,4 @@
-# Bus-level errors after ECU detection. Each one: status DISCONNECTED, ATPC at once,
-# then ATAT0, ATSP0 and the failed command again.
+# OBDeep test session: CAN ERROR, BUS INIT ERROR and UNABLE TO CONNECT replies to 0100, then a valid one.
 @include can11_detect.txt
 @service 01
 TX 0100

@@ -1,5 +1,4 @@
-# Adapter-level error: DATA ERROR sets its status and warm-starts the ELM (ATWS) at the prompt.
-# (What happens after the ATWS banner is covered by ElmProtTranscriptTest.)
+# OBDeep test session: DATA ERROR reply to 0100.
 @include can11_detect.txt
 @service 01
 TX 0100
