@@ -1,5 +1,9 @@
 import XCTest
+#if SWIFT_PACKAGE
+@testable import OBDeepCore
+#else
 @testable import OBDeep
+#endif
 
 final class ELMTests: XCTestCase {
     func testDiscoveryMaskAndMeasurements() throws {

@@ -8,3 +8,5 @@ backend/instance/
 *.sqlite3*
 .gradle/
 local.properties
+.build/
+.swiftpm/
