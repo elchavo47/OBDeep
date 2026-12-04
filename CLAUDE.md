@@ -59,7 +59,8 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 - **Every user-facing string** goes into both `en.lproj` and `tr.lproj` `Localizable.strings`.
 - **ECU coding is disabled on purpose.** The mobile clients never write to an ECU; coding endpoints stay off
   until real rules and three independent keys exist (docs/SECURITY.md). Don't "fix" this by enabling it.
-- Vehicle profiles come only from the catalog (no free-text form); `Vehicle.catalogID` is the coding generation id.
+- The app offers exactly the vehicles of the coding database (no free-text form, no online model lists);
+  `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.
 - Demo mode (`Session.startDemo`) never sets `connected`; anything that talks to the ECU must stay gated on `connected`.
 - DTC clear needs the extra confirmation and the speed/RPM check. Don't weaken or bypass them.

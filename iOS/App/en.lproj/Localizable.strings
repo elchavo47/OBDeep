@@ -163,18 +163,12 @@
 "Ayarlar sıfırlansın mı?" = "Reset settings?";
 "Araç profilleri ve tarama geçmişi saklanır." = "Vehicle profiles and scan history will be kept.";
 "OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar." = "OBDeep stores vehicle profiles, settings, and DTC scan history on this device.";
-"VIN, sen araçtan okumayı seçersen saklanır. VIN eşleştirme için NHTSA’ya gönderim ayrı onay ister." = "VIN is stored only when you choose to read it. Sending VIN to NHTSA for lookup requires separate confirmation.";
 "Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır." = "The server account is optional. Session tokens are stored in Keychain.";
-"VIN eşleştirmesi tamamlandı." = "VIN lookup complete.";
 "VIN kaydedilsin mi?" = "Save VIN?";
 "Araçtan VIN oku" = "Read VIN from vehicle";
 "VIN, bu araç profilinde cihazda saklanır." = "VIN is stored on this device in this vehicle profile.";
 "VIN’i oku" = "Read VIN";
 "VIN’i kaldır" = "Remove VIN";
-"VIN, NHTSA vPIC servisine gönderilsin mi?" = "Send VIN to the NHTSA vPIC service?";
-"VIN ile eşleştir" = "Look up VIN";
-"NHTSA’ya yalnızca VIN gönderilir. Servisin sağladığı alanlar, boşsa profil taslağına yazılır." = "Only VIN is sent to NHTSA. Returned fields fill empty fields in the draft profile.";
-"VIN ile araç bilgilerini eşleştir" = "Find vehicle details from VIN";
 "Protokol" = "Protocol";
 "OBD protokolü" = "OBD protocol";
 "Otomatik" = "Automatic";
@@ -204,7 +198,6 @@
 "Araç Profili" = "Vehicle Profile";
 "Bir araç profili ekle. Genel OBD-II teşhisi araç profili seçmeden de çalışır." = "Add a vehicle profile. Generic OBD-II diagnostics also work without one.";
 "Marka ve model seç" = "Choose make and model";
-"Katalog internet olmadan da çalışır" = "The catalog works offline too";
 "Belirtilmedi" = "Not set";
 "Araç" = "Vehicle";
 "Kırmızı bölge başlangıcı" = "Redline start";
@@ -221,7 +214,6 @@
 "Simüle edilmiş veriler, araç bağlı değil" = "Simulated data, no vehicle connected";
 "SU SICAKLIĞI" = "COOLANT";
 "YAĞ SICAKLIĞI" = "OIL TEMP";
-"Çevrimdışı liste gösteriliyor" = "Showing offline list";
 "Araç profili dosyası okunamadı." = "The vehicle profile file could not be read.";
 "Aracı VIN ile otomatik tanı" = "Identify the car from its VIN";
 "Adaptör üzerinden VIN okunur" = "The VIN is read through the adapter";
@@ -238,3 +230,5 @@
 "Kasayı bilmiyorum" = "I don't know the generation";
 "Kasa seç" = "Choose generation";
 "Modellere dön" = "Back to models";
+"VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır." = "The VIN is stored on the device only if you choose to read it from the car, and is used only on the device to identify the car.";
+"Liste kodlama veritabanıyla aynıdır" = "The list matches the coding database";

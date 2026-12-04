@@ -14,6 +14,6 @@
 
 Cihaz doğrulamasında adaptör keşfini ve yerel ağ iznini, hızı ve devri bağımsız tarayıcıyla karşılaştırmayı, bağlantı kesildikten sonra stale örneklerin temizlenmesini, çoklu ECU çıktılarını ve geri dönen kalıcı DTC durumunu kontrol et. Mode 04 için motor kapalı/kontak açık test düzeneği kullan. BLE profilleri adaptör modeline göre fiziksel olarak doğrulanmalı.
 
-MFi Bluetooth Classic taşıma katmanı üretici onaylı protokol değeriyle yapılandırılmalıdır. VIN okuma, ECU protokolünün uygun yanıt biçimine bağlıdır. vPIC eşleştirmesi yalnızca servis tarafından doğrulanmış alanları kullanır. Üreticiye özel DTC ve Freeze Frame alanları için gerçek ECU tanımları gerekir.
+MFi Bluetooth Classic taşıma katmanı üretici onaylı protokol değeriyle yapılandırılmalıdır. VIN okuma, ECU protokolünün uygun yanıt biçimine bağlıdır. VIN ile araç tanıma VAG ve Mercedes için kasaya, diğer markalarda markaya kadar iner. Üreticiye özel DTC ve Freeze Frame alanları için gerçek ECU tanımları gerekir.
 
 Android’de OEM ECU kodlaması, hesap entegrasyonu ve çevrimiçi VIN kataloğu henüz uygulanmadı. iOS mobil kodlama istemcisinde şifreli zarf ve imza doğrulama katmanı bulunur. Fiziksel ECU yazma yolu ve aktif gerçek kodlama verileri sağlanmadı.

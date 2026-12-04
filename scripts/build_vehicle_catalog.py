@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Builds iOS/App/VehicleCatalog.json (version 2) from server/data/vehicle_map.json.
 
-Version 2 is make -> model -> generation. Generations carry the ids the coding server uses and the
-VIN model codes that let the app recognise a car from its VIN offline. Makes from the previous
-catalogue without coding profiles stay in the list, so every car can still get a profile.
+The app offers exactly the vehicles the coding database knows: make -> model -> generation, with the
+server's generation ids and the VIN model codes used for offline recognition. Makes that also have
+make-wide profiles get an extra "Diğer modeller" entry pointing at those.
 
     python3 scripts/build_vehicle_catalog.py
 """
@@ -55,33 +55,34 @@ VIN_MODEL = {mk: [6, 2] for mk in ("Volkswagen", "Audi", "Skoda", "Seat", "Cupra
 VIN_MODEL.update({"Mercedes-Benz": [3, 3], "Smart": [3, 3]})
 
 
+OTHER = "Diğer modeller"
+
+
 def main():
-    old = json.loads(CATALOG.read_text(encoding="utf-8"))
     makes = {}
-    for entry in old.get("makes", []):
-        names = entry["models"] if old.get("version") == 1 else [m["name"] for m in entry["models"]]
-        makes[entry["name"]] = {"name": entry["name"], "models": {n: [] for n in names}}
     generic = {}
     for generation in json.loads(MAP.read_text(encoding="utf-8"))["generations"]:
-        make = makes.setdefault(generation["make"], {"name": generation["make"], "models": {}})
+        models = makes.setdefault(generation["make"], {})
         if generation.get("generic"):
             generic[generation["make"]] = generation["id"]
             continue
         item = {"id": generation["id"], "name": generation["name"], "years": generation.get("years", "")}
         if generation.get("vin"):
             item["vin"] = generation["vin"]
-        make["models"].setdefault(generation["model"], []).append(item)
+        models.setdefault(generation["model"], []).append(item)
     output = []
     for name in sorted(makes, key=str.lower):
-        make = makes[name]
-        entry = {"name": name, "models": [{"name": m, "generations": make["models"][m]} for m in sorted(make["models"], key=str.lower)]}
-        if name in WMI:
-            entry["wmi"] = WMI[name]
-        if name in VIN_MODEL:
-            entry["vinModel"] = VIN_MODEL[name]
+        models = [{"name": m, "generations": makes[name][m]} for m in sorted(makes[name], key=str.lower)]
         if name in generic:
-            entry["generic"] = generic[name]
+            models.append({"name": OTHER, "generations": [{"id": generic[name], "name": "Genel profil (tüm modeller)", "years": ""}]})
+        entry = {"name": name, "models": models}
+        for key, table in (("wmi", WMI), ("vinModel", VIN_MODEL), ("generic", generic)):
+            if name in table:
+                entry[key] = table[name]
         output.append(entry)
+    missing = sorted(set(makes) - set(WMI))
+    if missing:
+        raise SystemExit(f"add WMI codes for: {missing}")
     CATALOG.write_text(json.dumps({"version": 2, "makes": output}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     generations = sum(len(m["generations"]) for e in output for m in e["models"])
     print(f"{len(output)} makes, {sum(len(e['models']) for e in output)} models, {generations} generations")

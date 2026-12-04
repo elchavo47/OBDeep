@@ -18,8 +18,10 @@ final class CatalogTests: XCTestCase {
         let makes = try bundled()
         let ids = makes.flatMap { $0.models.flatMap { $0.generations.map(\.id) } }
         XCTAssertEqual(ids.count, Set(ids).count, "generation ids are unique")
-        XCTAssertTrue(makes.contains { $0.name == "Togg" }, "makes without coding profiles stay selectable")
-        XCTAssertNotNil(makes.first { $0.name == "Volkswagen" }?.generic)
+        XCTAssertFalse(makes.contains { $0.name == "Togg" }, "only vehicles from the coding database are offered")
+        XCTAssertTrue(makes.allSatisfy { $0.wmi?.isEmpty == false }, "every make can be recognised from a VIN")
+        let fiat = try XCTUnwrap(makes.first { $0.name == "Fiat" })
+        XCTAssertEqual(fiat.models.last?.generations.first?.id, fiat.generic, "make-wide profiles are offered as other models")
     }
 
     func testVolkswagenVINFindsGeneration() throws {

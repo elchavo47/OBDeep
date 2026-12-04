@@ -5,24 +5,14 @@
    "name": "Alfa Romeo",
    "models": [
     {
-     "name": "Giulia",
-     "generations": []
-    },
-    {
-     "name": "Giulietta",
-     "generations": []
-    },
-    {
-     "name": "MiTo",
-     "generations": []
-    },
-    {
-     "name": "Stelvio",
-     "generations": []
-    },
-    {
-     "name": "Tonale",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-alfa-romeo",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -244,10 +234,6 @@
      ]
     },
     {
-     "name": "Q4 e-tron",
-     "generations": []
-    },
-    {
      "name": "Q5",
      "generations": [
       {
@@ -320,6 +306,16 @@
        "vin": [
         "FV"
        ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-audi",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
       }
      ]
     }
@@ -455,18 +451,6 @@
      ]
     },
     {
-     "name": "i4",
-     "generations": []
-    },
-    {
-     "name": "iX",
-     "generations": []
-    },
-    {
-     "name": "iX1",
-     "generations": []
-    },
-    {
      "name": "X1",
      "generations": [
       {
@@ -475,10 +459,6 @@
        "years": "2015–2022"
       }
      ]
-    },
-    {
-     "name": "X2",
-     "generations": []
     },
     {
      "name": "X3",
@@ -544,10 +524,6 @@
        "years": "2019–"
       }
      ]
-    },
-    {
-     "name": "Z4",
-     "generations": []
     }
    ],
    "wmi": [
@@ -556,77 +532,6 @@
     "WBX",
     "WBY",
     "WB1"
-   ]
-  },
-  {
-   "name": "BYD",
-   "models": [
-    {
-     "name": "Atto 3",
-     "generations": []
-    },
-    {
-     "name": "Dolphin",
-     "generations": []
-    },
-    {
-     "name": "Han",
-     "generations": []
-    },
-    {
-     "name": "Seal",
-     "generations": []
-    },
-    {
-     "name": "Seal U",
-     "generations": []
-    }
-   ]
-  },
-  {
-   "name": "Chery",
-   "models": [
-    {
-     "name": "Omoda 5",
-     "generations": []
-    },
-    {
-     "name": "Tiggo 7 Pro",
-     "generations": []
-    },
-    {
-     "name": "Tiggo 8 Pro",
-     "generations": []
-    }
-   ]
-  },
-  {
-   "name": "Chevrolet",
-   "models": [
-    {
-     "name": "Aveo",
-     "generations": []
-    },
-    {
-     "name": "Captiva",
-     "generations": []
-    },
-    {
-     "name": "Cruze",
-     "generations": []
-    },
-    {
-     "name": "Kalos",
-     "generations": []
-    },
-    {
-     "name": "Lacetti",
-     "generations": []
-    },
-    {
-     "name": "Spark",
-     "generations": []
-    }
    ]
   },
   {
@@ -658,34 +563,6 @@
      ]
     },
     {
-     "name": "C3",
-     "generations": []
-    },
-    {
-     "name": "C3 Aircross",
-     "generations": []
-    },
-    {
-     "name": "C4",
-     "generations": []
-    },
-    {
-     "name": "C4 Picasso",
-     "generations": []
-    },
-    {
-     "name": "C4 X",
-     "generations": []
-    },
-    {
-     "name": "C5 Aircross",
-     "generations": []
-    },
-    {
-     "name": "Jumper",
-     "generations": []
-    },
-    {
      "name": "Jumpy",
      "generations": [
       {
@@ -696,8 +573,14 @@
      ]
     },
     {
-     "name": "Nemo",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-citroen",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -736,8 +619,14 @@
      ]
     },
     {
-     "name": "Leon",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-cupra",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -753,10 +642,6 @@
    "name": "Dacia",
    "models": [
     {
-     "name": "Dokker",
-     "generations": []
-    },
-    {
      "name": "Duster",
      "generations": [
       {
@@ -765,14 +650,6 @@
        "years": "2010–2017"
       }
      ]
-    },
-    {
-     "name": "Jogger",
-     "generations": []
-    },
-    {
-     "name": "Lodgy",
-     "generations": []
     },
     {
      "name": "Logan",
@@ -795,12 +672,14 @@
      ]
     },
     {
-     "name": "Sandero Stepway",
-     "generations": []
-    },
-    {
-     "name": "Spring",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-dacia",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -810,96 +689,17 @@
    "generic": "generic-dacia"
   },
   {
-   "name": "DS",
-   "models": [
-    {
-     "name": "DS 3",
-     "generations": []
-    },
-    {
-     "name": "DS 4",
-     "generations": []
-    },
-    {
-     "name": "DS 7",
-     "generations": []
-    }
-   ]
-  },
-  {
    "name": "Fiat",
    "models": [
     {
-     "name": "500",
-     "generations": []
-    },
-    {
-     "name": "500X",
-     "generations": []
-    },
-    {
-     "name": "Albea",
-     "generations": []
-    },
-    {
-     "name": "Bravo",
-     "generations": []
-    },
-    {
-     "name": "Doblo",
-     "generations": []
-    },
-    {
-     "name": "Ducato",
-     "generations": []
-    },
-    {
-     "name": "Egea",
-     "generations": []
-    },
-    {
-     "name": "Egea Cross",
-     "generations": []
-    },
-    {
-     "name": "Fiorino",
-     "generations": []
-    },
-    {
-     "name": "Freemont",
-     "generations": []
-    },
-    {
-     "name": "Fullback",
-     "generations": []
-    },
-    {
-     "name": "Grande Punto",
-     "generations": []
-    },
-    {
-     "name": "Linea",
-     "generations": []
-    },
-    {
-     "name": "Palio",
-     "generations": []
-    },
-    {
-     "name": "Panda",
-     "generations": []
-    },
-    {
-     "name": "Punto",
-     "generations": []
-    },
-    {
-     "name": "Siena",
-     "generations": []
-    },
-    {
-     "name": "Tipo",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-fiat",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -913,72 +713,14 @@
    "name": "Ford",
    "models": [
     {
-     "name": "C-Max",
-     "generations": []
-    },
-    {
-     "name": "EcoSport",
-     "generations": []
-    },
-    {
-     "name": "Fiesta",
-     "generations": []
-    },
-    {
-     "name": "Focus",
-     "generations": []
-    },
-    {
-     "name": "Kuga",
-     "generations": []
-    },
-    {
-     "name": "Mondeo",
-     "generations": []
-    },
-    {
-     "name": "Mustang",
-     "generations": []
-    },
-    {
-     "name": "Puma",
-     "generations": []
-    },
-    {
-     "name": "Ranger",
-     "generations": []
-    },
-    {
-     "name": "S-Max",
-     "generations": []
-    },
-    {
-     "name": "Tourneo Connect",
-     "generations": []
-    },
-    {
-     "name": "Tourneo Courier",
-     "generations": []
-    },
-    {
-     "name": "Tourneo Custom",
-     "generations": []
-    },
-    {
-     "name": "Transit",
-     "generations": []
-    },
-    {
-     "name": "Transit Connect",
-     "generations": []
-    },
-    {
-     "name": "Transit Courier",
-     "generations": []
-    },
-    {
-     "name": "Transit Custom",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-ford",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -991,63 +733,8 @@
    "generic": "generic-ford"
   },
   {
-   "name": "Honda",
-   "models": [
-    {
-     "name": "Accord",
-     "generations": []
-    },
-    {
-     "name": "City",
-     "generations": []
-    },
-    {
-     "name": "Civic",
-     "generations": []
-    },
-    {
-     "name": "CR-V",
-     "generations": []
-    },
-    {
-     "name": "HR-V",
-     "generations": []
-    },
-    {
-     "name": "Jazz",
-     "generations": []
-    },
-    {
-     "name": "ZR-V",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "JHM",
-    "SHH",
-    "SHS",
-    "NLA"
-   ]
-  },
-  {
    "name": "Hyundai",
    "models": [
-    {
-     "name": "Accent",
-     "generations": []
-    },
-    {
-     "name": "Accent Blue",
-     "generations": []
-    },
-    {
-     "name": "Accent Era",
-     "generations": []
-    },
-    {
-     "name": "Bayon",
-     "generations": []
-    },
     {
      "name": "Elantra",
      "generations": [
@@ -1059,10 +746,6 @@
      ]
     },
     {
-     "name": "Getz",
-     "generations": []
-    },
-    {
      "name": "H-1",
      "generations": [
       {
@@ -1071,10 +754,6 @@
        "years": "2007–"
       }
      ]
-    },
-    {
-     "name": "i10",
-     "generations": []
     },
     {
      "name": "i20",
@@ -1095,22 +774,6 @@
        "years": "2007–2012"
       }
      ]
-    },
-    {
-     "name": "Ioniq",
-     "generations": []
-    },
-    {
-     "name": "Ioniq 5",
-     "generations": []
-    },
-    {
-     "name": "ix35",
-     "generations": []
-    },
-    {
-     "name": "Kona",
-     "generations": []
     },
     {
      "name": "Santa Fe",
@@ -1138,16 +801,22 @@
      ]
     },
     {
-     "name": "Staria",
-     "generations": []
-    },
-    {
      "name": "Tucson",
      "generations": [
       {
        "id": "hyundai-tucson-jm",
        "name": "Tucson (JM)",
        "years": "2004–2010"
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-hyundai",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
       }
      ]
     }
@@ -1159,48 +828,6 @@
     "KMF"
    ],
    "generic": "generic-hyundai"
-  },
-  {
-   "name": "Isuzu",
-   "models": [
-    {
-     "name": "D-Max",
-     "generations": []
-    }
-   ]
-  },
-  {
-   "name": "Jeep",
-   "models": [
-    {
-     "name": "Avenger",
-     "generations": []
-    },
-    {
-     "name": "Cherokee",
-     "generations": []
-    },
-    {
-     "name": "Compass",
-     "generations": []
-    },
-    {
-     "name": "Grand Cherokee",
-     "generations": []
-    },
-    {
-     "name": "Renegade",
-     "generations": []
-    },
-    {
-     "name": "Wrangler",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "1C4",
-    "ZAC"
-   ]
   },
   {
    "name": "Kia",
@@ -1236,10 +863,6 @@
      ]
     },
     {
-     "name": "EV6",
-     "generations": []
-    },
-    {
      "name": "Magentis",
      "generations": [
       {
@@ -1248,18 +871,6 @@
        "years": "2005–2010"
       }
      ]
-    },
-    {
-     "name": "Niro",
-     "generations": []
-    },
-    {
-     "name": "Picanto",
-     "generations": []
-    },
-    {
-     "name": "Rio",
-     "generations": []
     },
     {
      "name": "Sorento",
@@ -1277,20 +888,14 @@
      ]
     },
     {
-     "name": "Sportage",
-     "generations": []
-    },
-    {
-     "name": "Stinger",
-     "generations": []
-    },
-    {
-     "name": "Stonic",
-     "generations": []
-    },
-    {
-     "name": "XCeed",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-kia",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -1300,75 +905,6 @@
     "KNC"
    ],
    "generic": "generic-kia"
-  },
-  {
-   "name": "Land Rover",
-   "models": [
-    {
-     "name": "Defender",
-     "generations": []
-    },
-    {
-     "name": "Discovery",
-     "generations": []
-    },
-    {
-     "name": "Discovery Sport",
-     "generations": []
-    },
-    {
-     "name": "Range Rover",
-     "generations": []
-    },
-    {
-     "name": "Range Rover Evoque",
-     "generations": []
-    },
-    {
-     "name": "Range Rover Sport",
-     "generations": []
-    },
-    {
-     "name": "Range Rover Velar",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "SAL"
-   ]
-  },
-  {
-   "name": "Mazda",
-   "models": [
-    {
-     "name": "2",
-     "generations": []
-    },
-    {
-     "name": "3",
-     "generations": []
-    },
-    {
-     "name": "6",
-     "generations": []
-    },
-    {
-     "name": "CX-3",
-     "generations": []
-    },
-    {
-     "name": "CX-30",
-     "generations": []
-    },
-    {
-     "name": "CX-5",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "JMZ",
-    "JM1"
-   ]
   },
   {
    "name": "Mercedes-Benz",
@@ -1481,10 +1017,6 @@
        ]
       }
      ]
-    },
-    {
-     "name": "Citan",
-     "generations": []
     },
     {
      "name": "CL",
@@ -1655,10 +1187,6 @@
      ]
     },
     {
-     "name": "EQE",
-     "generations": []
-    },
-    {
      "name": "G-Serisi",
      "generations": [
       {
@@ -1756,10 +1284,6 @@
      ]
     },
     {
-     "name": "GLE",
-     "generations": []
-    },
-    {
      "name": "GLK",
      "generations": [
       {
@@ -1771,10 +1295,6 @@
        ]
       }
      ]
-    },
-    {
-     "name": "GLS",
-     "generations": []
     },
     {
      "name": "ML / GLE",
@@ -1987,41 +1507,8 @@
    ]
   },
   {
-   "name": "MG",
-   "models": [
-    {
-     "name": "HS",
-     "generations": []
-    },
-    {
-     "name": "Marvel R",
-     "generations": []
-    },
-    {
-     "name": "MG4",
-     "generations": []
-    },
-    {
-     "name": "ZS",
-     "generations": []
-    }
-   ]
-  },
-  {
    "name": "Mini",
    "models": [
-    {
-     "name": "Clubman",
-     "generations": []
-    },
-    {
-     "name": "Cooper",
-     "generations": []
-    },
-    {
-     "name": "Countryman",
-     "generations": []
-    },
     {
      "name": "Mini",
      "generations": [
@@ -2038,50 +1525,8 @@
    ]
   },
   {
-   "name": "Mitsubishi",
-   "models": [
-    {
-     "name": "ASX",
-     "generations": []
-    },
-    {
-     "name": "Colt",
-     "generations": []
-    },
-    {
-     "name": "L200",
-     "generations": []
-    },
-    {
-     "name": "Lancer",
-     "generations": []
-    },
-    {
-     "name": "Outlander",
-     "generations": []
-    },
-    {
-     "name": "Space Star",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "JMB",
-    "MMB",
-    "JA3"
-   ]
-  },
-  {
    "name": "Nissan",
    "models": [
-    {
-     "name": "Almera",
-     "generations": []
-    },
-    {
-     "name": "Juke",
-     "generations": []
-    },
     {
      "name": "Leaf",
      "generations": [
@@ -2091,18 +1536,6 @@
        "years": "2010–2017"
       }
      ]
-    },
-    {
-     "name": "Micra",
-     "generations": []
-    },
-    {
-     "name": "Navara",
-     "generations": []
-    },
-    {
-     "name": "Note",
-     "generations": []
     },
     {
      "name": "Qashqai",
@@ -2123,6 +1556,16 @@
        "years": "2013–2022"
       }
      ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-nissan",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -2137,10 +1580,6 @@
   {
    "name": "Opel",
    "models": [
-    {
-     "name": "Astra",
-     "generations": []
-    },
     {
      "name": "Combo",
      "generations": [
@@ -2162,14 +1601,6 @@
      ]
     },
     {
-     "name": "Crossland",
-     "generations": []
-    },
-    {
-     "name": "Grandland",
-     "generations": []
-    },
-    {
      "name": "Grandland / Crossland",
      "generations": [
       {
@@ -2178,22 +1609,6 @@
        "years": "2017–"
       }
      ]
-    },
-    {
-     "name": "Insignia",
-     "generations": []
-    },
-    {
-     "name": "Meriva",
-     "generations": []
-    },
-    {
-     "name": "Mokka",
-     "generations": []
-    },
-    {
-     "name": "Vectra",
-     "generations": []
     },
     {
      "name": "Vivaro",
@@ -2206,8 +1621,14 @@
      ]
     },
     {
-     "name": "Zafira",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-opel",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -2220,14 +1641,6 @@
   {
    "name": "Peugeot",
    "models": [
-    {
-     "name": "2008",
-     "generations": []
-    },
-    {
-     "name": "206",
-     "generations": []
-    },
     {
      "name": "207",
      "generations": [
@@ -2279,10 +1692,6 @@
      ]
     },
     {
-     "name": "307",
-     "generations": []
-    },
-    {
      "name": "308",
      "generations": [
       {
@@ -2296,14 +1705,6 @@
        "years": "2013–2021"
       }
      ]
-    },
-    {
-     "name": "407",
-     "generations": []
-    },
-    {
-     "name": "408",
-     "generations": []
     },
     {
      "name": "5008",
@@ -2329,10 +1730,6 @@
        "years": "2018–"
       }
      ]
-    },
-    {
-     "name": "Boxer",
-     "generations": []
     },
     {
      "name": "Expert",
@@ -2365,8 +1762,14 @@
      ]
     },
     {
-     "name": "Rifter",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-peugeot",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -2376,41 +1779,8 @@
    "generic": "generic-peugeot"
   },
   {
-   "name": "Porsche",
-   "models": [
-    {
-     "name": "911",
-     "generations": []
-    },
-    {
-     "name": "Cayenne",
-     "generations": []
-    },
-    {
-     "name": "Macan",
-     "generations": []
-    },
-    {
-     "name": "Panamera",
-     "generations": []
-    },
-    {
-     "name": "Taycan",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "WP0",
-    "WP1"
-   ]
-  },
-  {
    "name": "Renault",
    "models": [
-    {
-     "name": "Austral",
-     "generations": []
-    },
     {
      "name": "Captur",
      "generations": [
@@ -2452,38 +1822,6 @@
      ]
     },
     {
-     "name": "Fluence",
-     "generations": []
-    },
-    {
-     "name": "Kadjar",
-     "generations": []
-    },
-    {
-     "name": "Kangoo",
-     "generations": []
-    },
-    {
-     "name": "Koleos",
-     "generations": []
-    },
-    {
-     "name": "Laguna",
-     "generations": []
-    },
-    {
-     "name": "Latitude",
-     "generations": []
-    },
-    {
-     "name": "Master",
-     "generations": []
-    },
-    {
-     "name": "Megane",
-     "generations": []
-    },
-    {
      "name": "Mégane",
      "generations": [
       {
@@ -2497,22 +1835,6 @@
        "years": "2008–2016"
       }
      ]
-    },
-    {
-     "name": "Scenic",
-     "generations": []
-    },
-    {
-     "name": "Symbol",
-     "generations": []
-    },
-    {
-     "name": "Taliant",
-     "generations": []
-    },
-    {
-     "name": "Talisman",
-     "generations": []
     },
     {
      "name": "Trafic",
@@ -2535,8 +1857,14 @@
      ]
     },
     {
-     "name": "Zoe",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-renault",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -2659,6 +1987,16 @@
        "vin": [
         "NH"
        ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-seat",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
       }
      ]
     }
@@ -2857,6 +2195,16 @@
        ]
       }
      ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-skoda",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -2895,134 +2243,27 @@
    ]
   },
   {
-   "name": "Subaru",
-   "models": [
-    {
-     "name": "Forester",
-     "generations": []
-    },
-    {
-     "name": "Impreza",
-     "generations": []
-    },
-    {
-     "name": "Outback",
-     "generations": []
-    },
-    {
-     "name": "XV",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "JF1",
-    "JF2"
-   ]
-  },
-  {
-   "name": "Suzuki",
-   "models": [
-    {
-     "name": "Baleno",
-     "generations": []
-    },
-    {
-     "name": "Jimny",
-     "generations": []
-    },
-    {
-     "name": "Swift",
-     "generations": []
-    },
-    {
-     "name": "SX4 S-Cross",
-     "generations": []
-    },
-    {
-     "name": "Vitara",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "JSA",
-    "TSM",
-    "VSE"
-   ]
-  },
-  {
-   "name": "Tesla",
-   "models": [
-    {
-     "name": "Model 3",
-     "generations": []
-    },
-    {
-     "name": "Model S",
-     "generations": []
-    },
-    {
-     "name": "Model X",
-     "generations": []
-    },
-    {
-     "name": "Model Y",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "5YJ",
-    "7SA",
-    "LRW",
-    "XP7"
-   ]
-  },
-  {
    "name": "Tofaş",
-   "models": [],
+   "models": [
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-tofas",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
+    }
+   ],
    "wmi": [
     "NM4"
    ],
    "generic": "generic-tofas"
   },
   {
-   "name": "Togg",
-   "models": [
-    {
-     "name": "T10X",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "NLT"
-   ]
-  },
-  {
    "name": "Toyota",
    "models": [
-    {
-     "name": "Auris",
-     "generations": []
-    },
-    {
-     "name": "Avensis",
-     "generations": []
-    },
-    {
-     "name": "C-HR",
-     "generations": []
-    },
-    {
-     "name": "Camry",
-     "generations": []
-    },
-    {
-     "name": "Corolla",
-     "generations": []
-    },
-    {
-     "name": "Hilux",
-     "generations": []
-    },
     {
      "name": "Land Cruiser",
      "generations": [
@@ -3044,10 +2285,6 @@
      ]
     },
     {
-     "name": "Proace City",
-     "generations": []
-    },
-    {
      "name": "RAV4",
      "generations": [
       {
@@ -3058,16 +2295,14 @@
      ]
     },
     {
-     "name": "Verso",
-     "generations": []
-    },
-    {
-     "name": "Yaris",
-     "generations": []
-    },
-    {
-     "name": "Yaris Cross",
-     "generations": []
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-toyota",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
+      }
+     ]
     }
    ],
    "wmi": [
@@ -3124,10 +2359,6 @@
        ]
       }
      ]
-    },
-    {
-     "name": "Bora",
-     "generations": []
     },
     {
      "name": "Caddy",
@@ -3493,10 +2724,6 @@
      ]
     },
     {
-     "name": "Up!",
-     "generations": []
-    },
-    {
      "name": "up!",
      "generations": [
       {
@@ -3506,6 +2733,16 @@
        "vin": [
         "AA"
        ]
+      }
+     ]
+    },
+    {
+     "name": "Diğer modeller",
+     "generations": [
+      {
+       "id": "generic-volkswagen",
+       "name": "Genel profil (tüm modeller)",
+       "years": ""
       }
      ]
     }
@@ -3525,47 +2762,6 @@
     2
    ],
    "generic": "generic-volkswagen"
-  },
-  {
-   "name": "Volvo",
-   "models": [
-    {
-     "name": "EX30",
-     "generations": []
-    },
-    {
-     "name": "S60",
-     "generations": []
-    },
-    {
-     "name": "S90",
-     "generations": []
-    },
-    {
-     "name": "V40",
-     "generations": []
-    },
-    {
-     "name": "V60",
-     "generations": []
-    },
-    {
-     "name": "XC40",
-     "generations": []
-    },
-    {
-     "name": "XC60",
-     "generations": []
-    },
-    {
-     "name": "XC90",
-     "generations": []
-    }
-   ],
-   "wmi": [
-    "YV1",
-    "YV4"
-   ]
   }
  ]
 }

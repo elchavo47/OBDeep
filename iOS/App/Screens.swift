@@ -293,7 +293,7 @@ struct SettingsScreen: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar.")
-                            Text("VIN, sen araçtan okumayı seçersen saklanır. VIN eşleştirme için NHTSA’ya gönderim ayrı onay ister.")
+                            Text("VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır.")
                             Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                     }.navigationTitle("Gizlilik").toolbar(.visible, for: .navigationBar)
@@ -366,7 +366,6 @@ struct VehicleEditor: View {
     @State var vehicle: Vehicle
     @ObservedObject var app: Session
     @State private var vinConsent = false
-    @State private var lookupConsent = false
     @State private var finding = false
     @State private var showingCatalog = false
     @State private var pickerMake: String?
@@ -423,7 +422,7 @@ struct VehicleEditor: View {
                                 if chosen && vehicle.catalogID == nil {
                                     Text("Kodlama için kasa seçilmedi").font(.caption).foregroundStyle(.orange)
                                 } else {
-                                    Text("Katalog internet olmadan da çalışır").font(.caption).foregroundStyle(.secondary)
+                                    Text("Liste kodlama veritabanıyla aynıdır").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
@@ -438,7 +437,6 @@ struct VehicleEditor: View {
                 Section("VIN") {
                     if let vin = vehicle.vin {
                         Text(vin).font(.system(.body, design: .monospaced)).privacySensitive()
-                        Button("VIN ile araç bilgilerini eşleştir") { lookupConsent = true }.disabled(finding)
                         Button("VIN’i kaldır", role: .destructive) { vehicle.vin = nil }.disabled(finding)
                     }
                     if vehicle.vin == nil {
@@ -454,7 +452,7 @@ struct VehicleEditor: View {
                 } header: { Text("Gösterge") }
             }
             .sheet(isPresented: $showingCatalog) {
-                CatalogPicker(year: Int(vehicle.year), initialMake: pickerMake) { make, model, generation in
+                CatalogPicker(initialMake: pickerMake) { make, model, generation in
                     vehicle.brand = make
                     vehicle.model = model
                     vehicle.catalogID = generation?.id
@@ -482,11 +480,6 @@ struct VehicleEditor: View {
                     Button(match.make + " " + match.generation.name + " · " + match.generation.years) { apply(match) }
                 }
             } message: { _ in Text("VIN birden fazla kasayla eşleşti.") }
-            .confirmationDialog("VIN, NHTSA vPIC servisine gönderilsin mi?", isPresented: $lookupConsent, titleVisibility: .visible) {
-                Button("VIN ile eşleştir") { Task { await lookup() } }
-            } message: {
-                Text("NHTSA’ya yalnızca VIN gönderilir. Servisin sağladığı alanlar, boşsa profil taslağına yazılır.")
-            }
             .navigationTitle("Araç Profili")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
@@ -528,24 +521,6 @@ struct VehicleEditor: View {
             } else {
                 status = String(localized: "VIN ile araç bulunamadı, listeden seç.")
             }
-        }
-    }
-
-    private func lookup() async {
-        guard let vin = vehicle.vin, ELM.isVIN(vin), !finding else { return }
-        finding = true
-        defer { finding = false }
-        do {
-            let result = try await VINLookup.details(vin)
-            guard vehicle.vin == vin else { return }
-            if vehicle.brand.isEmpty { vehicle.brand = result.make ?? "" }
-            if vehicle.model.isEmpty { vehicle.model = result.model ?? "" }
-            if vehicle.year.isEmpty { vehicle.year = result.year ?? "" }
-            if vehicle.fuel.isEmpty { vehicle.fuel = result.fuel ?? "" }
-            if vehicle.transmission.isEmpty { vehicle.transmission = result.transmission ?? "" }
-            status = String(localized: "VIN eşleştirmesi tamamlandı.")
-        } catch {
-            status = error.localizedDescription
         }
     }
 }
