@@ -369,6 +369,8 @@ struct VehicleEditor: View {
     @State private var lookupConsent = false
     @State private var finding = false
     @State private var showingCatalog = false
+    @State private var pickerMake: String?
+    @State private var candidates: [VehicleMatch] = []
     @State private var status: String?
     let save: (Vehicle) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -390,16 +392,39 @@ struct VehicleEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    Button { showingCatalog = true } label: {
+                    Button { vinConsent = true } label: {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: "barcode.viewfinder", color: .green, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Aracı VIN ile otomatik tanı").font(.headline)
+                                Text(app.connected ? "Adaptör üzerinden VIN okunur" : "Önce adaptöre bağlan")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if finding { ProgressView() }
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!app.connected || app.working || finding)
+                    if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+                } footer: {
+                    Text("Tanınmazsa aşağıdan marka, model ve kasayı seç.")
+                }
+                Section {
+                    Button { pickerMake = nil; showingCatalog = true } label: {
                         HStack(spacing: 12) {
                             IconTile(symbol: "car.side.fill", color: .blue, size: 38)
                             VStack(alignment: .leading, spacing: 2) {
                                 if chosen {
-                                    Text(verbatim: "\(vehicle.brand) \(vehicle.model)").font(.headline)
+                                    Text(verbatim: "\(vehicle.brand) \(vehicle.catalogName ?? vehicle.model)").font(.headline)
                                 } else {
-                                    Text("Marka ve model seç").font(.headline)
+                                    Text("Marka, model ve kasa seç").font(.headline)
                                 }
-                                Text("Katalog internet olmadan da çalışır").font(.caption).foregroundStyle(.secondary)
+                                if chosen && vehicle.catalogID == nil {
+                                    Text("Kodlama için kasa seçilmedi").font(.caption).foregroundStyle(.orange)
+                                } else {
+                                    Text("Katalog internet olmadan da çalışır").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
@@ -416,9 +441,9 @@ struct VehicleEditor: View {
                         Button("VIN ile araç bilgilerini eşleştir") { lookupConsent = true }.disabled(finding)
                         Button("VIN’i kaldır", role: .destructive) { vehicle.vin = nil }.disabled(finding)
                     }
-                    Button("Araçtan VIN oku") { vinConsent = true }.disabled(!app.connected || app.working || finding)
-                    if finding { ProgressView() }
-                    if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+                    if vehicle.vin == nil {
+                        Text("VIN henüz okunmadı").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Section {
                     Picker("Kırmızı bölge başlangıcı", selection: $vehicle.redline) {
@@ -429,21 +454,34 @@ struct VehicleEditor: View {
                 } header: { Text("Gösterge") }
             }
             .sheet(isPresented: $showingCatalog) {
-                CatalogPicker(year: Int(vehicle.year)) { make, model in
+                CatalogPicker(year: Int(vehicle.year), initialMake: pickerMake) { make, model, generation in
                     vehicle.brand = make
                     vehicle.model = model
+                    vehicle.catalogID = generation?.id
+                    vehicle.catalogName = generation?.name
                 }
             }
             .confirmationDialog("VIN kaydedilsin mi?", isPresented: $vinConsent, titleVisibility: .visible) {
                 Button("VIN’i oku") {
                     Task {
-                        do { vehicle.vin = try await app.readVIN(); status = nil }
-                        catch { status = error.localizedDescription }
+                        finding = true
+                        defer { finding = false }
+                        do {
+                            let vin = try await app.readVIN()
+                            vehicle.vin = vin
+                            await identify(vin)
+                        } catch { status = error.localizedDescription }
                     }
                 }
             } message: {
                 Text("VIN, bu araç profilinde cihazda saklanır.")
             }
+            .confirmationDialog("Hangisi senin aracın?", isPresented: Binding(get: { !candidates.isEmpty }, set: { if !$0 { candidates = [] } }),
+                                titleVisibility: .visible, presenting: candidates) { list in
+                ForEach(list) { match in
+                    Button(match.make + " " + match.generation.name + " · " + match.generation.years) { apply(match) }
+                }
+            } message: { _ in Text("VIN birden fazla kasayla eşleşti.") }
             .confirmationDialog("VIN, NHTSA vPIC servisine gönderilsin mi?", isPresented: $lookupConsent, titleVisibility: .visible) {
                 Button("VIN ile eşleştir") { Task { await lookup() } }
             } message: {
@@ -459,6 +497,36 @@ struct VehicleEditor: View {
                         save(vehicle); dismiss()
                     }.disabled(!chosen)
                 }
+            }
+        }
+    }
+
+    private func apply(_ match: VehicleMatch) {
+        vehicle.brand = match.make
+        vehicle.model = match.model
+        vehicle.catalogID = match.generation.id
+        vehicle.catalogName = match.generation.name
+        if vehicle.year.isEmpty, let range = match.generation.range, range.lowerBound == range.upperBound {
+            vehicle.year = String(range.lowerBound)
+        }
+        status = String(localized: "Araç VIN ile tanındı.")
+        candidates = []
+    }
+
+    /// Offline: manufacturer from VIN characters 1–3, generation from the model code where the make encodes it.
+    private func identify(_ vin: String) async {
+        let result = VINResolver.resolve(vin, in: await VehicleCatalog.shared.makes(),
+                                         currentYear: Calendar.current.component(.year, from: Date()))
+        switch result.matches.count {
+        case 1: apply(result.matches[0])
+        case 2...: candidates = Array(result.matches.prefix(8))
+        default:
+            if let make = result.makes.first {
+                status = String(localized: "Marka bulundu, modeli ve kasayı seç.")
+                pickerMake = make
+                showingCatalog = true
+            } else {
+                status = String(localized: "VIN ile araç bulunamadı, listeden seç.")
             }
         }
     }

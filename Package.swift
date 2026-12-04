@@ -14,7 +14,7 @@ let package = Package(
                 "VehicleCatalog.swift", "VehicleCatalog.json", "VINLookup.swift", "Assets.xcassets", "PrivacyInfo.xcprivacy",
                 "en.lproj", "tr.lproj"
             ],
-            sources: ["OBD.swift", "Garage.swift"]
+            sources: ["OBD.swift", "Garage.swift", "Catalog.swift"]
         ),
         .testTarget(name: "OBDeepCoreTests", dependencies: ["OBDeepCore"], path: "Tests", exclude: ["Fixtures"])
     ]
