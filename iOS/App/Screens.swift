@@ -554,7 +554,7 @@ struct DiagnosticsScreen: View {
                     }.disabled(!(app.connected || app.demo) || app.working)
                 }
             }.panel()
-            if app.isVAG || !app.moduleResults.isEmpty { moduleScanPanel }
+            moduleScanPanel
             if let report = app.report { ReportView(report: report, previous: previousReport(for: report)) }
             if !app.history.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
@@ -593,7 +593,7 @@ struct DiagnosticsScreen: View {
         }
     }
 
-    /// VAG: every control module asked for its own trouble codes (ABS, climate, central electronics, …).
+    /// Every control module of the make asked for its own trouble codes (ABS, climate, body, …).
     private var moduleScanPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Tüm modüller", systemImage: "square.stack.3d.up.fill").font(.headline)
@@ -601,7 +601,7 @@ struct DiagnosticsScreen: View {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                 HStack {
                     Text(verbatim: "\(progress.done)/\(progress.total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    if !progress.name.isEmpty { Text(LocalizedStringKey(progress.name)).font(.caption).foregroundStyle(.secondary) }
+                    if !progress.name.isEmpty { Text(LocalizedStringKey(progress.name)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer()
                     Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption)
                 }
@@ -620,7 +620,9 @@ struct DiagnosticsScreen: View {
                         HStack {
                             Text(verbatim: result.module.code).font(.caption.monospaced().weight(.bold))
                                 .padding(.horizontal, 6).padding(.vertical, 2).background(.quaternary, in: Capsule())
-                            Text(LocalizedStringKey(result.module.name)).font(.subheadline.weight(.semibold))
+                            Group {
+                                if result.module.localized { Text(LocalizedStringKey(result.module.name)) } else { Text(verbatim: result.module.name) }
+                            }.font(.subheadline.weight(.semibold)).lineLimit(1)
                             Spacer()
                             if let codes = result.codes {
                                 if codes.isEmpty {

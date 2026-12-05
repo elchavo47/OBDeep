@@ -163,6 +163,19 @@ final class UDSTests: XCTestCase {
         XCTAssertNil(UDS.troubleCodes("7F 19 11\r>"))
     }
 
+    func testModulesPerBrand() throws {
+        let vag = DiagModule.forBrand("Volkswagen")
+        XCTAssertTrue(vag.contains { $0.code == "09" && $0.request == "70E" && $0.response == "778" })
+        let bmw = DiagModule.forBrand("BMW")
+        XCTAssertTrue(bmw.contains { $0.request == "6F1" && $0.extended != nil }, "BMW goes through the 6F1 gateway")
+        XCTAssertTrue(DiagModule.forBrand("Mercedes-Benz").count > 8)
+        let unknown = DiagModule.forBrand("Lada")
+        XCTAssertEqual(unknown.map(\.request), (0..<8).map { String(format: "7E%X", $0) }, "any make gets the OBD-II IDs")
+        // A BMW reply carries the tester address F1 before the UDS bytes.
+        XCTAssertEqual(UDS.troubleCodes("F1 59 02 FF 90 9C 15 09\r>")?.map(\.code), ["B109C15"])
+        XCTAssertTrue(UDS.refused("F1 7F 19 11\r>", service: 0x19))
+    }
+
     func testLoginKeyIsSeedPlusCode() {
         // Seed 3E F2 6B 40 with login 70000 (0x11170): key 3E F3 7C B0, as VCDS accepts it.
         XCTAssertEqual(UDS.loginKey(seed: [0x3E, 0xF2, 0x6B, 0x40], code: 70000), [0x3E, 0xF3, 0x7C, 0xB0])

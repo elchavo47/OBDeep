@@ -284,60 +284,85 @@ enum UDS {
     }
 }
 
-/// A VAG control module reachable over UDS on CAN: VCDS address, Turkish name (a Localizable key) and the
-/// request/response IDs. The table comes from the coding database's VAG profiles (most common ID per address).
-struct VAGModule: Hashable, Identifiable {
+/// A control module reachable over UDS on CAN: a short code (VCDS address, BMW ECU address or CAN ID), its name,
+/// request/response IDs and, for BMW, the extended address sent through the 6F1 gateway. VAG names are Turkish
+/// Localizable keys; other makes keep the diagnostic names from the coding database (ModuleTable.swift).
+struct DiagModule: Hashable, Identifiable {
     let code: String
     let name: String
     let request: String
     let response: String
-    var id: String { code }
+    var extended: String? = nil
+    var localized = false
+    var id: String { request + response + (extended ?? "") }
 
-    static let all: [VAGModule] = [
-        .init(code: "01", name: "Motor elektroniği", request: "7E0", response: "7E8"),
-        .init(code: "02", name: "Şanzıman", request: "7E1", response: "7E9"),
-        .init(code: "03", name: "ABS / ESP", request: "713", response: "77D"),
-        .init(code: "04", name: "Direksiyon açısı sensörü", request: "751", response: "7BB"),
-        .init(code: "06", name: "Yolcu koltuğu hafızası", request: "74D", response: "7B7"),
-        .init(code: "07", name: "Ekran / kontrol ünitesi", request: "73C", response: "7A6"),
-        .init(code: "08", name: "Klima", request: "746", response: "7B0"),
-        .init(code: "09", name: "Merkezi elektronik", request: "70E", response: "778"),
-        .init(code: "10", name: "Park yardımı", request: "70A", response: "774"),
-        .init(code: "13", name: "Adaptif hız sabitleyici", request: "757", response: "7C1"),
-        .init(code: "15", name: "Hava yastığı", request: "715", response: "77F"),
-        .init(code: "16", name: "Direksiyon elektroniği", request: "70C", response: "776"),
-        .init(code: "17", name: "Gösterge paneli", request: "714", response: "77E"),
-        .init(code: "18", name: "Park ısıtıcısı", request: "76A", response: "7D4"),
-        .init(code: "19", name: "CAN gateway", request: "710", response: "77A"),
-        .init(code: "20", name: "Uzun far asistanı", request: "730", response: "79A"),
-        .init(code: "22", name: "Dört çeker", request: "70F", response: "779"),
-        .init(code: "23", name: "Fren hidroliği", request: "73B", response: "7A5"),
-        .init(code: "25", name: "İmmobilizer", request: "711", response: "77B"),
-        .init(code: "2B", name: "Direksiyon kilidi", request: "731", response: "79B"),
-        .init(code: "34", name: "Seviye kontrolü", request: "755", response: "7BF"),
-        .init(code: "36", name: "Sürücü koltuğu hafızası", request: "74C", response: "7B6"),
-        .init(code: "37", name: "Navigasyon", request: "76C", response: "7D6"),
-        .init(code: "3C", name: "Şerit değiştirme asistanı", request: "74E", response: "7B8"),
-        .init(code: "42", name: "Sürücü kapısı", request: "74A", response: "7B4"),
-        .init(code: "44", name: "Direksiyon yardımı", request: "712", response: "77C"),
-        .init(code: "47", name: "Ses sistemi", request: "76F", response: "7D9"),
-        .init(code: "52", name: "Yolcu kapısı", request: "74B", response: "7B5"),
-        .init(code: "53", name: "Park freni", request: "752", response: "7BC"),
-        .init(code: "55", name: "Far yükseklik ayarı", request: "754", response: "7BE"),
-        .init(code: "5F", name: "Bilgi-eğlence", request: "773", response: "7DD"),
-        .init(code: "65", name: "Lastik basıncı", request: "70B", response: "775"),
-        .init(code: "69", name: "Römork", request: "747", response: "7B1"),
-        .init(code: "6C", name: "Geri görüş kamerası", request: "769", response: "7D3"),
-        .init(code: "6D", name: "Bagaj kapağı", request: "723", response: "78D"),
-        .init(code: "75", name: "Acil çağrı / telematik", request: "767", response: "7D1"),
-        .init(code: "77", name: "Telefon", request: "76B", response: "7D5"),
-        .init(code: "82", name: "Head-up ekran", request: "71B", response: "785"),
-        .init(code: "A5", name: "Ön kamera / sürüş asistanı", request: "74F", response: "7B9"),
-        .init(code: "A9", name: "Yapı sesi", request: "71C", response: "786"),
-        .init(code: "B7", name: "Erişim / çalıştırma (Kessy)", request: "732", response: "79C"),
-        .init(code: "BB", name: "Sol arka kapı", request: "73E", response: "7A8"),
-        .init(code: "BC", name: "Sağ arka kapı", request: "73F", response: "7A9"),
-        .init(code: "C0", name: "Yaya uyarı sesi", request: "764", response: "7CE"),
+    /// Modules to scan for a vehicle brand: the make's table plus the standard OBD-II IDs (7E0–7E7) for any make.
+    static func forBrand(_ brand: String) -> [DiagModule] {
+        let b = brand.lowercased()
+        let groups: [(String, [String])] = [
+            ("VAG", ["volkswagen", "vw", "audi", "seat", "cupra", "skoda", "škoda", "porsche"]),
+            ("BMW", ["bmw", "mini"]), ("MERCEDES", ["mercedes", "smart"]),
+            ("PSA", ["peugeot", "citro", "opel", "ds "]), ("RENAULT", ["renault", "dacia"]),
+            ("TOYOTA", ["toyota", "lexus"]), ("HYUNDAI", ["hyundai", "kia"]), ("NISSAN", ["nissan"]), ("FORD", ["ford"]),
+        ]
+        let group = groups.first { entry in entry.1.contains { name in b.contains(name) } }?.0
+        var list = group == "VAG" ? vag : (group.flatMap { table[$0] } ?? [])
+        for module in obd where !list.contains(where: { $0.request == module.request && $0.response == module.response && $0.extended == nil }) {
+            list.append(module)
+        }
+        return list
+    }
+
+    static let obd: [DiagModule] = (0..<8).map { index in
+        DiagModule(code: String(format: "7E%X", index), name: String(format: "OBD-II ECU %X", index),
+                   request: String(format: "7E%X", index), response: String(format: "7E%X", index + 8))
+    }
+
+    static let vag: [DiagModule] = [
+        .init(code: "01", name: "Motor elektroniği", request: "7E0", response: "7E8", localized: true),
+        .init(code: "02", name: "Şanzıman", request: "7E1", response: "7E9", localized: true),
+        .init(code: "03", name: "ABS / ESP", request: "713", response: "77D", localized: true),
+        .init(code: "04", name: "Direksiyon açısı sensörü", request: "751", response: "7BB", localized: true),
+        .init(code: "06", name: "Yolcu koltuğu hafızası", request: "74D", response: "7B7", localized: true),
+        .init(code: "07", name: "Ekran / kontrol ünitesi", request: "73C", response: "7A6", localized: true),
+        .init(code: "08", name: "Klima", request: "746", response: "7B0", localized: true),
+        .init(code: "09", name: "Merkezi elektronik", request: "70E", response: "778", localized: true),
+        .init(code: "10", name: "Park yardımı", request: "70A", response: "774", localized: true),
+        .init(code: "13", name: "Adaptif hız sabitleyici", request: "757", response: "7C1", localized: true),
+        .init(code: "15", name: "Hava yastığı", request: "715", response: "77F", localized: true),
+        .init(code: "16", name: "Direksiyon elektroniği", request: "70C", response: "776", localized: true),
+        .init(code: "17", name: "Gösterge paneli", request: "714", response: "77E", localized: true),
+        .init(code: "18", name: "Park ısıtıcısı", request: "76A", response: "7D4", localized: true),
+        .init(code: "19", name: "CAN gateway", request: "710", response: "77A", localized: true),
+        .init(code: "20", name: "Uzun far asistanı", request: "730", response: "79A", localized: true),
+        .init(code: "22", name: "Dört çeker", request: "70F", response: "779", localized: true),
+        .init(code: "23", name: "Fren hidroliği", request: "73B", response: "7A5", localized: true),
+        .init(code: "25", name: "İmmobilizer", request: "711", response: "77B", localized: true),
+        .init(code: "2B", name: "Direksiyon kilidi", request: "731", response: "79B", localized: true),
+        .init(code: "34", name: "Seviye kontrolü", request: "755", response: "7BF", localized: true),
+        .init(code: "36", name: "Sürücü koltuğu hafızası", request: "74C", response: "7B6", localized: true),
+        .init(code: "37", name: "Navigasyon", request: "76C", response: "7D6", localized: true),
+        .init(code: "3C", name: "Şerit değiştirme asistanı", request: "74E", response: "7B8", localized: true),
+        .init(code: "42", name: "Sürücü kapısı", request: "74A", response: "7B4", localized: true),
+        .init(code: "44", name: "Direksiyon yardımı", request: "712", response: "77C", localized: true),
+        .init(code: "47", name: "Ses sistemi", request: "76F", response: "7D9", localized: true),
+        .init(code: "52", name: "Yolcu kapısı", request: "74B", response: "7B5", localized: true),
+        .init(code: "53", name: "Park freni", request: "752", response: "7BC", localized: true),
+        .init(code: "55", name: "Far yükseklik ayarı", request: "754", response: "7BE", localized: true),
+        .init(code: "5F", name: "Bilgi-eğlence", request: "773", response: "7DD", localized: true),
+        .init(code: "65", name: "Lastik basıncı", request: "70B", response: "775", localized: true),
+        .init(code: "69", name: "Römork", request: "747", response: "7B1", localized: true),
+        .init(code: "6C", name: "Geri görüş kamerası", request: "769", response: "7D3", localized: true),
+        .init(code: "6D", name: "Bagaj kapağı", request: "723", response: "78D", localized: true),
+        .init(code: "75", name: "Acil çağrı / telematik", request: "767", response: "7D1", localized: true),
+        .init(code: "77", name: "Telefon", request: "76B", response: "7D5", localized: true),
+        .init(code: "82", name: "Head-up ekran", request: "71B", response: "785", localized: true),
+        .init(code: "A5", name: "Ön kamera / sürüş asistanı", request: "74F", response: "7B9", localized: true),
+        .init(code: "A9", name: "Yapı sesi", request: "71C", response: "786", localized: true),
+        .init(code: "B7", name: "Erişim / çalıştırma (Kessy)", request: "732", response: "79C", localized: true),
+        .init(code: "BB", name: "Sol arka kapı", request: "73E", response: "7A8", localized: true),
+        .init(code: "BC", name: "Sağ arka kapı", request: "73F", response: "7A9", localized: true),
+        .init(code: "C0", name: "Yaya uyarı sesi", request: "764", response: "7CE", localized: true),
     ]
 }
 
@@ -354,7 +379,9 @@ extension UDS {
     /// Codes in a 19 02 reply (59 02 <availability mask> then 4-byte records), formatted as VCDS shows them,
     /// e.g. 50 9C 15 -> "B109C15". Nil when the reply holds no positive 59 02 answer.
     static func troubleCodes(_ raw: String) -> [UDSTroubleCode]? {
-        guard let message = messages(raw).first(where: { $0.count >= 3 && $0[0] == 0x59 && $0[1] == 0x02 }) else { return nil }
+        // Through BMW's gateway each frame starts with the tester address (F1): skip it.
+        let all = messages(raw).map { $0.count >= 4 && $0[0] != 0x59 && $0[1] == 0x59 ? Array($0.dropFirst()) : $0 }
+        guard let message = all.first(where: { $0.count >= 3 && $0[0] == 0x59 && $0[1] == 0x02 }) else { return nil }
         var codes: [UDSTroubleCode] = []
         var cursor = 3
         while cursor + 3 < message.count {
@@ -366,6 +393,15 @@ extension UDS {
             if !codes.contains(where: { $0.code == code }) { codes.append(UDSTroubleCode(code: code, status: status)) }
         }
         return codes
+    }
+
+    /// True when a module answered a request for `service` negatively (7F <service> <code>), with or without the
+    /// extended-address byte in front.
+    static func refused(_ raw: String, service: UInt8) -> Bool {
+        messages(raw).contains { m in
+            (m.count >= 3 && m[0] == 0x7F && m[1] == service && m[2] != 0x78)
+                || (m.count >= 4 && m[1] == 0x7F && m[2] == service && m[3] != 0x78)
+        }
     }
 }
 
