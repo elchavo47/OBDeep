@@ -190,7 +190,7 @@ enum UDS {
         case 0x14: return "yanıt çok uzun"
         case 0x21: return "modül meşgul, isteği tekrarla"
         case 0x22: return "koşullar uygun değil"
-        case 0x24: return "istek sırası hatalı (çok-kareli aktarım çok yavaş gitmiş olabilir)"
+        case 0x24: return "istek sırası hatalı — modül yazmayı bu adımda kabul etmedi"
         case 0x25: return "alt ağ bileşeni yanıt vermedi"
         case 0x26: return "bir arıza bu işlemi engelliyor"
         case 0x31: return "istek aralık dışında (bu değer ya da veri bu modülde yok)"
@@ -318,6 +318,14 @@ enum UDS {
             return (first & 0x0F, bytes.count > 1 ? Int(bytes[1]) : 0, bytes.count > 2 ? bytes[2] : 0)
         }
         return nil
+    }
+
+    /// The module's requested separation time (STmin from a flow-control frame) as nanoseconds: 0x00–0x7F is
+    /// milliseconds, 0xF1–0xF9 is 100–900 µs (ISO 15765-2). Reserved values return 0 so we lean on transport latency.
+    static func stMinNanos(_ st: UInt8) -> UInt64 {
+        if st <= 0x7F { return UInt64(st) * 1_000_000 }
+        if (0xF1...0xF9).contains(st) { return UInt64(st - 0xF0) * 100_000 }
+        return 0
     }
 
     /// The UDS message in a raw single-frame CAN reply (auto-formatting off), stripping the "0L" PCI and any padding,

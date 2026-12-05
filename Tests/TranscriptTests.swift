@@ -216,7 +216,7 @@ final class UDSTests: XCTestCase {
     }
 
     func testNrcReasons() {
-        XCTAssertEqual(UDS.reason(0x24), "istek sırası hatalı (çok-kareli aktarım çok yavaş gitmiş olabilir)")
+        XCTAssertEqual(UDS.reason(0x24), "istek sırası hatalı — modül yazmayı bu adımda kabul etmedi")
         XCTAssertEqual(UDS.reason(0x31), "istek aralık dışında (bu değer ya da veri bu modülde yok)")
         XCTAssertEqual(UDS.reason(0x93), "besleme gerilimi çok düşük (akü zayıf olabilir)")
         XCTAssertEqual(UDS.reason(0x42), "güvenli veri aktarımı reddedildi (SFD)") // 0x38...0x4F range
@@ -228,6 +228,15 @@ final class UDSTests: XCTestCase {
         XCTAssertEqual(UDS.flowControl("30 08 0A\r>")?.blockSize, 8)
         XCTAssertEqual(UDS.flowControl("32 00 00\r>")?.flag, 0x2)       // overflow / abort
         XCTAssertNil(UDS.flowControl("6E 06 00\r>"))                     // not a flow-control frame
+    }
+
+    func testStMinNanos() {
+        XCTAssertEqual(UDS.stMinNanos(0x00), 0)                 // no separation
+        XCTAssertEqual(UDS.stMinNanos(0x05), 5_000_000)        // 5 ms
+        XCTAssertEqual(UDS.stMinNanos(0x7F), 127_000_000)      // 127 ms (max ms)
+        XCTAssertEqual(UDS.stMinNanos(0xF1), 100_000)          // 100 µs
+        XCTAssertEqual(UDS.stMinNanos(0xF9), 900_000)          // 900 µs
+        XCTAssertEqual(UDS.stMinNanos(0x80), 0)                // reserved → lean on transport latency
     }
 
     func testSingleFrameStripsPciAndPadding() {

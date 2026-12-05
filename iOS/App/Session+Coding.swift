@@ -107,14 +107,20 @@ extension Session {
         }
     }
 
-    /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. A long write is first handed to the
-    /// adapter whole: with auto-formatting and auto flow control on (set in `codingSession`), the adapter's own
-    /// firmware builds the First Frame, consumes the ECU's flow control and streams the consecutive frames at the
-    /// right timing — the reliable path on capable adapters, and what the reference app uses here. Only if the
-    /// adapter can't (ERR75/?/BUFFER FULL/no reply) do we frame it by hand. Reply normalised to a plain 6E/7F line.
+    /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. For a long write there are three
+    /// paths, best first: (1) on an STN adapter, hand the whole payload to the firmware's ISO-TP segmentation
+    /// (`STPX`) — reliable, and what the reference app uses on this hardware; (2) else the plain ELM firmware
+    /// (auto-formatting + auto flow control, set in `codingSession`); (3) if the adapter can't (ERR75/?/BUFFER
+    /// FULL/no reply), frame it by hand. Any adapter-side failure falls through to the next path. Reply normalised
+    /// to a plain 6E/7F line.
     func sendCodingWrite(_ command: String) async throws -> String {
         let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
         guard bytes.count > 7 else { return try await adapter.command(command, seconds: 8) }
+        if isSTN {
+            let hex = bytes.map { String(format: "%02X", $0) }.joined()
+            _ = try? await adapter.command("STCSEGT1", seconds: 3) // enable ISO-TP TX segmentation (as the reference app does)
+            if let stn = try? await adapter.command("STPX d:\(hex), t:500", seconds: 12), Self.ecuAnswered(stn) { return stn }
+        }
         let native = try await adapter.command(command, seconds: 10)
         if Self.ecuAnswered(native) { return native }
         return try await sendManualMultiFrame(bytes)
@@ -142,23 +148,37 @@ extension Session {
             _ = try? await adapter.command("ATCAF1", seconds: 3)
         }
         do {
-            // First frame: the ECU answers with a flow-control frame (3x). 0x32 means it cannot accept the message.
-            let flow = UDS.flowControl(try await adapter.command(frames[0], seconds: 5))
-            if flow?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
-            let blockSize = flow?.blockSize ?? 0
+            // First frame: the module answers with a flow-control frame (3x). 0x32 means it cannot accept the message.
+            // Its block size (frames per burst) and STmin (separation time) govern how we clock the rest.
+            var fc = UDS.flowControl(try await adapter.command(frames[0], seconds: 5))
+            if fc?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+            var blockSize = fc?.blockSize ?? 0
+            var separation = UDS.stMinNanos(fc?.stMin ?? 0)
             let consecutive = Array(frames.dropFirst())
             var reply = ""
             var responsesOn = true
+            var sinceFC = 0
             for (index, frame) in consecutive.enumerated() {
                 let last = index == consecutive.count - 1
-                let boundary = blockSize > 0 && !last && (index + 1) % blockSize == 0
+                // A boundary frame completes a block, so its reply carries the module's next flow-control frame;
+                // the last frame's reply carries the ECU's write answer. Both need responses on; the rest don't.
+                let boundary = !last && blockSize > 0 && sinceFC + 1 == blockSize
                 let wantResponses = last || boundary
                 if wantResponses != responsesOn {
                     _ = try? await adapter.command(wantResponses ? "ATR1" : "ATR0", seconds: 2)
                     responsesOn = wantResponses
                 }
                 reply = try await adapter.command(frame, seconds: last ? 8 : 2)
-                if boundary, UDS.flowControl(reply)?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+                sinceFC += 1
+                if boundary {
+                    fc = UDS.flowControl(reply)
+                    if fc?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+                    blockSize = fc?.blockSize ?? blockSize
+                    separation = UDS.stMinNanos(fc?.stMin ?? 0)
+                    sinceFC = 0
+                } else if !last, separation > 0 {
+                    try? await Task.sleep(nanoseconds: separation) // honour the module's requested separation time
+                }
             }
             await restore()
             // The write reply arrives as a raw single frame; strip its ISO-TP PCI to a plain 6E/7F line.

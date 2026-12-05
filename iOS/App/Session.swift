@@ -49,6 +49,7 @@ final class Session: ObservableObject {
     var target: Target?
     var foreground = true
     var didCheckLaunchConnection = false
+    var isSTN = false // adapter answers STI → STN-based, can segment long ISO-TP writes in hardware (STPX)
     enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
 
     init() {
@@ -208,6 +209,11 @@ final class Session: ObservableObject {
             _ = try? await adapter.command(command, seconds: 5)
             try check(token)
         }
+        // STN-based adapters (OBDLink and many Vgate units) answer STI with a firmware version; plain ELM clones
+        // reply "?". STN can segment a long ISO-TP write in hardware (STPX) where ELM firmware returns ERR75.
+        let sti = (try? await adapter.command("STI", seconds: 3)) ?? ""
+        isSTN = !sti.contains("?") && sti.uppercased().contains("STN")
+        try check(token)
         // A protocol chosen in settings is tried first, but never the only one: a wrong choice (e.g. J1850 on a
         // CAN car) must not make a working adapter look broken.
         let fixed = garage.preferences.protocolOverride.flatMap { $0 == "0" ? nil : $0 }
