@@ -48,13 +48,17 @@ final class Coding
         }
     }
 
-    /** Module list (metadata only) for a vehicle generation from the bundled catalogue. */
-    public function modules(array $context, array $query, int $now): array
+    /**
+     * Module list (metadata only) for a vehicle generation. Encrypted both ways like module():
+     * request {"generation": string}, stage "modules". The plain GET is gone (410) so a proxy sees nothing.
+     */
+    public function modules(array $context, array $body, int $now): array
     {
         $this->requirePremium($context, $now);
+        [$peer, $stamp, $message] = $this->crypto->openRequest($body, 'modules', $now);
         $userId = (int) $context['user']['id'];
         $this->guard->limit('modules:' . $userId, (int) ($this->limits['module_lists_per_hour'] ?? 60), 3600, $now);
-        $generation = $query['generation'] ?? '';
+        $generation = $message['generation'] ?? '';
         if (!is_string($generation) || !preg_match('/^[a-z0-9-]{2,80}$/', $generation)) {
             throw new ApiError(400, 'invalid_generation');
         }
@@ -66,20 +70,30 @@ final class Coding
             'SELECT DISTINCT m.id, m.ecu_module, m.can_address, m.can_response, m.addressing, m.writable, m.write_blocked_reason, m.feature_count, m.categories
              FROM modules m JOIN generation_platforms gp ON gp.platform_id = m.platform_id
              WHERE gp.generation_id = ? AND m.feature_count > 0 ORDER BY m.ecu_module, m.id', [$generation]);
-        return [
+        // A generation spans several platforms that often carry the same ECU: show it once, the richest variant.
+        $unique = [];
+        foreach ($rows as $row) {
+            $key = strtolower((string) $row['ecu_module']) . '|' . strtoupper((string) $row['can_address']) . '|' . strtoupper((string) $row['can_response']);
+            if (!isset($unique[$key]) || (int) $row['feature_count'] > (int) $unique[$key]['feature_count']) {
+                $unique[$key] = $row;
+            }
+        }
+        $reply = [
             'generation' => $generation,
-            'modules' => array_map(static fn(array $row): array => [
+            'modules' => array_values(array_map(static fn(array $row): array => [
                 'id' => (int) $row['id'],
                 'name' => $row['ecu_module'],
                 'address' => $row['can_address'],
                 'response' => $row['can_response'],
                 'addressing' => $row['addressing'],
-                'writable' => false, // mobile clients never write; see docs/SECURITY.md
+                // Whether the app may attempt a write at all; safety-critical ECUs stay read-only.
+                'writable' => !preg_match(self::SAFETY, (string) $row['ecu_module']),
                 'write_blocked_reason' => $row['write_blocked_reason'],
                 'features' => (int) $row['feature_count'],
                 'categories' => json_decode((string) $row['categories'], true) ?: (object) [],
-            ], $rows),
+            ], $unique)),
         ];
+        return $this->crypto->sealResponse($reply, 'modules', $peer, $stamp);
     }
 
     /** Encrypted request: {"module": int, "page": int}. */

@@ -37,7 +37,7 @@ $config = ['db' => ['dsn' => "sqlite:$database"], 'keys' => $keys, 'allow_http' 
     'limits' => ['modules_per_day' => 3, 'platforms_per_day' => 1, 'refusals_before_suspend' => 3]];
 file_put_contents("$dir/config.php", '<?php return ' . var_export($config, true) . ';');
 
-function profile(string $series, string $make, string $model, int $features): array
+function profile(string $series, string $make, string $model, int $features, array $ecu = ['MOD', '7E0', '7E8']): array
 {
     $list = [];
     for ($i = 0; $i < $features; $i++) {
@@ -48,12 +48,15 @@ function profile(string $series, string $make, string $model, int $features): ar
             'source' => 'private-source', 'source_file' => 'x.xml', 'command_write' => '2E 30 01 05', 'command_read' => '22 30 01',
             'byte_index' => 0, 'bit_mask' => 'FF', 'value_on' => '01', 'value_kind' => 'enum', 'conditions' => [$condition]];
     }
-    return ['vehicle_series' => $series, 'make' => $make, 'model' => "$model — MOD", 'ecu_module' => 'MOD', 'can_address' => '7E0',
-        'can_response' => '7E8', 'addressing' => 'uds', 'writable' => true, 'write_blocked_reason' => null,
+    [$ecu, $address, $response] = $ecu;
+    return ['vehicle_series' => $series, 'make' => $make, 'model' => "$model — $ecu", 'ecu_module' => $ecu, 'can_address' => $address,
+        'can_response' => $response, 'addressing' => 'uds', 'writable' => true, 'write_blocked_reason' => null,
         'categories' => ['comfort' => ['icon' => 'bed', 'label' => 'Konfor']], 'features' => $list, 'feature_count' => $features];
 }
 file_put_contents("$dir/profiles/A.json", json_encode(profile('VAG_TEST_1K_09', 'VAG', '1K', 320)));
-file_put_contents("$dir/profiles/B.json", json_encode(profile('VAG_TEST_1K_17', 'VAG', '1K', 2)));
+file_put_contents("$dir/profiles/B.json", json_encode(profile('VAG_TEST_1K_17', 'VAG', '1K', 2, ['GATEWAY', '710', '77A'])));
+// Same ECU as A on the same generation with fewer features: the list shows it once (the richer one).
+file_put_contents("$dir/profiles/F.json", json_encode(profile('VAG_TEST_1K_12', 'VAG', '1K', 3)));
 file_put_contents("$dir/profiles/C.json", json_encode(profile('VAG_TEST_5K_09', 'VAG', '5K', 4)));
 // Raw control character inside a string, as some real files have.
 file_put_contents("$dir/profiles/D.json", str_replace('Ozellik 0', "Ozellik\x01 0", json_encode(profile('VAG_TEST_3C_09', 'VAG', '3C', 1))));
@@ -65,7 +68,7 @@ file_put_contents("$dir/map.json", json_encode(['generations' => [
 exec('OBDEEP_CONFIG=' . escapeshellarg("$dir/config.php") . ' OBDEEP_PRIVATE=' . escapeshellarg("$dir/private") . ' ' . PHP_BINARY . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/import.php')
     . ' --profiles=' . escapeshellarg("$dir/profiles") . ' --map=' . escapeshellarg("$dir/map.json") . ' 2>&1', $output, $code);
 check($code === 0, 'importer exit code');
-check(str_contains(implode("\n", $output), '4 modules') && str_contains(implode("\n", $output), 'failed: E.json'), 'importer counts and reports the broken file: ' . implode(' | ', $output));
+check(str_contains(implode("\n", $output), '5 modules') && str_contains(implode("\n", $output), 'failed: E.json'), 'importer counts and reports the broken file: ' . implode(' | ', $output));
 
 $pdo = new PDO("sqlite:$database");
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -174,17 +177,26 @@ check((int) $pdo->query("SELECT COUNT(*) FROM security_events WHERE kind = 'refr
 $token = $tokens['access_token'];
 
 // --- coding: premium gate, module list, encrypted module ------------------------------------
-[$status, $body] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => 'volkswagen-golf-5']);
-check($status === 402 && $body['error'] === 'premium_required', 'coding needs premium');
-$pdo->exec("UPDATE users SET premium_until = " . ($now + 86400) . " WHERE login = 'usta'");
-[$status, $body] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => "x'; DROP TABLE users;--"]);
-check($status === 400, 'generation id validated');
-[$status, $list] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => 'volkswagen-golf-5']);
-check($status === 200 && count($list['modules']) === 2, 'module list for Golf 5');
 [$status, $keys] = call('GET', '/api/v1/coding/keys', null, $token);
 check($status === 200 && isset($keys['exchange'], $keys['signing']), 'public keys');
-
 $client = new Client(base64_decode($keys['exchange']), base64_decode($keys['signing']));
+$listModules = function (string $generation, string $token) use ($client, &$now): array {
+    [$request, $stamp] = $client->request(['generation' => $generation], 'modules', $now);
+    [$status, $reply] = call('POST', '/api/v1/coding/modules', $request, $token);
+    return [$status, $status === 200 ? $client->open($reply, 'modules', $stamp) : $reply, $reply];
+};
+[$status, $body] = $listModules('volkswagen-golf-5', $token);
+check($status === 402 && $body['error'] === 'premium_required', 'coding needs premium');
+$pdo->exec("UPDATE users SET premium_until = " . ($now + 86400) . " WHERE login = 'usta'");
+[$status, $body] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => 'volkswagen-golf-5']);
+check($status === 410 && $body['error'] === 'upgrade_required' && !isset($body['modules']), 'plain module list is gone');
+[$status] = $listModules("x'; DROP TABLE users;--", $token);
+check($status === 400, 'generation id validated');
+[$status, $list, $raw] = $listModules('volkswagen-golf-5', $token);
+check($status === 200 && is_array($list) && count($list['modules']) === 2, 'encrypted module list for Golf 5');
+check(!isset($raw['modules']) && !str_contains(json_encode($raw), 'features'), 'module list is not readable on the wire');
+check(is_array($list) && $list['modules'][0]['writable'] === true, 'non-safety module reported writable');
+
 $big = $list['modules'][0]['features'] === 320 ? $list['modules'][0]['id'] : $list['modules'][1]['id'];
 [$request, $stamp] = $client->request(['module' => $big, 'page' => 2], 'module', $now);
 [$status, $reply] = call('POST', '/api/v1/coding/module', $request, $token);
@@ -235,7 +247,7 @@ $pdo->prepare('INSERT INTO users (login, password_hash, status, premium_until, m
 $val = function (string $sql, array $args) use ($pdo) { $s = $pdo->prepare($sql); $s->execute($args); return $s->fetchColumn(); };
 [$status, $tokens] = call('POST', '/api/v1/auth/session', ['name' => 'coder', 'password' => 'dogru-parola-123', 'device' => $device(20)]);
 $token = $tokens['access_token'];
-[$status, $list] = call('GET', '/api/v1/coding/modules', null, $token, ['generation' => 'volkswagen-golf-5']);
+[, $list] = $listModules('volkswagen-golf-5', $token);
 $writeModule = $list['modules'][0]['id'];
 $vin = 'WVWZZZ1KZ8W000001';
 $client = new Client(base64_decode($keys['exchange']), base64_decode($keys['signing']));

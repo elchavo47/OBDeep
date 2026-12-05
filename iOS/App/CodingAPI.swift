@@ -267,6 +267,7 @@ struct CodingModulePage: Decodable {
 
 private struct ModuleList: Decodable { let modules: [CodingModule] }
 private struct ModuleRequest: Encodable { let module: Int; let page: Int }
+private struct ModulesRequest: Encodable { let generation: String }
 
 private enum SecureStore {
     static func base(_ key: String) -> [String: Any] {
@@ -358,9 +359,11 @@ final class CodingAccount: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
+    /// Module list of a generation, inside the same encrypted, signed envelope as the features.
     func modules(generation: String) async throws -> [CodingModule] {
         let list: ModuleList = try await authorized { api, token in
-            try await api.request("api/v1/coding/modules", query: [URLQueryItem(name: "generation", value: generation)], token: token)
+            let crypto = try await api.codingEnvelope(token: token)
+            return try await api.codingRequest(ModulesRequest(generation: generation), stage: .modules, crypto: crypto, token: token, as: ModuleList.self)
         }
         return list.modules
     }
