@@ -464,6 +464,8 @@ final class CodingAccount: ObservableObject {
     var devicesUsed: Int { devices.count }
     private var api: CodingAPI? { try? CodingAPI() }
     private var lastSync: Date?
+    /// One in-flight token refresh that concurrent callers share, so two requests never rotate the refresh token at once.
+    private var refreshInFlight: Task<Tokens, Error>?
     private var syncing: Task<Void, Never>?
 
     func load() {
@@ -636,8 +638,7 @@ final class CodingAccount: ObservableObject {
         do { return try await call(api, tokens.access) }
         catch ClientError.credentials {
             do {
-                tokens = try await api.request("api/v1/auth/refresh", method: "POST", body: ["refresh_token": tokens.refresh])
-                try SecureStore.write(tokens, key: api.storageKey)
+                tokens = try await refreshTokens(api, current: tokens)
             } catch let client as ClientError {
                 if client.endsSession { endSession(notice: AccountNotice(client) ?? .sessionEnded) }
                 throw client
@@ -651,6 +652,21 @@ final class CodingAccount: ObservableObject {
             endSession(notice: AccountNotice(client))
             throw client
         }
+    }
+
+    /// Refreshes the access token, coalescing concurrent callers onto one request. The refresh token rotates on the
+    /// server, so two requests refreshing at once with the same token look like token reuse and get the whole session
+    /// revoked ("session ended for your security"); running a single refresh that everyone awaits avoids that.
+    private func refreshTokens(_ api: CodingAPI, current: Tokens) async throws -> Tokens {
+        if let refreshInFlight { return try await refreshInFlight.value }
+        let task = Task { () throws -> Tokens in
+            let fresh: Tokens = try await api.request("api/v1/auth/refresh", method: "POST", body: ["refresh_token": current.refresh])
+            try? SecureStore.write(fresh, key: api.storageKey)
+            return fresh
+        }
+        refreshInFlight = task
+        defer { refreshInFlight = nil }
+        return try await task.value
     }
 
     private var deviceName: String {

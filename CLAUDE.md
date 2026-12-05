@@ -99,6 +99,13 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 - Account rules (device limit, revoked device, suspension, ended session) are enforced in `Auth::require`/`refresh` on
   every request; the app only reacts (`ClientError.endsSession` → sign out with an `AccountNotice`).
 - DTC clear needs the extra confirmation and the speed/RPM check. Don't weaken or bypass them.
+- **DTC scan shows faults only.** `UDS.troubleCodes` reads `19 02 FF` (all DTCs) but keeps only real faults
+  (`status & 0x2F`: testFailed/pending/confirmed/failedSinceClear); status 0x10 (testNotCompletedSinceLastClear) is a
+  module's monitored-but-not-failed DTC, not a fault, and is dropped — else a BCM lists hundreds of phantom codes.
+- **Token refresh is coalesced.** `CodingAccount.refreshTokens` runs one `/auth/refresh` at a time (`refreshInFlight`):
+  the refresh token rotates server-side, so two concurrent refreshes look like token reuse and the server revokes the
+  whole session ("session ended for your security"). Never refresh inline per-call. Far-future `premium_until` (>50y)
+  is shown as "Sınırsız", not a day count.
 - **The repository is public.** Never commit coding profiles, SQL dumps, `server/config/config.php` or keys.
   Server tests use synthetic profiles only.
 - Server wire format must match `iOS/App/CodingEnvelope.swift` (see the comment on top of `server/app/lib/Crypto.php`).

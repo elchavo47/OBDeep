@@ -153,9 +153,10 @@ final class UDSTests: XCTestCase {
     }
 
     func testUDSTroubleCodes() throws {
-        // 59 02 FF, then 90 9C 15 = B109C15 (confirmed + failed) and 52 34 00 = C123400 (pending): VCDS-style codes and status.
-        let codes = try XCTUnwrap(UDS.troubleCodes("00B\r0:5902FF909C1509\r1:52340004AAAAAA\r\r>"))
-        XCTAssertEqual(codes.map(\.code), ["B109C15", "C123400"])
+        // 59 02 FF, then B109C15 (confirmed+failed 0x09), C123400 (pending 0x04) and 001107 with status 0x10
+        // (testNotCompletedSinceLastClear) — the last is not a fault, just a monitored DTC, and must be dropped.
+        let codes = try XCTUnwrap(UDS.troubleCodes("00F\r0:5902FF909C1509\r1:52340004001107\r2:10AAAAAAAAAAAA\r\r>"))
+        XCTAssertEqual(codes.map(\.code), ["B109C15", "C123400"], "status 0x10 (not a fault) is filtered out")
         XCTAssertTrue(codes[0].confirmed && codes[0].active)
         XCTAssertTrue(codes[1].pending && !codes[1].confirmed)
         XCTAssertEqual(UDS.troubleCodes("5902FF\r>")?.count, 0, "module answered, no codes")

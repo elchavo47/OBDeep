@@ -461,6 +461,10 @@ extension UDS {
             let b0 = message[cursor], b1 = message[cursor + 1], b2 = message[cursor + 2], status = message[cursor + 3]
             cursor += 4
             if b0 == 0 && b1 == 0 && b2 == 0 { continue }
+            // With status mask 0xFF a module returns every DTC it monitors, most of them with only bit 4 set
+            // (testNotCompletedSinceLastClear) — not a fault, just "not tested". Keep only real faults: testFailed
+            // (0x01/0x02), pending (0x04), confirmed (0x08) or failedSinceLastClear (0x20, history).
+            if status & 0x2F == 0 { continue }
             let letter = ["P", "C", "B", "U"][Int(b0 >> 6)]
             let code = letter + String(format: "%01X%01X%02X%02X", (b0 >> 4) & 0x03, b0 & 0x0F, b1, b2)
             if !codes.contains(where: { $0.code == code }) { codes.append(UDSTroubleCode(code: code, status: status)) }

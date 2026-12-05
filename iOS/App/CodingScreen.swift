@@ -540,10 +540,19 @@ struct AccountCard: View {
                                                       to: Calendar.current.startOfDay(for: until)).day ?? 0)
     }
 
+    /// A far-future expiry is the server's way of saying the membership never ends — show it as unlimited, not a date.
+    private var unlimited: Bool {
+        guard let until = account.premiumUntil else { return false }
+        return until.timeIntervalSinceNow > 50 * 365.25 * 86400
+    }
+
     private func membershipStat(_ theme: Palette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Üyelik", systemImage: "calendar").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
-            if let until = account.premiumUntil, account.premium {
+            if unlimited {
+                Text("Sınırsız").font(.subheadline.weight(.semibold))
+                Text("Süresiz üyelik").font(.caption).foregroundStyle(theme.muted)
+            } else if let until = account.premiumUntil, account.premium {
                 Text(until, format: .dateTime.day().month(.abbreviated).year()).font(.subheadline.weight(.semibold))
                 if let daysLeft {
                     Text("\(daysLeft) gün kaldı").font(.caption).foregroundStyle(daysLeft <= 7 ? theme.amber : theme.muted)
