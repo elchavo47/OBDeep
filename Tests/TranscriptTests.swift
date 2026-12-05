@@ -235,10 +235,10 @@ final class UDSTests: XCTestCase {
     // logic classifies the same way: a positive 6E, a negative 7F 2E xx, or neither. These are the building blocks
     // of that decision (the transport selection itself lives in Session, which the Linux core target can't load).
     func testWriteReplyClassification() {
-        XCTAssertEqual(UDS.negative("03 7F 2E 24 00 00 00 00\r>", service: 0x2E), 0x24) // sequence error
-        XCTAssertEqual(UDS.negative("03 7F 2E 33 00 00 00 00\r>", service: 0x2E), 0x33) // security denied
-        XCTAssertNil(UDS.negative("03 6E 05 69 00 00 00 00\r>", service: 0x2E))          // positive write is not negative
-        XCTAssertEqual(UDS.singleFrame("03 6E 05 69 AA AA AA AA\r>"), [0x6E, 0x05, 0x69]) // positive extracted
+        XCTAssertEqual(UDS.negative("7F 2E 24\r>", service: 0x2E), 0x24)  // sequence error (auto-formatting on: no PCI)
+        XCTAssertEqual(UDS.negative("7F 2E 33\r>", service: 0x2E), 0x33)  // security denied
+        XCTAssertNil(UDS.negative("6E 05 69\r>", service: 0x2E))           // positive write is not negative
+        XCTAssertEqual(UDS.singleFrame("03 6E 05 69 AA AA AA AA\r>"), [0x6E, 0x05, 0x69]) // raw frame: PCI stripped
     }
 
     func testStMinNanos() {
