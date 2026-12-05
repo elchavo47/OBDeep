@@ -213,7 +213,8 @@ $big = $list['modules'][0]['features'] === 320 ? $list['modules'][0]['id'] : $li
 $opened = $status === 200 ? $client->open($reply, 'module', $stamp) : null;
 check(is_array($opened) && $opened['pages'] === 3 && count($opened['features']) === 20, 'encrypted, signed, paged module');
 $feature = $opened['features'][0] ?? [];
-check(!isset($feature['source'], $feature['source_file'], $feature['command_write']) && $feature['writable'] === true && $feature['command_read'] === '22 30 01', 'private fields stripped, feature writable, read command kept');
+// No identity sent: every feature is unknown for the car, so by default (unverified writes off) it is read-only.
+check(!isset($feature['source'], $feature['source_file'], $feature['command_write']) && $feature['writable'] === false && $feature['command_read'] === '22 30 01', 'private fields stripped, unknown feature read-only, read command kept');
 
 // Module identity read from the car (22 F187 / F19E): matching features first, foreign ones hidden or read-only.
 [$request, $stamp] = $client->request(['module' => $big, 'page' => 0, 'part' => '5q0937084ag', 'dataset' => 'EV_BCMCONTI'], 'module', $now);
@@ -224,6 +225,7 @@ check(is_array($fitted) && ($fitted['features'][0]['id'] ?? '') === 'f1' && $fit
     'feature listing the car part comes first, marked match');
 check(!isset($byId['f2']) && !isset($byId['f3']), 'features for other parts or excluding this part are not sent');
 check(($byId['f5']['fit'] ?? '') === 'verified' && ($byId['f0']['fit'] ?? '') === 'unknown' && !isset($byId['f0']['ecu_part']), 'verified / unknown fit, part lists stripped');
+check(($byId['f1']['writable'] ?? null) === true && ($byId['f5']['writable'] ?? null) === true && ($byId['f0']['writable'] ?? null) === false, 'matched and verified features are writable; unknown stays read-only');
 check(is_array($fitted) && $fitted['pages'] === 3 && count($fitted['features']) === 150, 'paging counts the filtered list');
 [$request, $stamp] = $client->request(['module' => $big, 'page' => 2, 'part' => '5Q0937084AG', 'dataset' => 'EV_BCMCONTI'], 'module', $now);
 [$status, $last] = call('POST', '/api/v1/coding/module', $request, $token);
@@ -277,6 +279,13 @@ $token = $tokens['access_token'];
 $writeModule = $list['modules'][0]['id'];
 $vin = 'WVWZZZ1KZ8W000001';
 $client = new Client(base64_decode($keys['exchange']), base64_decode($keys['signing']));
+// The write-flow mechanics below drive an unverified feature (f0); open unverified writes for this block. The gate
+// itself is tested with the setting off right after.
+$allowUnverified = function (bool $on) use ($pdo): void {
+    $pdo->prepare('DELETE FROM app_config WHERE config_key = ?')->execute(['allow_unverified_writes']);
+    $pdo->prepare('INSERT INTO app_config (config_key, config_value) VALUES (?, ?)')->execute(['allow_unverified_writes', json_encode($on)]);
+};
+$allowUnverified(true);
 
 [$req, $stamp] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 800, 'millivolts' => 14000], 'prepare', $now);
 [$status] = call('POST', '/api/v1/coding/prepare', $req, $token);
@@ -319,6 +328,21 @@ $pdo->prepare('INSERT INTO modules (id, platform_id, profile_key, ecu_module, fe
 [$req] = $client->request(['module' => 900, 'feature' => 'f0', 'value' => '01', 'current' => '00', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
 [$status, $body] = call('POST', '/api/v1/coding/prepare', $req, $token);
 check($status === 403 && $body['error'] === 'safety_critical_module', 'airbag module stays read-only');
+
+// --- unverified-write gate (the car's module variant must confirm the feature) -----------------
+$allowUnverified(false);
+[$req] = $client->request(['module' => $writeModule, 'feature' => 'f0', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000], 'prepare', $now);
+[$status, $body] = call('POST', '/api/v1/coding/prepare', $req, $token);
+check($status === 409 && $body['error'] === 'unverified_profile', 'unknown feature is blocked when unverified writes are off');
+
+[$req, $stamp] = $client->request(['module' => $writeModule, 'feature' => 'f1', 'value' => '01', 'current' => '0000', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000, 'part' => '5Q0937084AG'], 'prepare', $now);
+[$status, $reply] = call('POST', '/api/v1/coding/prepare', $req, $token);
+$matched = $status === 200 ? $client->open($reply, 'prepare', $stamp) : null;
+check(is_array($matched) && $matched['command'] === '2E 30 01 01 00', 'a part-matched feature writes even with the gate on');
+
+[$req] = $client->request(['module' => $writeModule, 'feature' => 'f1', 'value' => '01', 'current' => '0100', 'vin' => $vin, 'speed' => 0, 'rpm' => 0, 'millivolts' => 14000, 'part' => '5Q0937084AG'], 'prepare', $now);
+[$status, $body] = call('POST', '/api/v1/coding/prepare', $req, $token);
+check($status === 409 && $body['error'] === 'unchanged', 'a no-op write reports unchanged, not a generic error');
 
 // --- self-service registration -----------------------------------------------------------------
 $setConfig = function (string $key, mixed $value) use ($pdo): void {

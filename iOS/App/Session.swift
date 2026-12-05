@@ -741,7 +741,7 @@ final class Session: ObservableObject {
         try await codingSession(module: module) {
             var loginOffered = true
             if let login { loginOffered = try await self.securityLogin(code: login) }
-            let reply = try await self.adapter.command(command, seconds: 8)
+            let reply = try await self.sendCodingWrite(command)
             if UDS.negative(reply, service: 0x2E) == 0x33 {
                 guard login != nil else { throw CodingAccessError.denied }
                 throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
@@ -749,6 +749,35 @@ final class Session: ObservableObject {
             _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
+        }
+    }
+
+    /// Sends a UDS write to the module. A short write (≤7 payload bytes) goes in one command with the ELM's CAN
+    /// auto-formatting on. A long write (e.g. a 20-byte coding block) is framed by hand as ISO-TP First Frame +
+    /// Consecutive Frames with auto-formatting off, because clone adapters (Vgate) reject an over-length single
+    /// command with ERR75. The reply is normalised to a plain 6E/7F line so the caller parses both paths the same.
+    private func sendCodingWrite(_ command: String) async throws -> String {
+        let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
+        guard let frames = UDS.isotpFrames(bytes) else {
+            return try await adapter.command(command, seconds: 8)
+        }
+        _ = try? await adapter.command("ATCAF0", seconds: 3)
+        do {
+            // First frame: the ECU answers with a flow-control frame (3x). 0x32 means it cannot accept the message.
+            let fc = try await adapter.command(frames[0], seconds: 5)
+            if UDS.flowControl(fc)?.flag == 0x2 { throw OBDError.rejected(UDS.reason(0x22)) }
+            // Consecutive frames back to back (VAG asks block size 0, STmin 0; BLE round-trips cover any separation).
+            var reply = ""
+            let consecutive = frames.dropFirst()
+            for (offset, frame) in consecutive.enumerated() {
+                reply = try await adapter.command(frame, seconds: offset == consecutive.count - 1 ? 8 : 2)
+            }
+            _ = try? await adapter.command("ATCAF1", seconds: 3)
+            // The write reply arrives as a raw single frame; strip its ISO-TP PCI to a plain 6E/7F line.
+            return UDS.singleFrame(reply).map(UDS.hex) ?? reply
+        } catch {
+            _ = try? await adapter.command("ATCAF1", seconds: 3)
+            throw error
         }
     }
 

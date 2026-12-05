@@ -74,6 +74,7 @@ function boxConfigDefaults(): array {
         'default_max_devices' => 2,
         'new_user_premium_days' => 0,
         'registration_enabled' => true,
+        'allow_unverified_writes' => false,
         'support_email' => '',
     ];
 }

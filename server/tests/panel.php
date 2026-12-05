@@ -158,7 +158,7 @@ check($s === 404 && str_contains($b, 'Sayfa bulunamadı'), 'custom 404');
 check($s === 404 && !str_contains($b, '<?php'), 'config not served');
 [$s, $b] = http('GET', '/api/v1/status');
 $st = json_decode($b, true);
-check($s === 200 && $st['coding'] === 'enabled' && $st['version'] === '3.1.2' && $st['maintenance'] === false, 'api status');
+check($s === 200 && $st['coding'] === 'enabled' && $st['version'] === '3.1.3' && $st['maintenance'] === false, 'api status');
 
 // --- 5) Giriş ve 2FA (2.x'ten taşınan sır) ---------------------------------------------------------------------------
 [$s, $html] = http('GET', '/admin');
@@ -252,6 +252,10 @@ check(($r['ok'] ?? false) && json_decode($b, true)['coding'] === 'disabled', 'co
 act('app_save', ['section' => 'coding', 'coding_enabled' => 'on'], 'main', 'app');
 [$s, $b] = http('GET', '/api/v1/status');
 check(json_decode($b, true)['coding'] === 'enabled' && json_decode($b, true)['maintenance'] === false, 'back to normal');
+act('app_save', ['section' => 'coding', 'coding_enabled' => 'on', 'allow_unverified_writes' => 'on'], 'main', 'app');
+check(one("SELECT config_value FROM app_config WHERE config_key = 'allow_unverified_writes'") === 'true', 'unverified writes toggled on');
+act('app_save', ['section' => 'coding', 'coding_enabled' => 'on'], 'main', 'app');
+check(one("SELECT config_value FROM app_config WHERE config_key = 'allow_unverified_writes'") === 'false', 'unverified writes default back off');
 $r = act('app_save', ['section' => 'accounts', 'default_max_devices' => '2', 'new_user_premium_days' => '0'], 'main', 'app');
 [$s, $b] = http('GET', '/api/v1/status');
 check(($r['ok'] ?? false) && json_decode($b, true)['registration'] === false, 'registration switched off from the panel');
@@ -345,22 +349,22 @@ check((int)one("SELECT COUNT(*) FROM admin_audit_log WHERE action = 'feature_sav
 
 // --- 14) Güncelleme: kendi paketinin bir üst sürümü ------------------------------------------------------------------
 $pkg = "$tmp/pkg"; exec('cp -R ' . escapeshellarg($root) . ' ' . escapeshellarg($pkg));
-file_put_contents("$pkg/app/version.php", "<?php\nreturn '3.1.3';\n");
+file_put_contents("$pkg/app/version.php", "<?php\nreturn '3.1.4';\n");
 foreach (['config/config.php', 'storage/installed.php'] as $f) @unlink("$pkg/$f");
-$zipPath = "$tmp/obdeep-backend-3.1.3.zip";
+$zipPath = "$tmp/obdeep-backend-3.1.4.zip";
 $zip = new ZipArchive(); $zip->open($zipPath, ZipArchive::CREATE);
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($pkg, FilesystemIterator::SKIP_DOTS));
 foreach ($it as $file) { $rel = substr($file->getPathname(), strlen($pkg) + 1); if (!str_starts_with($rel, 'tests/')) $zip->addFile($file->getPathname(), 'obdeep-backend/' . $rel); }
 $zip->close();
-$r = act('update_upload', [], 'main', 'update', ['zip' => new CURLFile($zipPath, 'application/zip', 'obdeep-backend-3.1.3.zip')]);
+$r = act('update_upload', [], 'main', 'update', ['zip' => new CURLFile($zipPath, 'application/zip', 'obdeep-backend-3.1.4.zip')]);
 check(($r['ok'] ?? false), 'update uploaded and analysed: ' . ($r['message'] ?? ''));
 [$s, $b] = http('GET', '/admin?p=update');
-check(str_contains($b, '3.1.2') && str_contains($b, '3.1.3') && str_contains($b, 'OBDeep'), 'update report shows versions and project');
+check(str_contains($b, '3.1.3') && str_contains($b, '3.1.4') && str_contains($b, 'OBDeep'), 'update report shows versions and project');
 $pending = preg_match('/name="upload_id" value="([a-f0-9]+)"/', $b, $mm) ? $mm[1] : '';
 $r = act('update_apply', ['upload_id' => $pending, 'confirm_password' => 'Eski-Panel-Sifre-2024'], 'main', 'update');
-check(($r['ok'] ?? false) && str_contains((string)$r['message'], '3.1.3'), 'update applied: ' . mb_substr((string)($r['message'] ?? ''), 0, 300));
+check(($r['ok'] ?? false) && str_contains((string)$r['message'], '3.1.4'), 'update applied: ' . mb_substr((string)($r['message'] ?? ''), 0, 300));
 [$s, $b] = http('GET', '/health');
-check((json_decode($b, true)['version'] ?? '') === '3.1.3', 'new version live');
+check((json_decode($b, true)['version'] ?? '') === '3.1.4', 'new version live');
 check(is_file("$site/storage/hub/backups/" . (scandir("$site/storage/hub/backups")[2] ?? 'x')), 'code backup kept');
 
 // PHP'nin kendi başlangıç uyarıları (ör. CI'daki JIT/kapsama eklentisi: "in Unknown on line 0") koddan değil.

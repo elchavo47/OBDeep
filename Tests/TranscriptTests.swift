@@ -193,4 +193,38 @@ final class UDSTests: XCTestCase {
         XCTAssertNil(UDS.negative("7F 2E 33\r>", service: 0x27))
         XCTAssertEqual(UDS.request([0x27, 0x04, 0x00, 0x0A]), "27 04 00 0A")
     }
+
+    func testShortWriteNeedsNoIsoTpFrames() {
+        // ≤7 payload bytes fit one classic-CAN frame: send as-is with the ELM's auto-formatting (nil).
+        XCTAssertNil(UDS.isotpFrames([0x2E, 0x30, 0x01, 0x05]))
+        XCTAssertNil(UDS.isotpFrames([0x2E, 0x30, 0x01, 0x01, 0x02, 0x03, 0x04])) // exactly 7
+    }
+
+    func testLongWriteSplitsIntoIsoTpFrames() {
+        // The 23-byte 2E write that drew ERR75 on the Vgate: First Frame (10 17 + 6 bytes) then three CFs, each an
+        // 8-byte frame zero-padded. 6 + 7 + 7 + 3 = 23 data bytes.
+        let payload: [UInt8] = [0x2E, 0x06, 0x00, 0x0B, 0xB5, 0x1A, 0x00, 0x23, 0x80, 0x00, 0x08, 0x00, 0x0A,
+                                0x5E, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        XCTAssertEqual(payload.count, 23)
+        XCTAssertEqual(UDS.isotpFrames(payload), [
+            "10 17 2E 06 00 0B B5 1A",
+            "21 00 23 80 00 08 00 0A",
+            "22 5E 00 14 00 00 00 00",
+            "23 00 00 00 00 00 00 00",
+        ])
+    }
+
+    func testFlowControlParsing() {
+        XCTAssertEqual(UDS.flowControl("30 00 00\r>")?.flag, 0x0)       // clear to send
+        XCTAssertEqual(UDS.flowControl("30 08 0A\r>")?.blockSize, 8)
+        XCTAssertEqual(UDS.flowControl("32 00 00\r>")?.flag, 0x2)       // overflow / abort
+        XCTAssertNil(UDS.flowControl("6E 06 00\r>"))                     // not a flow-control frame
+    }
+
+    func testSingleFrameStripsPciAndPadding() {
+        // The write reply arrives raw with auto-formatting off: "03 6E 06 00" + padding -> [6E,06,00].
+        XCTAssertEqual(UDS.singleFrame("03 6E 06 00 AA AA AA AA\r>"), [0x6E, 0x06, 0x00])
+        XCTAssertEqual(UDS.singleFrame("03 7F 2E 31 00 00 00 00\r>"), [0x7F, 0x2E, 0x31]) // negative passes through
+        XCTAssertNil(UDS.singleFrame("30 00 00\r>"))                     // flow control is not a single frame
+    }
 }

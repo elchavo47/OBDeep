@@ -18,6 +18,8 @@ enum ClientError: LocalizedError, Equatable {
     case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
     case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, deviceRevoked
     case registrationClosed, nameTaken, weakPassword, invalidName, rateLimited, upgradeRequired
+    case invalidValue, unchanged, lengthMismatch, unverifiedProfile, notWritable, definitionInvalid
+    case safetyModule, preconditions, codingConflict
 
     var errorDescription: String? {
         switch self {
@@ -41,6 +43,15 @@ enum ClientError: LocalizedError, Equatable {
         case .invalidName: return String(localized: "Kullanıcı adı 3–32 karakter olmalı; harf, rakam, nokta, alt çizgi ve tire kullanılabilir.")
         case .rateLimited: return String(localized: "Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.")
         case .upgradeRequired: return String(localized: "Bu özellik için uygulamayı güncellemen gerekiyor.")
+        case .invalidValue: return String(localized: "Bu değer bu ayar için geçerli değil.")
+        case .unchanged: return String(localized: "Değer zaten bu; değişiklik yok.")
+        case .lengthMismatch: return String(localized: "Modülden okunan veri beklenen uzunlukta değil. Bu araçta bu ayar farklı olabilir.")
+        case .unverifiedProfile: return String(localized: "Bu ayar senin modül sürümünde doğrulanmadığı için güvenlik amacıyla yazma kapalı.")
+        case .notWritable: return String(localized: "Bu özellik yazılabilir değil.")
+        case .definitionInvalid: return String(localized: "Ayar tanımı eksik veya geçersiz.")
+        case .safetyModule: return String(localized: "Güvenlik modülü; bu modüle yazma kapalıdır.")
+        case .preconditions: return String(localized: "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun.")
+        case .codingConflict: return String(localized: "İstek işlenemedi. Değeri yeniden oku ve tekrar dene.")
         }
     }
 
@@ -171,6 +182,15 @@ struct CodingAPI {
             case (410, _): throw ClientError.upgradeRequired
             case (503, "maintenance"): throw ClientError.maintenance(reply?.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
             case (503, "coding_disabled"): throw ClientError.codingDisabled
+            case (503, "invalid_feature_definition"): throw ClientError.definitionInvalid
+            case (400, "invalid_coding_value"): throw ClientError.invalidValue
+            case (409, "unverified_profile"): throw ClientError.unverifiedProfile
+            case (409, "unchanged"): throw ClientError.unchanged
+            case (409, "unexpected_ecu_length"): throw ClientError.lengthMismatch
+            case (409, "feature_not_writable"), (404, "feature_not_found"): throw ClientError.notWritable
+            case (409, "preconditions_failed"): throw ClientError.preconditions
+            case (403, "safety_critical_module"): throw ClientError.safetyModule
+            case (409, _): throw ClientError.codingConflict
             default: throw ClientError.response
             }
         }
@@ -633,14 +653,14 @@ final class CodingAccount: ObservableObject {
         let restore: Bool
     }
     private struct WriteResult: Decodable { let operation: String; let state: String }
-    private struct PrepareMsg: Encodable { let module: Int; let feature: String; let value: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int }
+    private struct PrepareMsg: Encodable { let module: Int; let feature: String; let value: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int; let part: String?; let dataset: String? }
     private struct RestoreMsg: Encodable { let operation: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int }
     private struct ResultMsg: Encodable { let operation: String; let observed: String?; let result: String }
 
-    func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int) async throws -> WritePlan {
+    func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil) async throws -> WritePlan {
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
-            return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts),
+            return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts, part: part, dataset: dataset),
                                                stage: .prepare, crypto: crypto, token: token, as: WritePlan.self)
         }
     }

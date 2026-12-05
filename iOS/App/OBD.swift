@@ -258,6 +258,49 @@ enum UDS {
         bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
 
+    /// ISO-TP transmit frames for a UDS payload sent with CAN auto-formatting OFF (manual PCI). Returns nil when the
+    /// payload fits one classic-CAN frame (≤7 bytes) and should be sent as-is with auto-formatting on. Otherwise the
+    /// First Frame ("1L LL" + 6 bytes) then the Consecutive Frames ("2N" + up to 7 bytes), each padded to 8 bytes with
+    /// 0x00. Clones that choke on auto multi-frame TX (ERR75 on Vgate) accept these fixed 8-byte frames. 12-bit length.
+    static func isotpFrames(_ payload: [UInt8]) -> [String]? {
+        guard payload.count > 7, payload.count <= 4095 else { return nil }
+        var frames = [frame([0x10 | UInt8((payload.count >> 8) & 0x0F), UInt8(payload.count & 0xFF)] + payload.prefix(6))]
+        var index = 6
+        var sequence: UInt8 = 1
+        while index < payload.count {
+            frames.append(frame([0x20 | (sequence & 0x0F)] + payload[index..<min(index + 7, payload.count)]))
+            index += 7
+            sequence &+= 1
+        }
+        return frames
+    }
+
+    /// One raw CAN frame as spaced hex, zero-padded to 8 bytes (classic CAN DLC 8, as ECUs expect for ISO-TP).
+    private static func frame(_ bytes: [UInt8]) -> String {
+        request(bytes + Array(repeating: 0, count: max(0, 8 - bytes.count)))
+    }
+
+    /// The flow-control frame in a raw CAN reply (auto-formatting off): flag (0 clear-to-send, 1 wait, 2 overflow),
+    /// block size and separation time. Nil when no 0x3x frame is present.
+    static func flowControl(_ raw: String) -> (flag: UInt8, blockSize: Int, stMin: UInt8)? {
+        for line in ELM.rows(raw, request: "") {
+            guard let bytes = ELM.hex(line), let first = bytes.first, first >> 4 == 0x3 else { continue }
+            return (first & 0x0F, bytes.count > 1 ? Int(bytes[1]) : 0, bytes.count > 2 ? bytes[2] : 0)
+        }
+        return nil
+    }
+
+    /// The UDS message in a raw single-frame CAN reply (auto-formatting off), stripping the "0L" PCI and any padding,
+    /// e.g. "03 6E 06 00 AA AA AA AA" -> [0x6E, 0x06, 0x00]. Nil when no single frame is present.
+    static func singleFrame(_ raw: String) -> [UInt8]? {
+        for line in ELM.rows(raw, request: "") {
+            guard let bytes = ELM.hex(line), let first = bytes.first, first >> 4 == 0 else { continue }
+            let length = Int(first & 0x0F)
+            if length >= 1, bytes.count >= 1 + length { return Array(bytes[1..<(1 + length)]) }
+        }
+        return nil
+    }
+
     /// The negative response code for `service` (7F <service> <code>) in a reply, skipping "response pending" (0x78).
     static func negative(_ raw: String, service: UInt8) -> UInt8? {
         for bytes in messages(raw) where bytes.count >= 3 && bytes[0] == 0x7F && bytes[1] == service && bytes[2] != 0x78 {

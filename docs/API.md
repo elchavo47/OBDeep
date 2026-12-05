@@ -72,4 +72,10 @@ Uygulama araçtan okuduğu modül parça numarasını (`22 F187`) ve ASAM veri s
 
 `ecu_part` listesinde bu parça numarası olmayan ya da `ecu_part_exclude` ile bu parça numarasını dışarıda bırakan özellikler hiç gönderilmez. Liste `match` özellikler en üstte olacak şekilde sıralanır, sayfalama da bu filtrelenmiş listeye göre yapılır.
 
+Yazma, yalnızca aracın modül sürümünün doğruladığı özelliklerde açıktır: `fit` `match` ya da `verified` olmalıdır. `unknown` ve `other` özellikler salt okunurdur (`writable=false`) ve `prepare` bunları `409 unverified_profile` ile reddeder. Panelde `allow_unverified_writes` açılırsa bu kısıt kalkar (varsayılan kapalı). Uygulama `prepare` isteğine araçtan okuduğu `part` ve `dataset` alanlarını ekler.
+
+`prepare` hata kodları: `400 invalid_coding_value` (değer geçersiz), `409 unchanged` (değişiklik yok), `409 unexpected_ecu_length` (okunan veri beklenen uzunlukta değil), `409 unverified_profile` (modül sürümü doğrulanmadı), `409 feature_not_writable` / `404 feature_not_found`, `503 invalid_feature_definition`, `403 safety_critical_module`, `409 preconditions_failed`. Uygulama her birini ayrı bir mesaja çevirir; genel "sunucu yanıtı doğrulanamadı" yalnızca gerçek imza/çözme hatasında gösterilir.
+
+23 bayt gibi uzun bir `2E` yazma komutu ELM327'ye tek satırda sığmaz (klon Vgate `ERR75` döndürür). Uygulama 7 baytı aşan yükü CAN otomatik biçimlendirmesini kapatıp (`ATCAF0`) elde ISO-TP First Frame + Consecutive Frame olarak gönderir, sonra `ATCAF1`'e döner. 7 bayt ve altı tek karede gider.
+
 Kaynak alanları (`source*`, `command_write`, `cafd_id`) ve parça listeleri hiçbir zaman gönderilmez. Airbag, ABS/ESP ve direksiyon modülleri salt okunurdur.

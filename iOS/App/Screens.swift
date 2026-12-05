@@ -1016,8 +1016,10 @@ struct FeatureWriteSheet: View {
         guard let did = feature.did else { fail("Tanım eksik."); return }
         phase = .working
         do {
+            let id = await app.codingIdentity(module: module)
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
-                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
+                                                      part: id?.part, dataset: id?.dataset)
             let observed = try await app.codingWrite(module: module, command: plan.command, did: did, login: loginValue)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             lastOperation = plan.operation

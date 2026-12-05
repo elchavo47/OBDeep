@@ -433,6 +433,7 @@ function panelAction(array $admin): string|array {
             $set('maintenance_message', mb_substr(trim((string)($_POST['maintenance_message'] ?? '')), 0, 300));
         } elseif ($section === 'coding') {
             $set('coding_enabled', isset($_POST['coding_enabled']));
+            $set('allow_unverified_writes', isset($_POST['allow_unverified_writes']));
         } elseif ($section === 'version') {
             $min = trim((string)($_POST['min_app_version'] ?? '1.0'));
             if (!preg_match('/^\d+(\.\d+){0,2}$/', $min)) throw new RuntimeException('Sürüm 1.0 ya da 1.2.3 biçiminde olmalı.');

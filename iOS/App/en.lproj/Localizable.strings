@@ -241,6 +241,15 @@
 "Hesap askıya alındı." = "The account is suspended.";
 "Bu hesap en fazla cihaz sayısına ulaştı." = "This account has reached its device limit.";
 "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et." = "Could not reach the server. Check your internet connection.";
+"Bu değer bu ayar için geçerli değil." = "This value is not valid for this setting.";
+"Değer zaten bu; değişiklik yok." = "The value is already set; nothing to change.";
+"Modülden okunan veri beklenen uzunlukta değil. Bu araçta bu ayar farklı olabilir." = "The data read from the module is not the expected length. This setting may differ on your car.";
+"Bu ayar senin modül sürümünde doğrulanmadığı için güvenlik amacıyla yazma kapalı." = "This setting is not verified for your module version, so writing is disabled for safety.";
+"Bu özellik yazılabilir değil." = "This feature is not writable.";
+"Ayar tanımı eksik veya geçersiz." = "The setting definition is missing or invalid.";
+"Güvenlik modülü; bu modüle yazma kapalıdır." = "Safety module; writing to it is disabled.";
+"Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Coding conditions are not met: the car must be stopped, ignition on, engine off.";
+"İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "The request could not be processed. Re-read the value and try again.";
 "Kodlama kataloğu" = "Coding catalogue";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Browse the modules and features of your car. The app never writes to the ECU.";
 "Denetleniyor" = "Checking";

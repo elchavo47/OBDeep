@@ -241,6 +241,15 @@
 "Hesap askıya alındı." = "Hesap askıya alındı.";
 "Bu hesap en fazla cihaz sayısına ulaştı." = "Bu hesap en fazla cihaz sayısına ulaştı.";
 "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et." = "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.";
+"Bu değer bu ayar için geçerli değil." = "Bu değer bu ayar için geçerli değil.";
+"Değer zaten bu; değişiklik yok." = "Değer zaten bu; değişiklik yok.";
+"Modülden okunan veri beklenen uzunlukta değil. Bu araçta bu ayar farklı olabilir." = "Modülden okunan veri beklenen uzunlukta değil. Bu araçta bu ayar farklı olabilir.";
+"Bu ayar senin modül sürümünde doğrulanmadığı için güvenlik amacıyla yazma kapalı." = "Bu ayar senin modül sürümünde doğrulanmadığı için güvenlik amacıyla yazma kapalı.";
+"Bu özellik yazılabilir değil." = "Bu özellik yazılabilir değil.";
+"Ayar tanımı eksik veya geçersiz." = "Ayar tanımı eksik veya geçersiz.";
+"Güvenlik modülü; bu modüle yazma kapalıdır." = "Güvenlik modülü; bu modüle yazma kapalıdır.";
+"Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun.";
+"İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "İstek işlenemedi. Değeri yeniden oku ve tekrar dene.";
 "Kodlama kataloğu" = "Kodlama kataloğu";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.";
 "Denetleniyor" = "Denetleniyor";

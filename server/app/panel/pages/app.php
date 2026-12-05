@@ -14,6 +14,7 @@ $dis = $edit ? [] : ['disabled' => true];
   <?php card('Kodlama', 'Bakım modunu açmadan yalnızca kodlamayı durdurur: girişler ve hesaplar çalışır, kodlama listesi açılmaz. Şüpheli bir modül ya da yanlış veri fark ettiğinde kullan.');
   formStart('app_save', 'stack'); hidden('section', 'coding');
   echo toggle('Kodlama açık', 'coding_enabled', configBool('coding_enabled', true), 'Kapatınca uygulama "kodlama şu an kapalı" der', 'Kodlama herkes için durdurulacak.');
+  echo toggle('Doğrulanmamış modül yazımına izin ver', 'allow_unverified_writes', configBool('allow_unverified_writes'), 'Kapalıyken yalnızca araca uygun ya da doğrulanmış ayarlar yazılabilir (önerilir)', 'Doğrulanmamış modül sürümlerine de yazma açılacak; yanlış kodlama riski artar.');
   if ($edit) echo '<div class="row-actions">' . button('Kaydet') . '</div>';
   formEnd(); cardEnd(); ?>
 </div>

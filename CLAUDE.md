@@ -68,6 +68,13 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   encrypted; the app writes it and reports the re-read (`Coding::result`). Safety-critical modules (airbag, ABS/ESP,
   steering — `Coding::SAFETY`) stay read-only. Preconditions (stationary, ignition on/engine off, battery voltage)
   are enforced server-side and in `Session.codingReadiness`. Don't widen SAFETY or drop the backup/verify steps.
+- **Long writes are framed by hand.** A 2E payload over 7 bytes is sent as ISO-TP First Frame + Consecutive Frames
+  with CAN auto-formatting off (`Session.sendCodingWrite` → `UDS.isotpFrames`/`flowControl`/`singleFrame`), because
+  clone adapters (Vgate) answer an over-length single command with `ERR75`. Short writes stay on `ATCAF1`.
+- **Unverified writes are gated.** `Coding::prepare`/`module` allow a write only for a feature the car's module
+  variant confirms (fit `match` or `verified`); `unknown`/`other` return `409 unverified_profile` and show read-only,
+  unless the panel's `allow_unverified_writes` is on (default off). The app sends the part/dataset it read (F187/F19E)
+  to `prepare`. Map new `prepare` errors in `CodingAPI.request` — don't collapse them into `ClientError.response`.
 - The app offers exactly the vehicles of the coding database (no free-text form, no online model lists);
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.

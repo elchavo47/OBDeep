@@ -33,6 +33,12 @@ final class Coding
         return (new Settings($this->db))->get('coding_enabled', '1') !== '0';
     }
 
+    /** When off (the default), a write is allowed only for a feature verified for, or part-matched to, the car's module. */
+    private function allowUnverified(): bool
+    {
+        return (new Settings($this->db))->bool('allow_unverified_writes');
+    }
+
     public function keys(): array
     {
         return $this->crypto->publicKeys();
@@ -176,6 +182,7 @@ final class Coding
 
         $data = json_decode($this->crypto->open((string) $module['payload'], (string) $module['profile_key']), true, 64, JSON_THROW_ON_ERROR);
         $safety = (bool) preg_match(self::SAFETY, (string) $module['ecu_module']);
+        $allowUnverified = $this->allowUnverified();
         $features = [];
         foreach ($data['features'] ?? [] as $feature) {
             $fit = self::fit($feature, $part, $dataset);
@@ -186,10 +193,12 @@ final class Coding
                 unset($feature[$field]);
             }
             unset($feature['ecu_part'], $feature['ecu_part_exclude']);
-            // The app may attempt a write unless the module is safety-critical, the feature kind is not writable
-            // or the feature comes from another module dataset. Where the car's own ECU needs dealer/SFD
-            // authorisation it simply refuses the write; that is reported.
-            $feature['writable'] = !$safety && $fit !== 'other' && in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true)
+            // The app may attempt a write only for a feature confirmed for this module variant (part-matched or
+            // verified), unless the panel opens unverified writes. Never for safety-critical modules, another
+            // dataset's feature, or a non-writable kind. Where the car's ECU needs dealer/SFD authorisation it
+            // simply refuses the write; that is reported.
+            $feature['writable'] = !$safety && $fit !== 'other' && ($allowUnverified || $fit === 'match' || $fit === 'verified')
+                && in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true)
                 && is_array($feature['conditions'][0] ?? null);
             $feature['fit'] = $fit;
             $features[] = $feature;
@@ -226,6 +235,13 @@ final class Coding
         [$peer, $stamp, $message] = $this->crypto->openRequest($body, 'prepare', $now);
         $feature = $this->locateFeature($message);
         $condition = $feature['conditions'][0];
+        // Block writes the car's own module variant does not confirm (unknown/other/excluded fit), unless the panel
+        // opens unverified writes. The app sends the part number (22 F187) and ASAM dataset (22 F19E) it read.
+        $part = self::identity($message['part'] ?? null, '/^[A-Z0-9]{6,20}$/');
+        $dataset = self::identity($message['dataset'] ?? null, '/^[A-Z0-9_]{3,40}$/');
+        if (!$this->allowUnverified() && !in_array(self::fit($feature, $part, $dataset), ['match', 'verified'], true)) {
+            throw new ApiError(409, 'unverified_profile');
+        }
         $this->checkPreconditions($message);
 
         $value = self::hexBytes($message['value'] ?? null, 1, 32);
