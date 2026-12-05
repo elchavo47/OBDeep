@@ -85,7 +85,20 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             // Duplicates on, so RSSI keeps updating while the list is open; updates are throttled below.
             central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
             bluetooth = "BLE adaptörü seç."
+            addConnected()
         }
+    }
+
+    /// An adapter already connected to iOS (another OBD app such as otosinyal, or a previous session) stops
+    /// advertising, so a scan never sees it. List those too: iOS hands them over by their serial service.
+    private func addConnected() {
+        let services = Array(Set(Self.known.map(\.service)))
+        for device in central.retrieveConnectedPeripherals(withServices: services) where !choices.contains(where: { $0.id == device.identifier }) {
+            found[device.identifier] = device
+            let name = device.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            choices.append(.init(id: device.identifier, name: (name?.isEmpty == false ? name : nil) ?? "OBD-II BLE", advertisedName: true, rssi: nil))
+        }
+        sortChoices()
     }
 
     func stopScan() {
