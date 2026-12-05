@@ -10,7 +10,8 @@ let package = Package(
             path: "iOS/App",
             exclude: [
                 "AccessoryLink.swift", "Adapter.swift", "CodingAPI.swift", "CodingEnvelope.swift", "CodingScreen.swift",
-                "Dashboard.swift", "OBDeepApp.swift", "Screens.swift", "VehicleEditor.swift", "Session.swift",
+                "Dashboard.swift", "OBDeepApp.swift", "VehicleEditor.swift", "Components.swift", "AdapterScreen.swift",
+                "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift", "Session.swift",
                 "VehicleCatalog.swift", "VehicleCatalog.json", "Assets.xcassets", "PrivacyInfo.xcprivacy",
                 "en.lproj", "tr.lproj"
             ],

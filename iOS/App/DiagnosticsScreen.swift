@@ -1,0 +1,329 @@
+import SwiftUI
+
+struct DiagnosticsScreen: View {
+    @ObservedObject var app: Session
+    @State private var confirm = false
+    @State private var selectedReport: Report?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Arıza teşhisi").font(.largeTitle.bold())
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    Label("OBD-II taraması", systemImage: "waveform.path.ecg").font(.headline)
+                    Spacer()
+                    if let mil = app.report?.mil {
+                        Text(mil ? "MIL açık" : "MIL kapalı").font(.caption.bold()).foregroundStyle(mil ? Color.orange : Color.secondary)
+                    }
+                }
+                if let title = app.scanTitle {
+                    Text(LocalizedStringKey(title)).font(.subheadline.bold())
+                    ProgressView(value: Double(app.stage), total: 4)
+                    Text("Tamamlanan adım \(app.stage)/4").font(.caption).foregroundStyle(.secondary)
+                    Button("Taramayı durdur") { app.cancelDiagnostics() }
+                } else {
+                    Text(app.connected ? "Kayıtlı, bekleyen ve kalıcı hata kodlarını tara."
+                         : (app.demo ? "Demo modu: örnek arıza kodları simüle edilir." : "Taramaya başlamak için adaptöre bağlan."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Taramayı başlat") { app.feedback(); app.diagnosticScan() }.buttonStyle(.borderedProminent)
+                        Button("Kodları sil", role: .destructive) { confirm = true }.buttonStyle(.bordered)
+                    }.disabled(!(app.connected || app.demo) || app.working)
+                }
+            }.panel()
+            moduleScanPanel
+            if let report = app.report { ReportView(report: report, previous: previousReport(for: report)) }
+            if !app.history.isEmpty {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Tarama geçmişi").font(.headline)
+                    ForEach(app.history) { item in
+                        Button {
+                            selectedReport = item
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(LocalizedStringKey(item.label)).fontWeight(.medium)
+                                    Text(item.date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+                                }
+                                Spacer()
+                                if item.hasResponse && item.unavailable.isEmpty {
+                                    Text("\(item.codes.count) kod").foregroundStyle(.secondary)
+                                } else {
+                                    Text(item.hasResponse ? "Kısmi tarama" : "Yanıt yok").foregroundStyle(.secondary)
+                                }
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.font(.subheadline)
+                        }
+                    }
+                }.panel()
+            }
+        }
+        .confirmationDialog("Arıza bilgileri silinsin mi?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Sil ve tekrar tara", role: .destructive) { app.diagnosticScan(clear: true) }
+        } message: {
+            Text("Araç durmalı ve motor kapalı, kontak açık olmalı. Freeze Frame ve emisyon hazırlık bilgileri sıfırlanabilir. Fiziksel arıza onarılmaz. Kalıcı DTC’ler kalabilir.")
+        }
+        .sheet(item: $selectedReport) { report in
+            NavigationStack {
+                ScrollView { ReportView(report: report, previous: previousReport(for: report)).padding() }.navigationTitle("Tarama sonucu")
+            }
+        }
+    }
+
+    /// Every control module of the make asked for its own trouble codes (ABS, climate, body, …).
+    private var moduleScanPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Tüm modüller", systemImage: "square.stack.3d.up.fill").font(.headline)
+            if let progress = app.moduleProgress {
+                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                HStack {
+                    Text(verbatim: "\(progress.done)/\(progress.total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if !progress.name.isEmpty { Text(LocalizedStringKey(progress.name)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    Spacer()
+                    Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption)
+                }
+            } else {
+                Text("Motor, ABS, klima, merkezi elektronik ve diğer bütün modüllerin hata kodlarını tek tek okur.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Modülleri tara") { app.feedback(); app.scanModules() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!app.connected || app.working)
+            }
+            if !app.moduleResults.isEmpty {
+                let faulty = app.moduleResults.filter { !($0.codes ?? []).isEmpty }
+                let unreadable = app.moduleResults.filter { $0.codes == nil }.count
+                let clean = app.moduleResults.count - faulty.count - unreadable
+                HStack(spacing: 8) {
+                    Image(systemName: faulty.isEmpty ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(faulty.isEmpty ? .green : .orange)
+                    Text(faulty.isEmpty ? "\(app.moduleResults.count) modül tarandı · tümü temiz"
+                                        : "\(faulty.count) modülde arıza · \(app.moduleResults.count) modül tarandı")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                }
+                ForEach(faulty) { faultyModuleCard($0) }
+                if clean > 0 { scanSummaryLine("checkmark.circle.fill", .green, "\(clean) modül temiz") }
+                if unreadable > 0 { scanSummaryLine("minus.circle", .gray, "\(unreadable) modül yanıt vermedi") }
+                if let text = moduleScanText {
+                    ShareLink(item: text) { Label("Sonucu paylaş", systemImage: "square.and.arrow.up").font(.subheadline) }
+                        .padding(.top, 2)
+                }
+            }
+        }.panel()
+    }
+
+    /// One faulty module as a compact card: the module, a fault count and its codes with a colored status dot each.
+    private func faultyModuleCard(_ result: Session.ModuleScanResult) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text(verbatim: result.module.code).font(.caption2.monospaced().weight(.bold))
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule()).foregroundStyle(.orange)
+                Group {
+                    if result.module.localized { Text(LocalizedStringKey(result.module.name)) } else { Text(verbatim: result.module.name) }
+                }.font(.subheadline.weight(.semibold)).lineLimit(1)
+                Spacer()
+                Text("\(result.codes?.count ?? 0)").font(.caption.weight(.bold)).foregroundStyle(.orange)
+                    .padding(.horizontal, 7).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule())
+            }
+            ForEach(result.codes ?? [], id: \.code) { code in
+                HStack(spacing: 8) {
+                    Circle().fill(dtcColor(code)).frame(width: 7, height: 7)
+                    Text(verbatim: code.code).font(.footnote.monospaced().weight(.semibold))
+                    Spacer()
+                    Text(dtcLabel(code)).font(.caption2.weight(.medium)).foregroundStyle(dtcColor(code))
+                }
+            }
+        }
+        .padding(11)
+        .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.orange.opacity(0.18), lineWidth: 1))
+    }
+
+    private func scanSummaryLine(_ icon: String, _ color: Color, _ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.caption).foregroundStyle(color)
+            Text(text).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 11).padding(.vertical, 7)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func dtcColor(_ c: UDSTroubleCode) -> Color {
+        if c.active { return .red }
+        if c.confirmed { return .orange }
+        if c.pending { return .yellow }
+        return .gray
+    }
+    private func dtcLabel(_ c: UDSTroubleCode) -> LocalizedStringKey {
+        if c.active { return "Aktif" }
+        if c.confirmed { return "Kayıtlı" }
+        if c.pending { return "Bekleyen" }
+        return "Geçmiş"
+    }
+
+    private var moduleScanText: String? {
+        guard !app.moduleResults.isEmpty else { return nil }
+        var lines = ["OBDeep modül taraması" + (app.moduleScanDate.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")]
+        for result in app.moduleResults {
+            let codes = result.codes.map { $0.isEmpty ? "hata yok" : $0.map { "\($0.code) [\(String(format: "%02X", $0.status))]" }.joined(separator: ", ") } ?? "okunamadı"
+            lines.append("\(result.module.code) \(result.module.name): \(codes)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func previousReport(for report: Report) -> Report? {
+        guard let index = app.history.firstIndex(where: { $0.id == report.id }) else { return nil }
+        let older = app.history.dropFirst(index + 1)
+        if report.phase == .afterClear, let id = report.clearID {
+            return older.first { $0.clearID == id && $0.phase == .beforeClear }
+        }
+        return app.vehicle == nil ? nil : older.first
+    }
+
+}
+
+struct ReportView: View {
+    let report: Report
+    let previous: Report?
+
+    /// Stored/pending/permanent map to the same colour language as the module scan.
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "Kalıcı": return .red
+        case "Kayıtlı": return .orange
+        case "Bekleyen": return .yellow
+        default: return .gray
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(LocalizedStringKey(report.label)).font(.headline)
+                Spacer()
+                if let text = report.exportText {
+                    ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel("Raporu paylaş")
+                }
+            }
+
+            HStack(spacing: 7) {
+                ForEach(Report.groups, id: \.self) { group in
+                    let off = report.unavailable.contains(group)
+                    let count = report.codes.filter { $0.status == group }.count
+                    let color = off ? Color.gray : statusColor(group)
+                    HStack(spacing: 5) {
+                        Circle().fill(color).frame(width: 6, height: 6)
+                        Text(LocalizedStringKey(group)).font(.caption.weight(.medium))
+                        Text(off ? "—" : "\(count)")
+                            .font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(color)
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(color.opacity(0.12), in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+
+            if !report.hasResponse {
+                Text("Hiçbir kod grubu doğrulanamadı.").font(.subheadline).foregroundStyle(.secondary)
+            } else if report.codes.isEmpty {
+                Label(report.unavailable.isEmpty ? "ECU arıza kodu bildirmedi." : "Yanıt veren gruplarda arıza kodu dönmedi.",
+                      systemImage: "checkmark.seal.fill")
+                    .font(.subheadline).foregroundStyle(.green)
+            }
+
+            if let previous {
+                let change = report.changes(since: previous)
+                if !change.added.isEmpty || !change.absent.isEmpty {
+                    Divider()
+                    Text("Önceki taramaya göre").font(.subheadline.bold())
+                    ForEach(change.added) { diffRow($0, icon: "plus.circle.fill", color: .orange, note: "Yeni görüldü") }
+                    ForEach(change.absent) { diffRow($0, icon: "minus.circle.fill", color: .green, note: "Bu taramada dönmedi") }
+                }
+            }
+
+            ForEach(report.codes) { codeCard($0) }
+
+            if !report.unavailable.isEmpty {
+                Text("Yanıt alınamayan gruplar: \(report.unavailable.joined(separator: ", "))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if report.freezeCode != nil || !(report.freezeReadings?.isEmpty ?? true) { freezeBlock }
+
+            if let monitors = report.monitors, !monitors.isEmpty { readinessBlock(monitors) }
+        }.panel()
+    }
+
+    /// One DTC as a compact tinted card: colour dot, code, status and family, with the description under it.
+    private func codeCard(_ item: DiagnosticCode) -> some View {
+        let color = statusColor(item.status)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(verbatim: item.code).font(.system(.subheadline, design: .monospaced).weight(.bold))
+                Text(LocalizedStringKey(item.status)).font(.caption2.weight(.medium)).foregroundStyle(color)
+                Spacer()
+                Text(verbatim: item.category).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(LocalizedStringKey(item.title)).font(.caption).foregroundStyle(.secondary).padding(.leading, 15)
+        }
+        .padding(.vertical, 8).padding(.horizontal, 11)
+        .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(color.opacity(0.16), lineWidth: 1))
+    }
+
+    private func diffRow(_ item: DiagnosticCode, icon: String, color: Color, note: LocalizedStringKey) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.caption).foregroundStyle(color)
+            Text(verbatim: item.code).font(.caption.monospaced().weight(.semibold))
+            Text(note).font(.caption2).foregroundStyle(.secondary)
+            Spacer()
+            Text(LocalizedStringKey(item.status)).font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private var freezeBlock: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: "camera.viewfinder").font(.caption).foregroundStyle(.secondary)
+                Text("Freeze Frame").font(.caption.weight(.semibold))
+                if let freeze = report.freezeCode {
+                    Text(verbatim: freeze).font(.caption.monospaced().weight(.bold)).foregroundStyle(.orange)
+                }
+                Spacer()
+            }
+            if let readings = report.freezeReadings, !readings.isEmpty {
+                HStack(spacing: 7) {
+                    ForEach(readings) { item in
+                        VStack(spacing: 1) {
+                            Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.unit)")
+                                .font(.caption.monospacedDigit().weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(verbatim: item.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func readinessBlock(_ monitors: [String: Bool]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Emisyon hazırlığı").font(.subheadline.bold())
+            ForEach(monitors.keys.sorted(), id: \.self) { name in
+                let ready = monitors[name] == true
+                HStack(spacing: 8) {
+                    Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .font(.caption).foregroundStyle(ready ? .green : .orange)
+                    Text(LocalizedStringKey(name)).font(.caption)
+                    Spacer()
+                    Text(ready ? "Hazır" : "Hazır değil").font(.caption.weight(.medium)).foregroundStyle(ready ? .green : .orange)
+                }
+            }
+        }
+    }
+}
