@@ -207,8 +207,7 @@ enum UDS {
     /// `service` is 0x62 for a read reply, 0x6E for a write reply; `did` is the 2-byte identifier.
     static func payload(_ raw: String, service: UInt8, did: String) throws -> [UInt8] {
         guard let identifier = ELM.hex(did), identifier.count == 2 else { throw OBDError.invalid }
-        for line in ELM.rows(raw, request: "") {
-            guard let bytes = ELM.hex(line) else { continue }
+        for bytes in messages(raw) {
             if bytes.count >= 3 && bytes[0] == 0x7F {
                 if bytes[2] == 0x78 { continue } // response pending: the real answer follows
                 throw OBDError.rejected(reason(bytes[2]))
@@ -224,6 +223,36 @@ enum UDS {
         bytes.map { String(format: "%02X", $0) }.joined()
     }
 
+    /// Every UDS message in an ELM reply, with multi-frame ISO-TP answers reassembled. With CAN auto-formatting
+    /// and headers off, a long answer (e.g. 62 06 00 + long coding) arrives as a length line ("01B") followed by
+    /// numbered frames ("0:620600…", "1:…"); single-frame answers are plain hex lines.
+    static func messages(_ raw: String) -> [[UInt8]] {
+        var output: [[UInt8]] = []
+        var assembled: [UInt8] = []
+        var announced: Int?
+        for line in ELM.rows(raw, request: "") {
+            let pieces = line.split(separator: ":", omittingEmptySubsequences: false)
+            if pieces.count == 2, let length = announced, let values = ELM.hex(String(pieces[1])) {
+                assembled += values
+                if assembled.count >= length {
+                    output.append(Array(assembled.prefix(length)))
+                    assembled = []
+                    announced = nil
+                }
+                continue
+            }
+            if line.count == 3, let length = Int(line, radix: 16), length > 7 {
+                if !assembled.isEmpty { output.append(assembled) }
+                announced = length
+                assembled = []
+                continue
+            }
+            if let bytes = ELM.hex(line) { output.append(bytes) }
+        }
+        if !assembled.isEmpty { output.append(assembled) } // truncated answer: keep what arrived
+        return output
+    }
+
     /// Bytes as an ELM request, e.g. [0x27, 0x04, 0xAB] -> "27 04 AB".
     static func request(_ bytes: [UInt8]) -> String {
         bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
@@ -231,8 +260,7 @@ enum UDS {
 
     /// The negative response code for `service` (7F <service> <code>) in a reply, skipping "response pending" (0x78).
     static func negative(_ raw: String, service: UInt8) -> UInt8? {
-        for line in ELM.rows(raw, request: "") {
-            guard let bytes = ELM.hex(line), bytes.count >= 3, bytes[0] == 0x7F, bytes[1] == service, bytes[2] != 0x78 else { continue }
+        for bytes in messages(raw) where bytes.count >= 3 && bytes[0] == 0x7F && bytes[1] == service && bytes[2] != 0x78 {
             return bytes[2]
         }
         return nil
@@ -240,8 +268,7 @@ enum UDS {
 
     /// Data of a positive SecurityAccess (0x27) reply for `level`: the seed after "67 <level>", empty for a send-key reply.
     static func security(_ raw: String, level: UInt8) -> [UInt8]? {
-        for line in ELM.rows(raw, request: "") {
-            guard let bytes = ELM.hex(line), bytes.count >= 2, bytes[0] == 0x67, bytes[1] == level else { continue }
+        for bytes in messages(raw) where bytes.count >= 2 && bytes[0] == 0x67 && bytes[1] == level {
             return Array(bytes.dropFirst(2))
         }
         return nil

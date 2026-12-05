@@ -709,6 +709,13 @@ final class Session: ObservableObject {
         return true
     }
 
+    /// Back to the default session and functional addressing for live data (as otosinyal: 10 01, then reset).
+    private func endCodingSession() async {
+        for command in ["10 01", "ATFCSM 0", "ATCRA", "ATSH 7DF"] {
+            _ = try? await adapter.command(command, seconds: 3)
+        }
+    }
+
     /// Sets the module request/response header for the duration of `work`, then restores functional addressing.
     private func codingSession<T>(module: CodingModule, _ work: () async throws -> T) async throws -> T {
         guard connected else { throw OBDError.disconnected }
@@ -724,6 +731,12 @@ final class Session: ObservableObject {
         _ = try await adapter.command("ATSH " + address, seconds: 3)
         if let response = module.response?.filter(\.isHexDigit), response.count == 3 {
             _ = try await adapter.command("ATCRA " + response, seconds: 3)
+        }
+        // As otosinyal: long messages and CAN auto-formatting on, and ISO-TP flow control sent to the module's own
+        // request ID (VAG pairs like 70E/778 are not the ELM's default "response − 8"), so long-coding reads and
+        // writes travel in full.
+        for setting in ["ATAL", "ATCAF1", "ATFCSH " + address, "ATFCSD 30 00 00", "ATFCSM 1"] {
+            _ = try? await adapter.command(setting, seconds: 3)
         }
         // Many ECUs accept WriteDataByIdentifier only after an extended diagnostic session (UDS 0x10 0x03).
         // Best-effort: a module that is happy in the default session may reject this, which is fine.
@@ -744,12 +757,10 @@ final class Session: ObservableObject {
         do { result = try await work() }
         catch {
             adapter.note("✗ \(error.localizedDescription)")
-            _ = try? await adapter.command("ATCRA", seconds: 3)
-            _ = try? await adapter.command("ATSH 7DF", seconds: 3)
+            await endCodingSession()
             throw error
         }
-        _ = try? await adapter.command("ATCRA", seconds: 3)
-        _ = try? await adapter.command("ATSH 7DF", seconds: 3)
+        await endCodingSession()
         return result
     }
 }

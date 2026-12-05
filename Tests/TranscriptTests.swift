@@ -142,6 +142,16 @@ final class UDSTests: XCTestCase {
         XCTAssertNil(UDS.negative("7F 27 78\r67 03 00 00 00 01\r>", service: 0x27))
     }
 
+    func testMultiFrameReadIsReassembled() throws {
+        // 22 06 00 on a VAG BCM: 27 bytes of long coding arrive as ISO-TP frames (CAF on, headers off).
+        let raw = "01E\r0:620600010203\r1:0405060708090A\r2:0B0C0D0E0F1011\r3:12131415161718\r4:191A1BAAAAAAAA\r\r>"
+        let data = try UDS.payload(raw, service: 0x62, did: "0600")
+        XCTAssertEqual(data.count, 27)
+        XCTAssertEqual(data.first, 0x01)
+        XCTAssertEqual(data.last, 0x1B)
+        XCTAssertEqual(UDS.messages("7F 22 78\r01E\r0:620600010203\r>").first, [0x7F, 0x22, 0x78])
+    }
+
     func testLoginKeyIsSeedPlusCode() {
         // Seed 3E F2 6B 40 with login 70000 (0x11170): key 3E F3 7C B0, as VCDS accepts it.
         XCTAssertEqual(UDS.loginKey(seed: [0x3E, 0xF2, 0x6B, 0x40], code: 70000), [0x3E, 0xF3, 0x7C, 0xB0])
