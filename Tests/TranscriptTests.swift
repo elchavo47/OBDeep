@@ -152,6 +152,17 @@ final class UDSTests: XCTestCase {
         XCTAssertEqual(UDS.messages("7F 22 78\r01E\r0:620600010203\r>").first, [0x7F, 0x22, 0x78])
     }
 
+    func testUDSTroubleCodes() throws {
+        // 59 02 FF, then 90 9C 15 = B109C15 (confirmed + failed) and 52 34 00 = C123400 (pending): VCDS-style codes and status.
+        let codes = try XCTUnwrap(UDS.troubleCodes("00B\r0:5902FF909C1509\r1:52340004AAAAAA\r\r>"))
+        XCTAssertEqual(codes.map(\.code), ["B109C15", "C123400"])
+        XCTAssertTrue(codes[0].confirmed && codes[0].active)
+        XCTAssertTrue(codes[1].pending && !codes[1].confirmed)
+        XCTAssertEqual(UDS.troubleCodes("5902FF\r>")?.count, 0, "module answered, no codes")
+        XCTAssertNil(UDS.troubleCodes("NO DATA\r>"))
+        XCTAssertNil(UDS.troubleCodes("7F 19 11\r>"))
+    }
+
     func testLoginKeyIsSeedPlusCode() {
         // Seed 3E F2 6B 40 with login 70000 (0x11170): key 3E F3 7C B0, as VCDS accepts it.
         XCTAssertEqual(UDS.loginKey(seed: [0x3E, 0xF2, 0x6B, 0x40], code: 70000), [0x3E, 0xF3, 0x7C, 0xB0])

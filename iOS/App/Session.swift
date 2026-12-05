@@ -21,6 +21,10 @@ final class Session: ObservableObject {
     @Published private(set) var lastLatency = 0
     @Published private(set) var stage = 0
     @Published private(set) var scanTitle: String?
+    /// VAG module scan (UDS 19 02 on every known address): modules that answered, with their trouble codes.
+    @Published private(set) var moduleResults: [ModuleScanResult] = []
+    @Published private(set) var moduleProgress: (done: Int, total: Int, name: String)?
+    @Published private(set) var moduleScanDate: Date?
     private var saveError: Error?
     @Published private(set) var voltage: Double?
     @Published private(set) var report: Report?
@@ -264,6 +268,7 @@ final class Session: ObservableObject {
         if clearInProgress { message = "Silme sonucu belirsiz. Bağlantıyı doğrulayıp yeniden tara." }
         clearInProgress = false
         scanTitle = nil
+        moduleProgress = nil
         epoch = UUID()
         job?.cancel()
         poller?.cancel()
@@ -470,6 +475,58 @@ final class Session: ObservableObject {
     }
 
     func cancelDiagnostics() { cancelScan = true }
+
+    struct ModuleScanResult: Identifiable {
+        let module: VAGModule
+        /// nil when the module answered but refused 19 02 (e.g. needs another session).
+        let codes: [UDSTroubleCode]?
+        var id: String { module.code }
+    }
+
+    /// True for the brands whose modules sit on VAG UDS addresses.
+    var isVAG: Bool {
+        let brand = (vehicle?.brand ?? "").lowercased()
+        return ["volkswagen", "vw", "audi", "seat", "cupra", "skoda", "škoda", "porsche"].contains { brand.contains($0) }
+    }
+
+    /// Asks every VAG module for its stored trouble codes (UDS 19 02 FF, read-only: no session change, no clearing),
+    /// as VCDS/OBDeleven-style apps do. Live polling pauses meanwhile.
+    func scanModules() {
+        guard connected, !working else { return }
+        let token = epoch
+        let currentPoller = poller
+        currentPoller?.cancel()
+        working = true
+        cancelScan = false
+        moduleResults = []
+        moduleProgress = (0, VAGModule.all.count, "")
+        job = Task {
+            await currentPoller?.value
+            for setting in ["ATAL", "ATCAF1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
+            var found: [ModuleScanResult] = []
+            for (index, module) in VAGModule.all.enumerated() {
+                guard token == epoch, !cancelScan, !Task.isCancelled else { break }
+                moduleProgress = (index, VAGModule.all.count, module.name)
+                _ = try? await adapter.command("ATSH " + module.request, seconds: 3)
+                _ = try? await adapter.command("ATCRA " + module.response, seconds: 3)
+                _ = try? await adapter.command("ATFCSH " + module.request, seconds: 3)
+                guard let raw = try? await adapter.command("19 02 FF", seconds: 4) else { continue }
+                if let codes = UDS.troubleCodes(raw) {
+                    found.append(ModuleScanResult(module: module, codes: codes))
+                } else if UDS.negative(raw, service: 0x19) != nil {
+                    found.append(ModuleScanResult(module: module, codes: nil))
+                }
+                moduleResults = found
+            }
+            for command in ["ATFCSM 0", "ATCRA", "ATSH 7DF"] { _ = try? await adapter.command(command, seconds: 3) }
+            guard token == epoch else { return }
+            moduleResults = found
+            moduleScanDate = Date()
+            moduleProgress = nil
+            working = false
+            startPolling(token)
+        }
+    }
 
     // MARK: Demo mode
 

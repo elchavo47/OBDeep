@@ -554,6 +554,7 @@ struct DiagnosticsScreen: View {
                     }.disabled(!(app.connected || app.demo) || app.working)
                 }
             }.panel()
+            if app.isVAG || !app.moduleResults.isEmpty { moduleScanPanel }
             if let report = app.report { ReportView(report: report, previous: previousReport(for: report)) }
             if !app.history.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
@@ -590,6 +591,75 @@ struct DiagnosticsScreen: View {
                 ScrollView { ReportView(report: report, previous: previousReport(for: report)).padding() }.navigationTitle("Tarama sonucu")
             }
         }
+    }
+
+    /// VAG: every control module asked for its own trouble codes (ABS, climate, central electronics, …).
+    private var moduleScanPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Tüm modüller", systemImage: "square.stack.3d.up.fill").font(.headline)
+            if let progress = app.moduleProgress {
+                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                HStack {
+                    Text(verbatim: "\(progress.done)/\(progress.total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if !progress.name.isEmpty { Text(LocalizedStringKey(progress.name)).font(.caption).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption)
+                }
+            } else {
+                Text("Motor, ABS, klima, merkezi elektronik ve diğer bütün modüllerin hata kodlarını tek tek okur.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Modülleri tara") { app.feedback(); app.scanModules() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!app.connected || app.working)
+            }
+            if !app.moduleResults.isEmpty {
+                let faulty = app.moduleResults.filter { !($0.codes ?? []).isEmpty }.count
+                Text("\(app.moduleResults.count) modül yanıt verdi · \(faulty) modülde hata var").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(app.moduleResults) { result in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(verbatim: result.module.code).font(.caption.monospaced().weight(.bold))
+                                .padding(.horizontal, 6).padding(.vertical, 2).background(.quaternary, in: Capsule())
+                            Text(LocalizedStringKey(result.module.name)).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if let codes = result.codes {
+                                if codes.isEmpty {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                } else {
+                                    Text("\(codes.count) kod").font(.caption.weight(.bold)).foregroundStyle(.orange)
+                                }
+                            } else {
+                                Text("Okunamadı").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        ForEach(result.codes ?? [], id: \.code) { code in
+                            HStack(spacing: 8) {
+                                Text(verbatim: code.code).font(.subheadline.monospaced().weight(.semibold))
+                                Text(LocalizedStringKey(code.confirmed ? "Kayıtlı" : (code.pending ? "Bekleyen" : "Geçmiş")))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if code.active { Text("Aktif").font(.caption.weight(.bold)).foregroundStyle(.orange) }
+                            }
+                            .padding(.leading, 4)
+                        }
+                    }
+                    .padding(10)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                if let text = moduleScanText {
+                    ShareLink(item: text) { Label("Sonucu paylaş", systemImage: "square.and.arrow.up").font(.subheadline) }
+                }
+            }
+        }.panel()
+    }
+
+    private var moduleScanText: String? {
+        guard !app.moduleResults.isEmpty else { return nil }
+        var lines = ["OBDeep modül taraması" + (app.moduleScanDate.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")]
+        for result in app.moduleResults {
+            let codes = result.codes.map { $0.isEmpty ? "hata yok" : $0.map { "\($0.code) [\(String(format: "%02X", $0.status))]" }.joined(separator: ", ") } ?? "okunamadı"
+            lines.append("\(result.module.code) \(result.module.name): \(codes)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func previousReport(for report: Report) -> Report? {
