@@ -417,7 +417,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         return try await withCheckedThrowingContinuation { continuation in
             pending = continuation
             response.removeAll(keepingCapacity: true)
-            armTimeout(seconds: seconds)
+            armCommandTimeout(seconds: seconds)
             let data = Data((request + "\r").utf8)
             if let tcp {
                 tcp.send(content: data, completion: .contentProcessed { [weak self, weak tcp] error in
@@ -451,6 +451,26 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         opening = nil
         timeout?.cancel()
         continuation.resume()
+    }
+
+    /// A command that gets no prompt in time does not tear the link down (as in otosinyal): it returns what
+    /// arrived so far, or throws `.timeout` when nothing came. Only opening a link closes on timeout.
+    private func armCommandTimeout(seconds: UInt64) {
+        timeout?.cancel()
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) }
+            catch { return }
+            self?.expireCommand()
+        }
+    }
+
+    private func expireCommand() {
+        guard let continuation = pending else { return }
+        pending = nil
+        let partial = String(decoding: response, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        response.removeAll(keepingCapacity: true)
+        if partial.isEmpty { continuation.resume(throwing: OBDError.timeout) }
+        else { continuation.resume(returning: partial) }
     }
 
     private func armTimeout(seconds: UInt64) {

@@ -176,29 +176,46 @@ final class Session: ObservableObject {
     /// ELM327 setup that also works with cheap clones: the first command after connecting is often lost,
     /// ATZ can answer with any banner ("OBDII v1.5", "Vgate", nothing at all) and v1.x clones answer "?"
     /// to ATS0/ATL0. Only echo-off and the protocol must succeed.
+    /// ELM start-up, same sequence as otosinyal's runHandshake: ATZ, a pause for BLE bridges, quiet settings
+    /// (unsupported ones are tolerated), automatic protocol search with a real 0100 probe, then the standard
+    /// protocols one by one for clones whose ATSP0 search is broken. Headers stay off (ATH0): our decoder reads
+    /// header-less replies.
     private func handshake(_ token: UUID) async throws {
-        // Wake the link and clear half-typed input; ignore whatever comes back.
-        _ = try? await adapter.command("", seconds: 2)
+        let reset = (try? await adapter.command("ATZ", seconds: 7)) ?? ""
         try check(token)
-        var reset = (try? await adapter.command("ATZ", seconds: 6)) ?? ""
+        guard !reset.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !reset.contains("?") else { throw OBDError.timeout }
+        // ATZ restarts the ELM; on BLE bridges a command sent right after it is often lost.
+        try await Task.sleep(nanoseconds: 900_000_000)
         try check(token)
-        if reset.isEmpty { reset = (try? await adapter.command("ATWS", seconds: 4)) ?? "" }
-        try check(token)
-        // Clones need a moment after a reset before they take the next command.
-        try await Task.sleep(nanoseconds: 700_000_000)
-        try check(token)
-        var echoOff = false
-        for _ in 0..<3 where !echoOff {
-            echoOff = ELM.rows((try? await adapter.command("ATE0", seconds: 3)) ?? "", request: "ATE0").contains("OK")
+        for command in ["ATE0", "ATL0", "ATS0", "ATH0"] {
+            _ = try? await adapter.command(command, seconds: 5)
             try check(token)
         }
-        guard echoOff else { throw reset.isEmpty ? OBDError.timeout : OBDError.unsupported }
-        for command in ["ATL0", "ATS0", "ATH0", "ATAT1"] {
-            _ = try? await adapter.command(command, seconds: 3)
+        if let fixed = garage.preferences.protocolOverride {
+            _ = try? await adapter.command("ATSP" + fixed, seconds: 5)
+            try check(token)
+            guard await probeECU(seconds: 20) else { throw OBDError.noData }
+            return
+        }
+        _ = try? await adapter.command("ATSP0", seconds: 5)
+        try check(token)
+        if await probeECU(seconds: 20) { return }
+        try check(token)
+        for code in ["6", "7", "8", "9", "5", "4", "3", "2", "1"] {
+            let answer = (try? await adapter.command("ATSP" + code, seconds: 5)) ?? ""
+            try check(token)
+            if answer.contains("?") { continue }
+            try await Task.sleep(nanoseconds: 350_000_000)
+            if await probeECU(seconds: 10) { return }
             try check(token)
         }
-        let selection = "ATSP" + (garage.preferences.protocolOverride ?? "0")
-        guard ELM.rows(try await adapter.command(selection, seconds: 3), request: selection).contains("OK") else { throw OBDError.invalid }
+        throw OBDError.noData
+    }
+
+    /// True when the car answers Mode 01 PID 00 (41 00 …) on the selected protocol.
+    private func probeECU(seconds: UInt64) async -> Bool {
+        guard let raw = try? await adapter.command("0100", seconds: seconds) else { return false }
+        return !((try? ELM.payloads(raw, request: "0100", prefix: [0x41, 0x00])) ?? []).isEmpty
     }
 
     func readVIN() async throws -> String {
