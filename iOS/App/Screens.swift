@@ -990,7 +990,10 @@ struct FeatureWriteSheet: View {
     /// The current setting in plain words (the matching option's label), never the raw data block — the hex stays in
     /// the coding log for anyone who wants it.
     private var currentText: String {
-        guard !current.isEmpty, let on = feature.isOn(in: current) else { return "—" }
+        guard !current.isEmpty else { return "—" }
+        // Only an on/off toggle can be mapped from the data block the app holds; a multi-value enum can't be (the
+        // byte index lives on the server), so show "—" rather than a label that contradicts the options.
+        guard feature.options.isEmpty, let on = feature.isOn(in: current) else { return "—" }
         let value = on ? feature.valueOn : feature.valueOff
         return options.first(where: { $0.value == value })?.label ?? (on ? "Açık" : "Kapalı")
     }
@@ -1005,7 +1008,12 @@ struct FeatureWriteSheet: View {
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
         do {
             current = try await app.codingRead(module: module, read: read, did: did)
-            if choice.isEmpty { choice = feature.isOn(in: current) == true ? (feature.valueOff ?? options.first?.value ?? "") : (feature.valueOn ?? options.last?.value ?? "") }
+            if choice.isEmpty {
+                // Default to a value that is actually one of the offered options, so the picker shows a real
+                // selection and the server never rejects it. Only an on/off toggle can be seeded from the reading.
+                let toggle = feature.options.isEmpty ? (feature.isOn(in: current) == true ? feature.valueOff : feature.valueOn) : nil
+                choice = toggle ?? options.first?.value ?? ""
+            }
             phase = .ready
         } catch { fail(error.localizedDescription) }
     }

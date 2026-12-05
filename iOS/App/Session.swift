@@ -41,6 +41,7 @@ final class Session: ObservableObject {
     let codingAccount = CodingAccount()
     private let store: URL
     private var poller: Task<Void, Never>?
+    private var codingActive = false // serialises codingSession so overlapping adapter commands don't throw busy
     private var job: Task<Void, Never>?
     private var epoch = UUID()
     private var cancelScan = false
@@ -742,36 +743,51 @@ final class Session: ObservableObject {
         try await codingSession(module: module) {
             var loginOffered = true
             if let login { loginOffered = try await self.securityLogin(code: login) }
+            // Some modules reject a coding write (7F 2E 24, requestSequenceError) unless the block was read in the
+            // same diagnostic session first; re-read it here (the value itself already went to the server).
+            _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
             let reply = try await self.sendCodingWrite(command)
-            switch UDS.negative(reply, service: 0x2E) {
-            case 0x33?:
+            // Only an adapter-side error (ERR/BUFFER FULL/?) on both the firmware and by-hand paths means the adapter
+            // couldn't send the long write; an ECU reply (6E or 7F 2E xx) is handled below, never blamed on the adapter.
+            let up = reply.uppercased()
+            if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
+            if UDS.negative(reply, service: 0x2E) == 0x33 {
                 guard login != nil else { throw CodingAccessError.denied }
                 throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
-            case 0x24?:
-                throw CodingAccessError.slowAdapter // sequence error: the multi-frame write did not arrive in time
-            default:
-                break
             }
-            _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected
+            _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected(reason)
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
         }
     }
 
-    /// Sends a UDS write to the module. A short write (≤7 payload bytes) goes in one command with the ELM's CAN
-    /// auto-formatting on. A long write (e.g. a 20-byte coding block) is framed by hand as ISO-TP First Frame +
-    /// Consecutive Frames with auto-formatting off, because clone adapters (Vgate) reject an over-length single
-    /// command with ERR75. The reply is normalised to a plain 6E/7F line so the caller parses both paths the same.
+    /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. A long write is first handed to the
+    /// adapter whole: with auto-formatting and auto flow control on (set in `codingSession`), the adapter's own
+    /// firmware builds the First Frame, consumes the ECU's flow control and streams the consecutive frames at the
+    /// right timing — the reliable path on capable adapters, and what the reference app uses here. Only if the
+    /// adapter can't (ERR75/?/BUFFER FULL/no reply) do we frame it by hand. Reply normalised to a plain 6E/7F line.
     private func sendCodingWrite(_ command: String) async throws -> String {
         let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
-        guard let frames = UDS.isotpFrames(bytes) else {
-            return try await adapter.command(command, seconds: 8)
-        }
-        // Manual ISO-TP transmit with CAN auto-formatting off. A clone (Vgate) rejects a long single command with
-        // ERR75, and waiting for a reply after each consecutive frame makes them arrive too late — the ECU then
-        // answers 7F 2E 24 (requestSequenceError). So the consecutive frames go out back to back with responses
-        // suppressed (ATR0) — at BLE speed, inside the module's inter-frame window — and responses come back on for
-        // the final frame (the write reply) and at each block-size boundary (the next flow control). All restored after.
+        guard bytes.count > 7 else { return try await adapter.command(command, seconds: 8) }
+        let native = try await adapter.command(command, seconds: 10)
+        if Self.ecuAnswered(native) { return native }
+        return try await sendManualMultiFrame(bytes)
+    }
+
+    /// True when a reply is a real ECU answer to a 0x2E write (a positive 6E or a 7F 2E negative) rather than an
+    /// adapter-side error, so the by-hand fallback is only taken when the adapter genuinely couldn't send the write.
+    private static func ecuAnswered(_ reply: String) -> Bool {
+        let up = reply.uppercased()
+        if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") || up.contains("NO DATA") || up.contains("STOPPED") { return false }
+        if UDS.negative(reply, service: 0x2E) != nil { return true }
+        return UDS.messages(reply).contains { $0.first == 0x6E }
+    }
+
+    /// By-hand ISO-TP transmit with CAN auto-formatting off, for adapters that can't frame a long write themselves.
+    /// The consecutive frames go out back to back with responses suppressed (ATR0) so they stay inside the module's
+    /// inter-frame window; responses come back on for the final frame and at each block-size boundary.
+    private func sendManualMultiFrame(_ bytes: [UInt8]) async throws -> String {
+        guard let frames = UDS.isotpFrames(bytes) else { return try await adapter.command(UDS.request(bytes), seconds: 8) }
         _ = try? await adapter.command("ATCAF0", seconds: 3)
         func restore() async {
             _ = try? await adapter.command("ATR1", seconds: 3)
@@ -844,6 +860,16 @@ final class Session: ObservableObject {
         guard connected else { throw OBDError.disconnected }
         let address = (module.address ?? "").filter(\.isHexDigit)
         guard address.count == 3 else { throw OBDError.unsupported } // 11-bit ISO 15765-4; 29-bit needs on-car work
+        // One coding session at a time: the screen can open identity, read and write tasks together, and overlapping
+        // adapter commands throw "busy". Wait for any running session to finish (no suspension between the check and
+        // the claim, so on the main actor this can't double-claim).
+        while codingActive {
+            try await Task.sleep(nanoseconds: 120_000_000)
+            try Task.checkCancellation()
+            guard connected else { throw OBDError.disconnected }
+        }
+        codingActive = true
+        defer { codingActive = false }
         poller?.cancel()
         adapter.recording = true
         adapter.note("— Modül \(module.name) · adres \(address)→\(module.response ?? "?")")
@@ -858,7 +884,7 @@ final class Session: ObservableObject {
         // As otosinyal: long messages and CAN auto-formatting on, and ISO-TP flow control sent to the module's own
         // request ID (VAG pairs like 70E/778 are not the ELM's default "response − 8"), so long-coding reads and
         // writes travel in full.
-        for setting in ["ATAL", "ATCAF1", "ATFCSH " + address, "ATFCSD 30 00 00", "ATFCSM 1"] {
+        for setting in ["ATAL", "ATCAF1", "ATCFC1", "ATFCSH " + address, "ATFCSD 30 00 00", "ATFCSM 1"] {
             _ = try? await adapter.command(setting, seconds: 3)
         }
         // Many ECUs accept WriteDataByIdentifier only after an extended diagnostic session (UDS 0x10 0x03).

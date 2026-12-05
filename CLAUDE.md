@@ -68,13 +68,18 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   encrypted; the app writes it and reports the re-read (`Coding::result`). Safety-critical modules (airbag, ABS/ESP,
   steering — `Coding::SAFETY`) stay read-only. Preconditions (stationary, ignition on/engine off, battery voltage)
   are enforced server-side and in `Session.codingReadiness`. Don't widen SAFETY or drop the backup/verify steps.
-- **Long writes are framed by hand, and fast.** A 2E payload over 7 bytes is sent as ISO-TP First Frame +
-  Consecutive Frames with CAN auto-formatting off (`Session.sendCodingWrite` → `UDS.isotpFrames`/`flowControl`/
-  `singleFrame`), because clone adapters (Vgate) answer an over-length single command with `ERR75`. The consecutive
-  frames must go out back to back: responses are suppressed with `ATR0` for all but the last frame (and block-size
-  boundaries), or the frames arrive too slowly and the ECU answers `7F 2E 24` (requestSequenceError) — surfaced as
-  `CodingAccessError.slowAdapter` ("use a faster adapter"). Short writes stay on `ATCAF1`. All UDS NRCs have Turkish
-  text in `UDS.reason`.
+- **Long writes: adapter firmware first, by hand only as fallback.** `Session.sendCodingWrite` hands a 2E payload
+  over 7 bytes to the adapter whole, with `ATCAF1`+`ATCFC1` (set in `codingSession`), so the adapter's firmware
+  streams the ISO-TP consecutive frames at the right timing — the reliable path, matching CarCoding. Only if the
+  adapter errors (`ERR75`/`?`/`BUFFER FULL`/no reply → `ecuAnswered` false) does `sendManualMultiFrame` frame it
+  itself (`ATCAF0`, consecutive frames back to back with `ATR0`). An adapter-side error on both paths → surfaced as
+  `CodingAccessError.slowAdapter`; an ECU reply (6E / 7F 2E xx) is never blamed on the adapter. `codingWrite` re-reads
+  the block in-session before the 2E (some modules answer `7F 2E 24` without it). All UDS NRCs have Turkish text in
+  `UDS.reason`.
+- **One coding session at a time.** `codingSession` serialises on `codingActive` (the screen can run identity, read
+  and write tasks together; overlapping adapter commands throw busy). The write sheet derives the current label and
+  the default choice from the feature's own options, never from `valueOn/valueOff` when an options list is present
+  (else the shown value and the picker disagree and the server rejects the value).
 - **Unverified writes are gated.** `Coding::prepare`/`module` allow a write only for a feature the car's module
   variant confirms (fit `match` or `verified`); `unknown`/`other` return `409 unverified_profile` and show read-only,
   unless the panel's `allow_unverified_writes` is on (default off). The app sends the part/dataset it read (F187/F19E)
