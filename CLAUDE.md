@@ -7,9 +7,19 @@ Human docs are Turkish; keep README/docs in Turkish, code and this file in Engli
 ## Map
 
 ```
-iOS/App/            SwiftUI app. Biggest: Screens.swift, Session.swift, Adapter.swift (BLE/Wi-Fi/MFi)
-  CodingScreen.swift coding tab: maintenance card, account card, sign-in/sign-up; CodingAccount (CodingAPI.swift)
+iOS/App/            SwiftUI app. Biggest: CodingAPI.swift, Adapter.swift (BLE/Wi-Fi/MFi), OBD.swift
+  Session.swift     app state: core + connection. Split by concern into
+                    Session+Diagnostics.swift (DTC + module scan, demo, ModuleScanResult type) and
+                    Session+Coding.swift (coding write engine + CodingConditions/AccessError/Readiness types).
+                    Was private-heavy; its members are internal so the extensions can reach them.
+  (screens)         one file per screen, all SwiftUI: AdapterScreen.swift, SettingsScreen.swift,
+                    VehicleEditor.swift, DiagnosticsScreen.swift (+ ReportView), Dashboard.swift;
+                    Components.swift = shared SignalBars/FieldBox/FitBadge. (Screens.swift no longer exists.)
+  CodingScreen.swift coding tab: maintenance + account cards, sign-in/sign-up. Account cards in
+                    CodingAccountViews.swift (ServiceNoticeCard/AccountCard/AuthCard); per-module write UI in
+                    CodingModuleViews.swift (ModuleFeaturesView/FeatureWriteSheet); CodingAccount (CodingAPI.swift)
                     re-syncs /status + /account on tab open, foreground and a timer
+  CodingAPI.swift   API client + CodingAccount; the Decodable catalogue models are in CodingModels.swift
   OBD.swift         ELM/OBD decoder + UDS (0x22/0x2E) ┐ core `OBDeepCore`
   Garage.swift      vehicle profiles ┘ (Foundation only, built + tested on Linux)
   *.lproj/          en + tr strings, keys must match
@@ -108,7 +118,7 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
 ## How to work here (token hygiene)
 
 1. **Search, then read a range.** Use Grep/Glob to find the symbol, then Read with `offset`/`limit`.
-   Never read a whole file over ~200 lines (MainActivity.java, Screens.swift, Session.swift, app.py, coding.py).
+   Never read a whole file over ~200 lines (MainActivity.java, CodingAPI.swift, Adapter.swift, CodingAccountViews.swift, app.py, coding.py).
 2. **Never open** build output, `.gradle/`, `.build/`, `.venv/`, `__pycache__/`, `*.sqlite3`, `.env`,
    images (`*.png`, `*.webp`), or `.git/`. Read access to most of these is denied in `.claude/settings.json`.
 3. **Broad exploration goes to a subagent** (`scout`, Haiku): codebase sweeps, "where is X used",
