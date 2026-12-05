@@ -1,0 +1,57 @@
+# Coding / DTC internals
+
+Detailed rules for the coding write engine, the unverified-write gate, global search and the DTC
+scan. CLAUDE.md keeps only the invariants and points here; read this when the task touches
+`Session.swift` coding, `CodingAPI.swift`, `Coding.php`, or the DTC scan.
+
+## Long writes: adapter firmware first, by hand only as fallback
+
+`Session.sendCodingWrite` hands a 2E payload over 7 bytes to the adapter whole, with `ATCAF1`+`ATCFC1`
+(set in `codingSession`), so the adapter's firmware streams the ISO-TP consecutive frames at the right
+timing — the reliable path, matching CarCoding (`pcisizCokCerceveYuku` = payload without PCI). Only if the
+adapter errors (`ERR75`/`?`/`BUFFER FULL`/no reply → `ecuAnswered` false) does `sendManualMultiFrame` frame
+it itself (`ATCAF0`+`ATFCSM0`, consecutive frames back to back with `ATR0` so they stay inside the module's
+inter-frame window, honouring the flow control's CTS/BS/overflow). An adapter-side error on both paths →
+`CodingAccessError.slowAdapter`; an ECU reply (6E / 7F 2E xx) is never blamed on the adapter.
+
+`codingWrite` re-reads the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often
+transient on multi-frame), retries once from a fresh extended session — the pattern CarCoding uses
+(`writeDidRetry`). All UDS NRCs have Turkish text in `UDS.reason`.
+
+**Not yet ported from CarCoding (Hermes v96 decompile), biggest first:** STN `STPX`/`STCSEGT1` hardware
+segmentation (the fast, reliable path on STN adapters), native-ATCFC1 vs manual adapter-capability
+detection + per-adapter quirk table (`slowFlowControl`, `noATCFC1`, `slowATZ`), periodic TesterPresent
+(`02 3E 00`) keepalive on long ops, BMW E-series XOR coding checksum, SA2 seed/key algorithm, and transports
+beyond BLE ELM (J2534, MVCI/ISO 22900, ENET/DoIP) and protocols (KWP/ISO 14230, TP2.0, K-line).
+
+## Sessions and the write sheet
+
+`codingSession` serialises on `codingActive` (the screen can run identity, read and write tasks together;
+overlapping adapter commands throw busy). The write sheet derives the current label and the default choice
+from the feature's own options, never from `valueOn/valueOff` when an options list is present (else the shown
+value and the picker disagree and the server rejects the value).
+
+Token refresh is **not** coalesced: two concurrent `/auth/refresh` calls rotate the refresh token at once and
+the server revokes the session ("session ended for your security"); this occasional logout is left in on
+purpose. A far-future `premium_until` (>50y, the server's "never expires" sentinel) shows as "Sınırsız".
+
+## Unverified writes are gated
+
+`Coding::prepare`/`module` allow a write only for a feature the car's module variant confirms (fit `match` or
+`verified`); `unknown`/`other` return `409 unverified_profile` and show read-only, unless the panel's
+`allow_unverified_writes` is on (default off). The app sends the part/dataset it read (F187/F19E) to `prepare`.
+Map new `prepare` errors in `CodingAPI.request` — don't collapse them into `ClientError.response`.
+
+## Global feature search
+
+`Coding::search` (`POST /api/v1/coding/search`, stage `search`) scans every module of a generation and returns
+`{module, feature}` matches by feature label/category, Turkish-folded (`Coding::fold`: case + diacritics). The
+app (`CodingScreen`) searches modules and features together from one box, debounced; a feature hit opens
+`FeatureWriteSheet` directly. Fit here is DB-based (no per-module identity); the real gate runs at prepare.
+
+## DTC scan shows faults only
+
+`UDS.troubleCodes` reads `19 02 FF` (all DTCs) but keeps only real faults (`status & 0x2F`:
+testFailed/pending/confirmed/failedSinceClear); status 0x10 (testNotCompletedSinceLastClear) is a module's
+monitored-but-not-failed DTC, not a fault, and is dropped — else a BCM lists hundreds of phantom codes.
+`DiagnosticsScreen` shows only faulty modules as cards; clean and non-responding ones collapse to one line.

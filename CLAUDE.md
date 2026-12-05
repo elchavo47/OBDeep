@@ -34,7 +34,7 @@ server/             PHP 8.1+ / MySQL server 3.x (web root = server/; same layout
   tests/            run.php (API, SQLite), panel.php (end-to-end via php -S; OBDEEP_TEST_MYSQL for real MySQL)
 backend/            legacy Python WSGI server, kept until the iOS app talks to server/
 project.yml         XcodeGen source of truth for the Xcode project
-docs/               API.md, SECURITY.md, TESTS.md (read only when the task touches them)
+docs/               API.md, SECURITY.md, TESTS.md, CODING.md (read only when the task touches them)
 ```
 
 ## Commands
@@ -68,28 +68,12 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   encrypted; the app writes it and reports the re-read (`Coding::result`). Safety-critical modules (airbag, ABS/ESP,
   steering — `Coding::SAFETY`) stay read-only. Preconditions (stationary, ignition on/engine off, battery voltage)
   are enforced server-side and in `Session.codingReadiness`. Don't widen SAFETY or drop the backup/verify steps.
-- **Long writes: adapter firmware first, by hand only as fallback.** `Session.sendCodingWrite` hands a 2E payload
-  over 7 bytes to the adapter whole, with `ATCAF1`+`ATCFC1` (set in `codingSession`), so the adapter's firmware
-  streams the ISO-TP consecutive frames at the right timing — the reliable path, matching CarCoding. Only if the
-  adapter errors (`ERR75`/`?`/`BUFFER FULL`/no reply → `ecuAnswered` false) does `sendManualMultiFrame` frame it
-  itself (`ATCAF0`, consecutive frames back to back with `ATR0`). An adapter-side error on both paths → surfaced as
-  `CodingAccessError.slowAdapter`; an ECU reply (6E / 7F 2E xx) is never blamed on the adapter. `codingWrite` re-reads
-  the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often transient on multi-frame),
-  retries once from a fresh extended session — the pattern CarCoding uses (`writeDidRetry`). All UDS NRCs have Turkish
-  text in `UDS.reason`. Not yet ported from CarCoding (future): periodic TesterPresent (`02 3E 00`) keepalive on long
-  ops, BMW E-series XOR coding checksum, STN `STPX`/`STCSEGT1` fast segmentation, adapter-quirk table, SA2 seed/key.
-- **One coding session at a time.** `codingSession` serialises on `codingActive` (the screen can run identity, read
-  and write tasks together; overlapping adapter commands throw busy). The write sheet derives the current label and
-  the default choice from the feature's own options, never from `valueOn/valueOff` when an options list is present
-  (else the shown value and the picker disagree and the server rejects the value).
-- **Unverified writes are gated.** `Coding::prepare`/`module` allow a write only for a feature the car's module
-  variant confirms (fit `match` or `verified`); `unknown`/`other` return `409 unverified_profile` and show read-only,
-  unless the panel's `allow_unverified_writes` is on (default off). The app sends the part/dataset it read (F187/F19E)
-  to `prepare`. Map new `prepare` errors in `CodingAPI.request` — don't collapse them into `ClientError.response`.
-- **Global feature search.** `Coding::search` (`POST /api/v1/coding/search`, stage `search`) scans every module of a
-  generation and returns `{module, feature}` matches by feature label/category, Turkish-folded (`Coding::fold`: case
-  + diacritics). The app (`CodingScreen`) searches modules and features together from one box, debounced; a feature
-  hit opens `FeatureWriteSheet` directly. Fit here is DB-based (no per-module identity); the real gate runs at prepare.
+- **Coding write engine, sessions, the unverified-write gate and global search → `docs/CODING.md`.** Invariants that
+  stay here: `Session.sendCodingWrite` sends a long 2E via the adapter firmware (`ATCAF1`+`ATCFC1`), falling back to
+  by-hand ISO-TP (`ATCAF0`) only on an adapter error; `codingWrite` retries once on `7F 2E 24`. A write is
+  server-gated to the car's module variant (fit `match`/`verified`, else `409 unverified_profile`) unless the panel
+  opens unverified writes. Don't collapse new `prepare` errors into `ClientError.response`; a new coding envelope
+  stage goes in both `CodingEnvelope.swift` and the server.
 - The app offers exactly the vehicles of the coding database (no free-text form, no online model lists);
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.
