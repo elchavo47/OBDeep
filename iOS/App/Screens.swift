@@ -613,45 +613,76 @@ struct DiagnosticsScreen: View {
                     .disabled(!app.connected || app.working)
             }
             if !app.moduleResults.isEmpty {
-                let faulty = app.moduleResults.filter { !($0.codes ?? []).isEmpty }.count
-                Text("\(app.moduleResults.count) modül yanıt verdi · \(faulty) modülde hata var").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(app.moduleResults) { result in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(verbatim: result.module.code).font(.caption.monospaced().weight(.bold))
-                                .padding(.horizontal, 6).padding(.vertical, 2).background(.quaternary, in: Capsule())
-                            Group {
-                                if result.module.localized { Text(LocalizedStringKey(result.module.name)) } else { Text(verbatim: result.module.name) }
-                            }.font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Spacer()
-                            if let codes = result.codes {
-                                if codes.isEmpty {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                } else {
-                                    Text("\(codes.count) kod").font(.caption.weight(.bold)).foregroundStyle(.orange)
-                                }
-                            } else {
-                                Text("Okunamadı").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        ForEach(result.codes ?? [], id: \.code) { code in
-                            HStack(spacing: 8) {
-                                Text(verbatim: code.code).font(.subheadline.monospaced().weight(.semibold))
-                                Text(LocalizedStringKey(code.confirmed ? "Kayıtlı" : (code.pending ? "Bekleyen" : "Geçmiş")))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if code.active { Text("Aktif").font(.caption.weight(.bold)).foregroundStyle(.orange) }
-                            }
-                            .padding(.leading, 4)
-                        }
-                    }
-                    .padding(10)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                let faulty = app.moduleResults.filter { !($0.codes ?? []).isEmpty }
+                let unreadable = app.moduleResults.filter { $0.codes == nil }.count
+                let clean = app.moduleResults.count - faulty.count - unreadable
+                HStack(spacing: 8) {
+                    Image(systemName: faulty.isEmpty ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(faulty.isEmpty ? .green : .orange)
+                    Text(faulty.isEmpty ? "\(app.moduleResults.count) modül tarandı · tümü temiz"
+                                        : "\(faulty.count) modülde arıza · \(app.moduleResults.count) modül tarandı")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
                 }
+                ForEach(faulty) { faultyModuleCard($0) }
+                if clean > 0 { scanSummaryLine("checkmark.circle.fill", .green, "\(clean) modül temiz") }
+                if unreadable > 0 { scanSummaryLine("minus.circle", .gray, "\(unreadable) modül yanıt vermedi") }
                 if let text = moduleScanText {
                     ShareLink(item: text) { Label("Sonucu paylaş", systemImage: "square.and.arrow.up").font(.subheadline) }
+                        .padding(.top, 2)
                 }
             }
         }.panel()
+    }
+
+    /// One faulty module as a compact card: the module, a fault count and its codes with a colored status dot each.
+    private func faultyModuleCard(_ result: Session.ModuleScanResult) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text(verbatim: result.module.code).font(.caption2.monospaced().weight(.bold))
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule()).foregroundStyle(.orange)
+                Group {
+                    if result.module.localized { Text(LocalizedStringKey(result.module.name)) } else { Text(verbatim: result.module.name) }
+                }.font(.subheadline.weight(.semibold)).lineLimit(1)
+                Spacer()
+                Text("\(result.codes?.count ?? 0)").font(.caption.weight(.bold)).foregroundStyle(.orange)
+                    .padding(.horizontal, 7).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule())
+            }
+            ForEach(result.codes ?? [], id: \.code) { code in
+                HStack(spacing: 8) {
+                    Circle().fill(dtcColor(code)).frame(width: 7, height: 7)
+                    Text(verbatim: code.code).font(.footnote.monospaced().weight(.semibold))
+                    Spacer()
+                    Text(dtcLabel(code)).font(.caption2.weight(.medium)).foregroundStyle(dtcColor(code))
+                }
+            }
+        }
+        .padding(11)
+        .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.orange.opacity(0.18), lineWidth: 1))
+    }
+
+    private func scanSummaryLine(_ icon: String, _ color: Color, _ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.caption).foregroundStyle(color)
+            Text(text).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 11).padding(.vertical, 7)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func dtcColor(_ c: UDSTroubleCode) -> Color {
+        if c.active { return .red }
+        if c.confirmed { return .orange }
+        if c.pending { return .yellow }
+        return .gray
+    }
+    private func dtcLabel(_ c: UDSTroubleCode) -> LocalizedStringKey {
+        if c.active { return "Aktif" }
+        if c.confirmed { return "Kayıtlı" }
+        if c.pending { return "Bekleyen" }
+        return "Geçmiş"
     }
 
     private var moduleScanText: String? {

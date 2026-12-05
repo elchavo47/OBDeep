@@ -444,3 +444,7 @@
 "Aramana uyan özellik yok." = "Aramana uyan özellik yok.";
 "Sınırsız" = "Sınırsız";
 "Süresiz üyelik" = "Süresiz üyelik";
+"%lld modül tarandı · tümü temiz" = "%lld modül tarandı · tümü temiz";
+"%lld modülde arıza · %lld modül tarandı" = "%lld modülde arıza · %lld modül tarandı";
+"%lld modül temiz" = "%lld modül temiz";
+"%lld modül yanıt vermedi" = "%lld modül yanıt vermedi";

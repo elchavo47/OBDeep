@@ -444,3 +444,7 @@
 "Aramana uyan özellik yok." = "No feature matches your search.";
 "Sınırsız" = "Unlimited";
 "Süresiz üyelik" = "Membership never expires";
+"%lld modül tarandı · tümü temiz" = "%lld modules scanned · all clear";
+"%lld modülde arıza · %lld modül tarandı" = "%lld modules with faults · %lld scanned";
+"%lld modül temiz" = "%lld modules clear";
+"%lld modül yanıt vermedi" = "%lld modules did not respond";
