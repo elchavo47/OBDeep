@@ -15,3 +15,8 @@ server/config/config.php
 profiles/
 *.sql.gz
 server/out/
+server/private/
+server/storage/*
+!server/storage/.htaccess
+!server/storage/index.php
+server/obdeep-private/

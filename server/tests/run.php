@@ -2,7 +2,11 @@
 declare(strict_types=1);
 
 // End-to-end tests against SQLite with synthetic profiles. Run: php tests/run.php
-require dirname(__DIR__) . '/src/bootstrap.php';
+spl_autoload_register(static function (string $class): void {
+    if (str_starts_with($class, 'OBDeep\\')) {
+        require dirname(__DIR__) . '/app/lib/' . str_replace('\\', '/', substr($class, 7)) . '.php';
+    }
+});
 require __DIR__ . '/schema.php';
 
 use OBDeep\App;
@@ -58,7 +62,7 @@ file_put_contents("$dir/map.json", json_encode(['generations' => [
     ['id' => 'volkswagen-golf-5', 'make' => 'Volkswagen', 'model' => 'Golf', 'name' => 'Golf 5', 'years' => '2003–2009', 'vin' => ['1K'], 'series' => ['VAG:1K']],
     ['id' => 'volkswagen-golf-6', 'make' => 'Volkswagen', 'model' => 'Golf', 'name' => 'Golf 6', 'years' => '2008–2013', 'vin' => ['5K'], 'series' => ['VAG:5K']],
 ]]));
-exec('OBDEEP_CONFIG=' . escapeshellarg("$dir/config.php") . ' ' . PHP_BINARY . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/import.php')
+exec('OBDEEP_CONFIG=' . escapeshellarg("$dir/config.php") . ' OBDEEP_PRIVATE=' . escapeshellarg("$dir/private") . ' ' . PHP_BINARY . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/import.php')
     . ' --profiles=' . escapeshellarg("$dir/profiles") . ' --map=' . escapeshellarg("$dir/map.json") . ' 2>&1', $output, $code);
 check($code === 0, 'importer exit code');
 check(str_contains(implode("\n", $output), '4 modules') && str_contains(implode("\n", $output), 'failed: E.json'), 'importer counts and reports the broken file: ' . implode(' | ', $output));

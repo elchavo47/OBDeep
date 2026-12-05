@@ -25,11 +25,32 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: sodium, openssl, pdo_sqlite, mbstring
-      - run: for f in server/src/*.php server/bin/*.php server/public/index.php; do php -l "$f"; done
+          extensions: sodium, openssl, pdo_sqlite, pdo_mysql, mbstring, zip, curl
+      - run: find server -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
       - run: php server/tests/run.php
-      - run: php server/tests/admin.php
-      - run: php server/tests/ops.php
+      - run: php server/tests/panel.php
+
+  php-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: obdeep_test
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: sodium, openssl, pdo_sqlite, pdo_mysql, mbstring, zip, curl
+      - run: php server/tests/panel.php
+        env:
+          OBDEEP_TEST_MYSQL: mysql:host=127.0.0.1;port=3306;dbname=obdeep_test;charset=utf8mb4
+          OBDEEP_TEST_MYSQL_USER: root
+          OBDEEP_TEST_MYSQL_PASS: root
 
   swift-core:
     runs-on: ubuntu-24.04

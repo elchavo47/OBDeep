@@ -11,7 +11,7 @@ declare(strict_types=1);
  * Module contents are gzip-compressed and AES-256-GCM encrypted with keys.storage from config.php,
  * so a database dump alone does not reveal them. Run it with the same config.php the server uses.
  */
-require dirname(__DIR__) . '/src/bootstrap.php';
+require dirname(__DIR__) . '/app/bootstrap.php';
 
 use OBDeep\Crypto;
 use OBDeep\Db;

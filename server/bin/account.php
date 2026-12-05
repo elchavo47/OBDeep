@@ -12,7 +12,7 @@ declare(strict_types=1);
  *   php bin/account.php show NAME
  *   php bin/account.php events [N]               latest security events
  */
-require dirname(__DIR__) . '/src/bootstrap.php';
+require dirname(__DIR__) . '/app/bootstrap.php';
 
 use OBDeep\Auth;
 use OBDeep\Db;
