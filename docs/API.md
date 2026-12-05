@@ -45,6 +45,7 @@ Cihaz sınırı ve hesap durumu her kimlikli istekte ve her yenilemede sunucuda 
 | GET /api/v1/coding/keys | Bearer | Sunucunun X25519 değişim ve Ed25519 imza açık anahtarları |
 | POST /api/v1/coding/modules | Bearer, premium, aşama `modules`, `{generation}` | Kasaya ait modül listesi |
 | POST /api/v1/coding/module | Bearer, premium, aşama `module`, `{module, page, part?, dataset?}` | Modülün bir sayfa özelliği; her özellikte `fit` |
+| POST /api/v1/coding/search | Bearer, premium, aşama `search`, `{generation, query}` | Kasadaki tüm modüllerde özellik araması; her eşleşme `{module, feature}` döner (Türkçe-uyumlu: büyük/küçük ve aksan katlanır) |
 | POST /api/v1/coding/prepare | Bearer, premium, aşama `prepare` | Koşul kontrolü, şifreli yedek, 0x2E yazma planı |
 | POST /api/v1/coding/result | Bearer, aşama `result` | Yeniden okunan değere göre doğrulama |
 | POST /api/v1/coding/restore | Bearer, aşama `restore` | Yedekten geri dönüş planı |

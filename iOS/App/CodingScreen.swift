@@ -14,6 +14,9 @@ struct CodingScreen: View {
     @State private var loading = false
     @State private var problem: String?
     @State private var query = ""
+    @State private var hits: [CodingSearchHit] = []
+    @State private var openHit: CodingSearchHit?
+    @State private var searching = false
     private var theme: Palette { Palette(night: scheme == .dark) }
 
     init(app: Session) {
@@ -61,6 +64,10 @@ struct CodingScreen: View {
             if phase == .active { Task { await account.sync(force: true) } }
         }
         .task(id: loadKey) { await loadModules() }
+        .task(id: query) { await runSearch() }
+        .sheet(item: $openHit) { hit in
+            FeatureWriteSheet(app: app, account: account, module: hit.module, feature: hit.feature)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -181,11 +188,12 @@ struct CodingScreen: View {
                 Spacer()
                 if loading && !modules.isEmpty { ProgressView().controlSize(.small) }
             }
-            if modules.count > 6 {
+            if !modules.isEmpty {
                 FieldBox {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
-                        TextField("Modül ara", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("Modül veya özellik ara", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if searching { ProgressView().controlSize(.small) }
                         if !query.isEmpty {
                             Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(theme.muted) }
                                 .buttonStyle(.plain).accessibilityLabel(Text("Temizle"))
@@ -207,7 +215,7 @@ struct CodingScreen: View {
                 ForEach(0..<4, id: \.self) { _ in placeholderRow }
             } else if modules.isEmpty && problem == nil && loadedKey != nil {
                 Text("Bu kasa için kodlama verisi yok.").font(.subheadline).foregroundStyle(theme.muted)
-            } else if !modules.isEmpty && visibleModules.isEmpty {
+            } else if !modules.isEmpty && visibleModules.isEmpty && hits.isEmpty && !searching {
                 Text("Aramana uyan modül yok.").font(.subheadline).foregroundStyle(theme.muted)
             }
             ForEach(visibleModules) { module in
@@ -217,9 +225,67 @@ struct CodingScreen: View {
                 .buttonStyle(.plain)
                 .transition(.opacity)
             }
+            featureResults
         }
         .panel()
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: modules)
+    }
+
+    /// Feature matches from the whole generation, shown below the modules while searching. Tap opens the write sheet.
+    @ViewBuilder private var featureResults: some View {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        if term.count >= 2 {
+            Divider().overlay(theme.muted.opacity(0.25)).padding(.vertical, 2)
+            HStack {
+                SectionHeader(title: "Özellikler", symbol: "slider.horizontal.3", color: theme.accent)
+                Spacer()
+                if !hits.isEmpty { Text("\(hits.count)").font(.caption.weight(.semibold)).foregroundStyle(theme.muted) }
+            }
+            if searching && hits.isEmpty {
+                ForEach(0..<3, id: \.self) { _ in placeholderRow }
+            } else if hits.isEmpty {
+                Text("Aramana uyan özellik yok.").font(.subheadline).foregroundStyle(theme.muted)
+            }
+            ForEach(hits) { hit in
+                Button { openHit = hit } label: { featureHitRow(hit) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func featureHitRow(_ hit: CodingSearchHit) -> some View {
+        HStack(spacing: 12) {
+            IconTile(symbol: "slider.horizontal.3", color: theme.accent, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: hit.feature.label).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(verbatim: hit.module.name.replacingOccurrences(of: "_", with: " "))
+                    .font(.caption.weight(.medium)).foregroundStyle(theme.muted).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            FitBadge(fit: hit.feature.fit)
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+        }
+        .padding(11)
+        .background(theme.raised.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    private func runSearch() async {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        guard term.count >= 2, let generation, account.signedIn, account.premium, account.service == .ready else {
+            hits = []; searching = false; return
+        }
+        try? await Task.sleep(nanoseconds: 350_000_000) // debounce: wait for typing to settle
+        if Task.isCancelled { return }
+        searching = true
+        defer { searching = false }
+        do {
+            let found = try await account.searchFeatures(generation: generation, query: term)
+            if !Task.isCancelled { hits = found }
+        } catch {
+            if let client = error as? ClientError, client.isServiceState || client.endsSession { account.absorb(client) }
+            // Other errors stay silent — module-name filtering above still works.
+        }
     }
 
     private func moduleRow(_ module: CodingModule) -> some View {

@@ -86,6 +86,10 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   variant confirms (fit `match` or `verified`); `unknown`/`other` return `409 unverified_profile` and show read-only,
   unless the panel's `allow_unverified_writes` is on (default off). The app sends the part/dataset it read (F187/F19E)
   to `prepare`. Map new `prepare` errors in `CodingAPI.request` — don't collapse them into `ClientError.response`.
+- **Global feature search.** `Coding::search` (`POST /api/v1/coding/search`, stage `search`) scans every module of a
+  generation and returns `{module, feature}` matches by feature label/category, Turkish-folded (`Coding::fold`: case
+  + diacritics). The app (`CodingScreen`) searches modules and features together from one box, debounced; a feature
+  hit opens `FeatureWriteSheet` directly. Fit here is DB-based (no per-module identity); the real gate runs at prepare.
 - The app offers exactly the vehicles of the coding database (no free-text form, no online model lists);
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.

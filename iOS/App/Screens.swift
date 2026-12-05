@@ -1141,7 +1141,7 @@ private struct CodingLogSection: View {
 }
 
 /// How a coding feature fits the module in the car (server-side, from its part number and dataset).
-private struct FitBadge: View {
+struct FitBadge: View {
     let fit: String?
     var body: some View {
         switch fit ?? "" {

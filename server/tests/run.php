@@ -233,6 +233,19 @@ $last = $status === 200 ? $client->open($last, 'module', $stamp) : null;
 $tail = is_array($last) ? end($last['features']) : [];
 check(($tail['id'] ?? '') === 'f4' && $tail['fit'] === 'other' && $tail['writable'] === false && count($last['features']) === 18, 'feature from another module dataset is last and read-only');
 
+// --- global feature search (across modules, Turkish-folded) -------------------------------------
+[$request, $stamp] = $client->request(['generation' => 'volkswagen-golf-5', 'query' => 'özellık'], 'search', $now);
+[$status, $reply] = call('POST', '/api/v1/coding/search', $request, $token);
+$found = $status === 200 ? $client->open($reply, 'search', $stamp) : null;
+check(is_array($found) && count($found['results']) > 0
+    && isset($found['results'][0]['module']['id'], $found['results'][0]['feature']['id'], $found['results'][0]['feature']['fit']),
+    'search finds features across modules (Turkish-folded), with module + feature');
+check(is_array($found) && !isset($found['results'][0]['feature']['source'], $found['results'][0]['feature']['ecu_part']),
+    'search results strip private fields');
+[$request, $stamp] = $client->request(['generation' => 'volkswagen-golf-5', 'query' => 'zzzxqw'], 'search', $now);
+$none = $client->open(call('POST', '/api/v1/coding/search', $request, $token)[1], 'search', $stamp);
+check(is_array($none) && $none['results'] === [], 'search with no match returns an empty list');
+
 $tampered = $reply;
 $tampered['payload'][10] = $tampered['payload'][10] === 'A' ? 'B' : 'A';
 check($client->open($tampered, 'module', $stamp) === null, 'tampered reply rejected by client');

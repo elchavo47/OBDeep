@@ -349,6 +349,15 @@ private struct ModuleList: Decodable { let modules: [CodingModule] }
 private struct ModuleRequest: Encodable { let module: Int; let page: Int; let part: String?; let dataset: String? }
 private struct ModulesRequest: Encodable { let generation: String }
 
+/// One global-search match: a feature and the module it lives in, enough to open the write sheet directly.
+struct CodingSearchHit: Decodable, Identifiable, Hashable {
+    let module: CodingModule
+    let feature: CodingFeature
+    var id: String { "\(module.id)-\(feature.id)" }
+}
+private struct SearchRequest: Encodable { let generation: String; let query: String }
+private struct SearchResponse: Decodable { let results: [CodingSearchHit] }
+
 private enum SecureStore {
     static func base(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -592,6 +601,18 @@ final class CodingAccount: ObservableObject {
             return try await api.codingRequest(ModulesRequest(generation: generation), stage: .modules, crypto: crypto, token: token, as: ModuleList.self)
         }
         return list.modules
+    }
+
+    /// Searches every module of a generation for features whose name (or category) matches, without opening a module.
+    /// Turkish-folded on the server; each hit carries the feature and its module so the write sheet opens directly.
+    func searchFeatures(generation: String, query: String) async throws -> [CodingSearchHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= 2 else { return [] }
+        let response: SearchResponse = try await authorized { api, token in
+            let crypto = try await api.codingEnvelope(token: token)
+            return try await api.codingRequest(SearchRequest(generation: generation, query: trimmed), stage: .search, crypto: crypto, token: token, as: SearchResponse.self)
+        }
+        return response.results
     }
 
     /// One page of a module, inside an encrypted envelope signed by Server.signingKey.

@@ -13,6 +13,7 @@ namespace OBDeep;
 final class Coding
 {
     private const PAGE = 150;
+    private const SEARCH_LIMIT = 60;
     /** Fields the catalogue keeps on the server (provenance only; the write is derived, not taken from here). */
     private const PRIVATE_FIELDS = ['source', 'source_repo', 'source_file', 'module_ref', 'command_write', 'cafd_id'];
     private const WRITE_TTL = 120;
@@ -218,6 +219,94 @@ final class Coding
             'matched' => count(array_filter($features, static fn(array $f): bool => $f['fit'] === 'match')),
         ];
         return $this->crypto->sealResponse($reply, 'module', $peer, $stamp);
+    }
+
+    /**
+     * Search features across every module of a generation, without opening a module. Encrypted request
+     * {"generation": string, "query": string}, stage "search". Returns matches {module, feature} where the feature
+     * label (or its category) contains the query, matched Turkish-insensitively (case + diacritics folded). Each
+     * result carries a module stub and the feature in the same shape as module(), so the app can open the write
+     * sheet directly. Fit is DB-based here (no per-module identity); the real match/verified gate runs at prepare.
+     */
+    public function search(array $context, array $body, int $now): array
+    {
+        $this->requirePremium($context, $now);
+        [$peer, $stamp, $message] = $this->crypto->openRequest($body, 'search', $now);
+        $userId = (int) $context['user']['id'];
+        $this->guard->limit('search:' . $userId, (int) ($this->limits['module_requests_per_minute'] ?? 30), 60, $now);
+        $generation = $message['generation'] ?? '';
+        if (!is_string($generation) || !preg_match('/^[a-z0-9-]{2,80}$/', $generation)) {
+            throw new ApiError(400, 'invalid_generation');
+        }
+        $needle = self::fold((string) ($message['query'] ?? ''));
+        if (mb_strlen($needle) < 2) {
+            return $this->crypto->sealResponse(['results' => []], 'search', $peer, $stamp);
+        }
+        if ($this->db->one('SELECT id FROM generations WHERE id = ?', [$generation]) === null) {
+            throw new ApiError(404, 'generation_not_found');
+        }
+        $rows = $this->db->all(
+            'SELECT DISTINCT m.id, m.ecu_module, m.can_address, m.can_response, m.login_code, m.feature_count, m.categories, m.profile_key, m.payload, p.make
+             FROM modules m JOIN generation_platforms gp ON gp.platform_id = m.platform_id JOIN platforms p ON p.id = m.platform_id
+             WHERE gp.generation_id = ? AND m.feature_count > 0 ORDER BY m.ecu_module, m.id', [$generation]);
+        $unique = [];
+        foreach ($rows as $row) {
+            $key = strtolower((string) $row['ecu_module']) . '|' . strtoupper((string) $row['can_address']) . '|' . strtoupper((string) $row['can_response']);
+            if (!isset($unique[$key]) || (int) $row['feature_count'] > (int) $unique[$key]['feature_count']) {
+                $unique[$key] = $row;
+            }
+        }
+        $allowUnverified = $this->allowUnverified();
+        $rank = ['match' => 0, 'verified' => 1, 'unknown' => 2, 'other' => 3];
+        $results = [];
+        foreach ($unique as $row) {
+            if (count($results) >= self::SEARCH_LIMIT) break;
+            $safety = (bool) preg_match(self::SAFETY, (string) $row['ecu_module']);
+            $categories = json_decode((string) $row['categories'], true) ?: [];
+            try {
+                $data = json_decode($this->crypto->open((string) $row['payload'], (string) $row['profile_key']), true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable) {
+                continue;
+            }
+            $moduleStub = [
+                'id' => (int) $row['id'], 'name' => $row['ecu_module'], 'address' => $row['can_address'],
+                'response' => $row['can_response'], 'writable' => !$safety, 'login' => self::loginCode($row),
+                'features' => (int) $row['feature_count'], 'categories' => $categories ?: (object) [],
+            ];
+            foreach ($data['features'] ?? [] as $feature) {
+                if (count($results) >= self::SEARCH_LIMIT) break;
+                $fit = self::fit($feature, null, null);
+                if ($fit === null) {
+                    continue;
+                }
+                $label = (string) ($feature['label'] ?? '');
+                $catLabel = (string) ($categories[$feature['category'] ?? '']['label'] ?? '');
+                if (!str_contains(self::fold($label), $needle) && !str_contains(self::fold($catLabel), $needle)) {
+                    continue;
+                }
+                foreach (self::PRIVATE_FIELDS as $f) {
+                    unset($feature[$f]);
+                }
+                unset($feature['ecu_part'], $feature['ecu_part_exclude']);
+                $feature['writable'] = !$safety && $fit !== 'other' && ($allowUnverified || $fit === 'match' || $fit === 'verified')
+                    && in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true) && is_array($feature['conditions'][0] ?? null);
+                $feature['fit'] = $fit;
+                $results[] = ['module' => $moduleStub, 'feature' => $feature, '_r' => $rank[$fit] ?? 9, '_l' => self::fold($label)];
+            }
+        }
+        usort($results, static fn(array $a, array $b): int => [$a['_r'], $a['_l']] <=> [$b['_r'], $b['_l']]);
+        $results = array_map(static function (array $r): array {
+            unset($r['_r'], $r['_l']);
+            return $r;
+        }, $results);
+        return $this->crypto->sealResponse(['results' => $results], 'search', $peer, $stamp);
+    }
+
+    /** Fold text for Turkish-insensitive search: lower-case and strip the common diacritics. */
+    private static function fold(string $s): string
+    {
+        $s = mb_strtolower(trim($s), 'UTF-8');
+        return strtr($s, ['ş' => 's', 'ğ' => 'g', 'ü' => 'u', 'ö' => 'o', 'ç' => 'c', 'ı' => 'i', 'â' => 'a', 'î' => 'i', 'û' => 'u', "i̇" => 'i']);
     }
 
     // MARK: write flow

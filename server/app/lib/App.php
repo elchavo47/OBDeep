@@ -6,7 +6,7 @@ namespace OBDeep;
 /** Front controller: JSON in, JSON out, no cookies, no CORS, HTTPS only. */
 final class App
 {
-    public const VERSION = '3.1.3';
+    public const VERSION = '3.1.4';
     private const MAX_BODY = 16384;
 
     private ?Db $db = null;
@@ -61,6 +61,7 @@ final class App
                 'GET /api/v1/coding/modules' => throw new ApiError(410, 'upgrade_required'),
                 'POST /api/v1/coding/modules' => $coding->modules($auth->require($bearer, $now), $body, $now),
                 'POST /api/v1/coding/module' => $coding->module($auth->require($bearer, $now), $body, $now),
+                'POST /api/v1/coding/search' => $coding->search($auth->require($bearer, $now), $body, $now),
                 'POST /api/v1/coding/prepare' => $coding->prepare($auth->require($bearer, $now), $body, $now),
                 'POST /api/v1/coding/result' => $coding->result($auth->require($bearer, $now), $body, $now),
                 'POST /api/v1/coding/restore' => $coding->restore($auth->require($bearer, $now), $body, $now),
