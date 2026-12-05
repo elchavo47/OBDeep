@@ -170,6 +170,7 @@ check(str_contains($b, 'Kullanıcı adı ya da şifre hatalı'), 'wrong password
 check($s === 302 && $loc === '/admin', 'password accepted (argon2 hash from 2.x)');
 [, $html] = http('GET', '/admin');
 check(str_contains($html, 'Doğrulama kodu'), '2FA asked');
+$loginStep = intdiv(time(), 30);
 [$s, $b, $loc] = http('POST', '/admin', ['csrf' => csrfOf($html), 'action' => 'login_2fa', 'code' => totpNow(rawB32($totpRaw))]);
 check($s === 302 && $loc === '/admin', '2FA from 2.x secret works');
 [$s, $html] = http('GET', '/admin');
@@ -300,10 +301,16 @@ check(!str_contains($b, '<h1>Ekip</h1>'), 'viewer cannot open admin-only pages')
 
 // --- 12) Kendi 2FA: kapat ve yeniden kur ----------------------------------------------------------------------------
 $r = act('totp_disable', ['code' => totpNow(rawB32($totpRaw)), 'confirm_password' => 'Eski-Panel-Sifre-2024'], 'main', 'profile');
-check(!($r['ok'] ?? true), 'a TOTP code cannot be used twice');
-// 2.x kurtarma kodu da taşındı:
-$r = act('totp_disable', ['code' => 'AAAAA-BBBBB', 'confirm_password' => 'Eski-Panel-Sifre-2024'], 'main', 'profile');
-check(($r['ok'] ?? false), '2FA disabled with a recovery code carried over from 2.x: ' . ($r['message'] ?? ''));
+if (intdiv(time(), 30) === $loginStep) {
+    // Aynı 30 saniyelik pencerede, girişte kullanılan kod ikinci kez geçmez.
+    check(!($r['ok'] ?? true), 'a TOTP code cannot be used twice');
+    // 2.x'ten taşınan kurtarma kodu çalışır:
+    $r = act('totp_disable', ['code' => 'AAAAA-BBBBB', 'confirm_password' => 'Eski-Panel-Sifre-2024'], 'main', 'profile');
+    check(($r['ok'] ?? false), '2FA disabled with a recovery code carried over from 2.x: ' . ($r['message'] ?? ''));
+} else {
+    // Pencere değişti: yeni kod geçerli ve 2FA kapanmış olmalı.
+    check(($r['ok'] ?? false), '2FA disabled with a fresh code: ' . ($r['message'] ?? ''));
+}
 $r = act('totp_begin', [], 'main', 'profile');
 $secret = str_replace(' ', '', (string)($r['data']['secret'] ?? ''));
 check(($r['ok'] ?? false) && strlen($secret) === 32 && str_starts_with((string)$r['data']['uri'], 'otpauth://totp/OBDeep%20Panel'), '2FA setup started');
