@@ -709,9 +709,20 @@ struct DiagnosticsScreen: View {
 struct ReportView: View {
     let report: Report
     let previous: Report?
+
+    /// Stored/pending/permanent map to the same colour language as the module scan.
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "Kalıcı": return .red
+        case "Kayıtlı": return .orange
+        case "Bekleyen": return .yellow
+        default: return .gray
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(LocalizedStringKey(report.label)).font(.headline)
                 Spacer()
                 if let text = report.exportText {
@@ -719,84 +730,125 @@ struct ReportView: View {
                         .accessibilityLabel("Raporu paylaş")
                 }
             }
-            ForEach(Report.groups, id: \.self) { group in
-                HStack {
-                    Text(LocalizedStringKey(group))
-                    Spacer()
-                    if report.unavailable.contains(group) {
-                        Text("Yanıt yok").foregroundStyle(.secondary)
-                    } else {
-                        Text("\(report.codes.filter { $0.status == group }.count) kod").monospacedDigit()
+
+            HStack(spacing: 7) {
+                ForEach(Report.groups, id: \.self) { group in
+                    let off = report.unavailable.contains(group)
+                    let count = report.codes.filter { $0.status == group }.count
+                    let color = off ? Color.gray : statusColor(group)
+                    HStack(spacing: 5) {
+                        Circle().fill(color).frame(width: 6, height: 6)
+                        Text(LocalizedStringKey(group)).font(.caption.weight(.medium))
+                        Text(off ? "—" : "\(count)")
+                            .font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(color)
                     }
-                }.font(.subheadline)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(color.opacity(0.12), in: Capsule())
+                }
+                Spacer(minLength: 0)
             }
+
             if !report.hasResponse {
-                Text("Hiçbir kod grubu doğrulanamadı.").font(.subheadline)
+                Text("Hiçbir kod grubu doğrulanamadı.").font(.subheadline).foregroundStyle(.secondary)
             } else if report.codes.isEmpty {
-                Text(report.unavailable.isEmpty ? "ECU arıza kodu bildirmedi." : "Yanıt veren gruplarda arıza kodu dönmedi.")
-                    .font(.subheadline)
+                Label(report.unavailable.isEmpty ? "ECU arıza kodu bildirmedi." : "Yanıt veren gruplarda arıza kodu dönmedi.",
+                      systemImage: "checkmark.seal.fill")
+                    .font(.subheadline).foregroundStyle(.green)
             }
+
             if let previous {
                 let change = report.changes(since: previous)
                 if !change.added.isEmpty || !change.absent.isEmpty {
                     Divider()
                     Text("Önceki taramaya göre").font(.subheadline.bold())
-                    ForEach(change.added) { item in
-                        Label {
-                            HStack {
-                                Text(item.code).monospaced()
-                                Text("Yeni görüldü")
-                                Text(LocalizedStringKey(item.status)).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "plus.circle") }
-                        .font(.caption)
-                    }
-                    ForEach(change.absent) { item in
-                        Label {
-                            HStack {
-                                Text(item.code).monospaced()
-                                Text("Bu taramada dönmedi")
-                                Text(LocalizedStringKey(item.status)).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "minus.circle") }
-                        .font(.caption)
-                    }
+                    ForEach(change.added) { diffRow($0, icon: "plus.circle.fill", color: .orange, note: "Yeni görüldü") }
+                    ForEach(change.absent) { diffRow($0, icon: "minus.circle.fill", color: .green, note: "Bu taramada dönmedi") }
                 }
             }
-            ForEach(report.codes) { item in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(item.code).font(.system(.headline, design: .monospaced))
-                        Text(LocalizedStringKey(item.status)).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(verbatim: item.category).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    Text(LocalizedStringKey(item.title)).font(.subheadline)
-                }
-            }
+
+            ForEach(report.codes) { codeCard($0) }
+
             if !report.unavailable.isEmpty {
                 Text("Yanıt alınamayan gruplar: \(report.unavailable.joined(separator: ", "))")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let freeze = report.freezeCode { Text("Freeze Frame DTC: \(freeze)").font(.caption) }
-            if let readings = report.freezeReadings {
-                ForEach(readings) { item in
-                    Text("\(item.label): \(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.unit)")
-                        .font(.caption.monospacedDigit())
-                }
-            }
-            if let monitors = report.monitors, !monitors.isEmpty {
-                Divider()
-                Text("Emisyon hazırlığı").font(.subheadline.bold())
-                ForEach(monitors.keys.sorted(), id: \.self) { name in
-                    HStack {
-                        Text(LocalizedStringKey(name))
-                        Spacer()
-                        Text(monitors[name] == true ? "Hazır" : "Hazır değil").foregroundStyle(.secondary)
-                    }.font(.caption)
-                }
-            }
+
+            if report.freezeCode != nil || !(report.freezeReadings?.isEmpty ?? true) { freezeBlock }
+
+            if let monitors = report.monitors, !monitors.isEmpty { readinessBlock(monitors) }
         }.panel()
+    }
+
+    /// One DTC as a compact tinted card: colour dot, code, status and family, with the description under it.
+    private func codeCard(_ item: DiagnosticCode) -> some View {
+        let color = statusColor(item.status)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(verbatim: item.code).font(.system(.subheadline, design: .monospaced).weight(.bold))
+                Text(LocalizedStringKey(item.status)).font(.caption2.weight(.medium)).foregroundStyle(color)
+                Spacer()
+                Text(verbatim: item.category).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(LocalizedStringKey(item.title)).font(.caption).foregroundStyle(.secondary).padding(.leading, 15)
+        }
+        .padding(.vertical, 8).padding(.horizontal, 11)
+        .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(color.opacity(0.16), lineWidth: 1))
+    }
+
+    private func diffRow(_ item: DiagnosticCode, icon: String, color: Color, note: LocalizedStringKey) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.caption).foregroundStyle(color)
+            Text(verbatim: item.code).font(.caption.monospaced().weight(.semibold))
+            Text(note).font(.caption2).foregroundStyle(.secondary)
+            Spacer()
+            Text(LocalizedStringKey(item.status)).font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private var freezeBlock: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: "camera.viewfinder").font(.caption).foregroundStyle(.secondary)
+                Text("Freeze Frame").font(.caption.weight(.semibold))
+                if let freeze = report.freezeCode {
+                    Text(verbatim: freeze).font(.caption.monospaced().weight(.bold)).foregroundStyle(.orange)
+                }
+                Spacer()
+            }
+            if let readings = report.freezeReadings, !readings.isEmpty {
+                HStack(spacing: 7) {
+                    ForEach(readings) { item in
+                        VStack(spacing: 1) {
+                            Text("\(item.value.formatted(.number.precision(.fractionLength(0...1)))) \(item.unit)")
+                                .font(.caption.monospacedDigit().weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(verbatim: item.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func readinessBlock(_ monitors: [String: Bool]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Emisyon hazırlığı").font(.subheadline.bold())
+            ForEach(monitors.keys.sorted(), id: \.self) { name in
+                let ready = monitors[name] == true
+                HStack(spacing: 8) {
+                    Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .font(.caption).foregroundStyle(ready ? .green : .orange)
+                    Text(LocalizedStringKey(name)).font(.caption)
+                    Spacer()
+                    Text(ready ? "Hazır" : "Hazır değil").font(.caption.weight(.medium)).foregroundStyle(ready ? .green : .orange)
+                }
+            }
+        }
     }
 }
 

@@ -55,3 +55,6 @@ app (`CodingScreen`) searches modules and features together from one box, deboun
 testFailed/pending/confirmed/failedSinceClear); status 0x10 (testNotCompletedSinceLastClear) is a module's
 monitored-but-not-failed DTC, not a fault, and is dropped — else a BCM lists hundreds of phantom codes.
 `DiagnosticsScreen` shows only faulty modules as cards; clean and non-responding ones collapse to one line.
+Both the module-scan panel and the generic `ReportView` (stored/pending/permanent + freeze frame + readiness,
+the view demo mode fills) use one compact card language: a colour status dot (red active/permanent, orange
+confirmed, yellow pending, gray past) and tinted rounded cards — keep the two in step when restyling either.
