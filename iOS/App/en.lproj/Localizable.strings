@@ -353,3 +353,4 @@
 "Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi." = "This module is locked by SFD (vehicle diagnostic protection). On 2020+ VAG cars only the manufacturer’s online approval unlocks it; OBDeep cannot. The value was not changed.";
 "Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi." = "The module refused the write despite the login code. This setting may need a different code, or the module is SFD-protected. The value was not changed.";
 "Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi." = "The module refused the write for security reasons. The value was not changed.";
+"Adsız BLE cihazı" = "Unnamed BLE device";

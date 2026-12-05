@@ -5,7 +5,9 @@ import Network
 
 struct AdapterChoice: Identifiable {
     let id: UUID
-    let name: String
+    var name: String
+    /// True when the name came from the adapter's own advertisement (not a placeholder or iOS's cached name).
+    var advertisedName = false
     /// Last advertised signal strength in dBm; nil when CoreBluetooth reports it as unavailable (127).
     var rssi: Int?
     var seen = Date()
@@ -45,6 +47,10 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var queue: [Data] = []
     /// The chunk written with response whose acknowledgement hasn't arrived yet.
     private var inflight: Data?
+    /// Channel probing: replies to "ATI" are collected here until an ELM marker shows which characteristic answers.
+    private var probeBuffer: [CBUUID: Data] = [:]
+    private var probeHit: CBCharacteristic?
+    private var probeWaiter: CheckedContinuation<Bool, Never>?
 
     /// Known ELM327 BLE layouts: service, write characteristic, notify characteristic (same UUID when one
     /// characteristic does both). Ordered by how common they are on clone adapters.
@@ -100,12 +106,21 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let advertised = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
-        let named = (advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Some clones advertise no name at all; keep them when they advertise a known serial service.
-        guard let name = (named?.isEmpty == false ? named : nil)
-                ?? (advertised.contains(where: { uuid in Self.known.contains { $0.service == uuid } }) ? "OBD-II BLE" : nil) else { return }
+        let local = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cached = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
+        let knownService = advertised.contains { uuid in Self.known.contains { $0.service == uuid } }
         let strength = RSSI.intValue == 127 ? nil : RSSI.intValue
+
         if let index = choices.firstIndex(where: { $0.id == peripheral.identifier }) {
+            // The first packet often lacks the name (it arrives in the scan response): take the adapter's own
+            // advertised name as soon as it shows up, so the list never sticks to iOS's stale cached name.
+            if let local, !local.isEmpty, local != choices[index].name {
+                choices[index].name = local
+                choices[index].advertisedName = true
+                sortChoices()
+                return
+            }
             let old = choices[index]
             let changed = (old.rssi ?? 0) - (strength ?? 0)
             guard Date().timeIntervalSince(old.seen) > 0.8 || abs(changed) >= 4 else { return }
@@ -113,19 +128,37 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             choices[index].seen = Date()
             return
         }
+
+        let name: String
+        let fromAdvert: Bool
+        if let local, !local.isEmpty { name = local; fromAdvert = true }
+        else if let cached, !cached.isEmpty { name = cached; fromAdvert = false }
+        else if knownService { name = "OBD-II BLE"; fromAdvert = false }
+        else if connectable {
+            // Unnamed clones are still listed (last), so an adapter that hides its name can be picked.
+            name = String(localized: "Adsız BLE cihazı") + " · " + String(peripheral.identifier.uuidString.suffix(4))
+            fromAdvert = false
+        } else { return }
         found[peripheral.identifier] = peripheral
-        choices.append(.init(id: peripheral.identifier, name: name, rssi: strength))
-        // Likely OBD adapters first, then by signal.
+        choices.append(.init(id: peripheral.identifier, name: name, advertisedName: fromAdvert, rssi: strength))
+        sortChoices()
+    }
+
+    /// Likely OBD adapters first, then named devices, then by signal.
+    private func sortChoices() {
         choices.sort { lhs, rhs in
             let a = Self.looksOBD(lhs.name), b = Self.looksOBD(rhs.name)
             if a != b { return a }
+            let an = !lhs.name.hasPrefix(String(localized: "Adsız BLE cihazı")), bn = !rhs.name.hasPrefix(String(localized: "Adsız BLE cihazı"))
+            if an != bn { return an }
             return (lhs.rssi ?? -127) > (rhs.rssi ?? -127)
         }
     }
 
     private static func looksOBD(_ name: String) -> Bool {
         let n = name.uppercased()
-        return ["OBD", "ELM", "VLINK", "V-LINK", "VGATE", "ICAR", "KONNWEI", "KW9", "VEEPEAK", "CARISTA", "IOS-VLINK", "ANDROID-VLINK", "STN", "LINK"].contains { n.contains($0) }
+        return ["OBD", "ELM", "VLINK", "V-LINK", "VGATE", "ICAR", "KONNWEI", "KW9", "VEEPEAK", "CARISTA", "IOS-VLINK", "ANDROID-VLINK",
+                "STN", "LINK", "KIWI", "BAFX", "THINKCAR", "ANCEL", "TOPDON", "AUTEL", "LAUNCH", "SCAN", "CAR", "DIAG"].contains { n.contains($0) }
     }
 
     func openBLE(_ id: UUID) async throws {
@@ -139,7 +172,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             peripheral = device
             device.delegate = self
             central.connect(device)
-            armTimeout(seconds: 20)
+            armTimeout(seconds: 35) // connect + discovery + probing up to a few candidate channels
         }
     }
 
@@ -173,59 +206,124 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard self.peripheral === peripheral, tx == nil else { return }
         servicesLeft -= 1
         guard servicesLeft <= 0 else { return }
-        guard let (write, notify) = Self.pick(peripheral.services ?? []) else {
+        let candidates = Self.candidates(peripheral.services ?? [])
+        guard !candidates.isEmpty else {
             close(OBDError.unsupported)
             return
         }
-        tx = write
-        rx = notify
-        // Acknowledged writes when the adapter supports them (as SwiftOBD2 and most OBD apps do): delivery is
-        // confirmed and chunks never overrun the clone's buffer. didWriteValueFor falls back if they're rejected.
-        writeType = write.properties.contains(.write) ? .withResponse : .withoutResponse
-        peripheral.setNotifyValue(true, for: notify)
-        // Some clones never confirm the subscription even though notifications work; don't wait forever.
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let self, self.peripheral === peripheral, !self.bleReady, self.rx != nil else { return }
-            self.bleReady = true
-            self.ready()
-        }
+        Task { [weak self] in await self?.selectChannel(peripheral, candidates) }
     }
 
-    /// Chooses the serial pair: a known layout first, otherwise any non-standard service with a writable
-    /// and a notifying characteristic (the same characteristic is fine).
-    private static func pick(_ services: [CBService]) -> (CBCharacteristic, CBCharacteristic)? {
+    /// Candidate serial pairs, most likely first: known layouts, then one characteristic that both writes and
+    /// notifies (HM-10 style bridges), then every write × notify pair inside the same service. Never pairs
+    /// characteristics of different services.
+    private static func candidates(_ services: [CBService]) -> [(write: CBCharacteristic, notify: CBCharacteristic)] {
         let canWrite: (CBCharacteristic) -> Bool = { $0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse) }
         let canNotify: (CBCharacteristic) -> Bool = { $0.properties.contains(.notify) || $0.properties.contains(.indicate) }
+        var list: [(write: CBCharacteristic, notify: CBCharacteristic)] = []
+        func add(_ write: CBCharacteristic, _ notify: CBCharacteristic) {
+            if !list.contains(where: { $0.write === write && $0.notify === notify }) { list.append((write, notify)) }
+        }
+        let serial = services.filter { !standard.contains($0.uuid) }
         for layout in known {
-            guard let service = services.first(where: { $0.uuid == layout.service }), let items = service.characteristics,
+            guard let service = serial.first(where: { $0.uuid == layout.service }), let items = service.characteristics,
                   let write = items.first(where: { $0.uuid == layout.write && canWrite($0) }),
                   let notify = items.first(where: { $0.uuid == layout.notify && canNotify($0) }) else { continue }
-            return (write, notify)
+            add(write, notify)
         }
-        for service in services where !standard.contains(service.uuid) {
+        for service in serial {
+            for item in service.characteristics ?? [] where canWrite(item) && canNotify(item) { add(item, item) }
+        }
+        for service in serial {
             let items = service.characteristics ?? []
-            // One characteristic doing both (HM-10 style) is the most common unknown layout.
-            if let both = items.first(where: { canWrite($0) && canNotify($0) }) { return (both, both) }
-            if let write = items.first(where: canWrite), let notify = items.first(where: canNotify) { return (write, notify) }
+            for write in items where canWrite(write) {
+                for notify in items where canNotify(notify) { add(write, notify) }
+            }
         }
-        return nil
+        return Array(list.prefix(8))
     }
 
-    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard self.peripheral === peripheral, characteristic === rx, !bleReady else { return }
-        // Errors here are common on clones that notify anyway; the ATZ handshake decides if the link works.
+    /// Finds the channel the ELM really answers on: subscribes to every notifying characteristic, sends "ATI" on
+    /// each candidate (acknowledged write first when offered, then without response) and keeps the pair whose
+    /// reply carries an ELM marker. If nothing answers (some clones stay silent until ATZ), the first candidate is
+    /// used and the handshake decides, as before.
+    private func selectChannel(_ device: CBPeripheral, _ candidates: [(write: CBCharacteristic, notify: CBCharacteristic)]) async {
+        var subscribed = Set<ObjectIdentifier>()
+        for item in candidates where subscribed.insert(ObjectIdentifier(item.notify)).inserted && !item.notify.isNotifying {
+            device.setNotifyValue(true, for: item.notify)
+        }
+        try? await Task.sleep(nanoseconds: 250_000_000) // let the subscriptions settle (clones confirm late or never)
+        // Every notifier listens during a probe, so each write characteristic needs one try per write type only.
+        var tried = Set<String>()
+        for candidate in candidates {
+            var types: [CBCharacteristicWriteType] = []
+            if candidate.write.properties.contains(.write) { types.append(.withResponse) }
+            if candidate.write.properties.contains(.writeWithoutResponse) { types.append(.withoutResponse) }
+            for type in types where tried.insert("\(ObjectIdentifier(candidate.write).hashValue)-\(type.rawValue)").inserted {
+                guard self.peripheral === device, opening != nil else { return }
+                if let answered = await probe(device, write: candidate.write, type: type) {
+                    use(device, write: candidate.write, notify: answered, type: type)
+                    return
+                }
+            }
+        }
+        guard self.peripheral === device, opening != nil, let first = candidates.first else { return }
+        use(device, write: first.write, notify: first.notify, type: first.write.properties.contains(.write) ? .withResponse : .withoutResponse)
+    }
+
+    /// Sends "ATI" and waits up to 1.8 s; returns the characteristic whose notification carried an ELM marker.
+    private func probe(_ device: CBPeripheral, write: CBCharacteristic, type: CBCharacteristicWriteType) async -> CBCharacteristic? {
+        probeBuffer.removeAll()
+        probeHit = nil
+        let answered: Bool = await withCheckedContinuation { continuation in
+            probeWaiter = continuation
+            device.writeValue(Data("ATI\r".utf8), for: write, type: type)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                self?.finishProbe(false)
+            }
+        }
+        // Let the rest of the reply drain so it can't be taken for the next command's answer.
+        if answered { try? await Task.sleep(nanoseconds: 300_000_000) }
+        probeBuffer.removeAll()
+        return answered ? probeHit : nil
+    }
+
+    private func finishProbe(_ answered: Bool) {
+        guard let waiter = probeWaiter else { return }
+        probeWaiter = nil
+        waiter.resume(returning: answered)
+    }
+
+    private func use(_ device: CBPeripheral, write: CBCharacteristic, notify: CBCharacteristic, type: CBCharacteristicWriteType) {
+        tx = write
+        rx = notify
+        writeType = type
+        if !notify.isNotifying { device.setNotifyValue(true, for: notify) }
+        response.removeAll()
         bleReady = true
         ready()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard self.peripheral === peripheral, characteristic === rx else { return }
-        if error == nil, let bytes = characteristic.value { accept(bytes) }
+        guard self.peripheral === peripheral, error == nil, let bytes = characteristic.value else { return }
+        if probeWaiter != nil {
+            var buffer = probeBuffer[characteristic.uuid] ?? Data()
+            buffer.append(bytes)
+            probeBuffer[characteristic.uuid] = buffer
+            let text = String(decoding: buffer.filter { (32...126).contains($0) || $0 == 13 }, as: UTF8.self).uppercased()
+            if ["ELM", "OBD", "OK", ">", "STN", "V1.", "V2."].contains(where: { text.contains($0) }) {
+                probeHit = characteristic
+                finishProbe(true)
+            }
+            return
+        }
+        guard characteristic === rx else { return }
+        accept(bytes)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard self.peripheral === peripheral else { return }
+        guard self.peripheral === peripheral, tx != nil else { return } // probe writes are not part of the queue
         let sent = inflight
         inflight = nil
         if error != nil, writeType == .withResponse, characteristic.properties.contains(.writeWithoutResponse) {
@@ -371,6 +469,9 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         tx = nil
         rx = nil
         bleReady = false
+        probeBuffer.removeAll()
+        probeHit = nil
+        finishProbe(false)
         servicesLeft = 0
         queue.removeAll()
         inflight = nil
