@@ -82,19 +82,24 @@ extension Session {
         try await codingSession(module: module) {
             var loginOffered = true
             var reply = ""
+            let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
             // A multi-frame write can draw 7F 2E 24 (requestSequenceError) transiently; the module also wants the
             // block read in-session before the write. So: security, re-read the block, write — and on a sequence
-            // error retry once from a fresh extended session.
+            // error retry once from a fresh extended session, but only after confirming the value didn't already land.
             for attempt in 0..<2 {
                 if attempt > 0 { _ = try? await self.adapter.command("10 03", seconds: 3) }
                 if let login { loginOffered = try await self.securityLogin(code: login) }
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
-                reply = try await self.sendCodingWrite(command)
+                reply = try await self.sendCodingWrite(command, did: did)
                 // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
                 // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
                 let up = reply.uppercased()
                 if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
-                if UDS.negative(reply, service: 0x2E) == 0x24, attempt == 0 { continue }
+                if UDS.negative(reply, service: 0x2E) == 0x24, attempt == 0 {
+                    // Don't blindly rewrite on a sequence error: if the block already holds the value, stop here.
+                    if await self.writeLanded(did: did, want: want) { reply = "6E " + String(did.prefix(2)) + " " + String(did.suffix(2)); break }
+                    continue
+                }
                 break
             }
             if UDS.negative(reply, service: 0x2E) == 0x33 {
@@ -113,17 +118,49 @@ extension Session {
     /// (auto-formatting + auto flow control, set in `codingSession`); (3) if the adapter can't (ERR75/?/BUFFER
     /// FULL/no reply), frame it by hand. Any adapter-side failure falls through to the next path. Reply normalised
     /// to a plain 6E/7F line.
-    func sendCodingWrite(_ command: String) async throws -> String {
+    func sendCodingWrite(_ command: String, did: String) async throws -> String {
         let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
         guard bytes.count > 7 else { return try await adapter.command(command, seconds: 8) }
-        if isSTN {
+        let want = Array(bytes.dropFirst(3)) // data after 2E + 2-byte DID, for read-back verification
+        let ok = "6E " + String(format: "%02X %02X", bytes[1], bytes[2]) // synthetic positive when read-back confirms
+        // 1) STPX — only when STN is proven (STI) and the firmware hasn't already rejected STPX this connection.
+        if isSTN && !stpxUnsupported {
+            adapter.note("yazma yolu: STPX (STN donanım segmentasyonu)")
             let hex = bytes.map { String(format: "%02X", $0) }.joined()
-            _ = try? await adapter.command("STCSEGT1", seconds: 3) // enable ISO-TP TX segmentation (as the reference app does)
-            if let stn = try? await adapter.command("STPX d:\(hex), t:500", seconds: 12), Self.ecuAnswered(stn) { return stn }
+            // STPX runs under the session's standard config (it segments in firmware); we do not force ATCAF0/ATFCSM0.
+            let seg = ((try? await adapter.command("STCSEGT1", seconds: 3)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            adapter.note("STCSEGT1 → \(seg.isEmpty ? "yanıt yok" : seg)")
+            let r = ((try? await adapter.command("STPX d:\(hex), t:500", seconds: 12)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            adapter.note("STPX yanıt: \(r.isEmpty ? "yanıt yok" : r)")
+            if r.uppercased().contains("?") {                 // firmware rejects STPX — confirm once, then stop using it
+                stpxUnsupported = true
+                adapter.note("STPX bu adaptörde desteklenmiyor; Native ELM'e geçiliyor")
+            } else if Self.ecuAnswered(r) {
+                return r
+            } else if await writeLanded(did: did, want: want) {
+                adapter.note("STPX yanıtı belirsiz ama read-back eşleşti → yazıldı, tekrar gönderilmiyor")
+                return ok
+            } else {
+                adapter.note("STPX yanıtı belirsiz, değer yazılmamış → Native ELM deneniyor")
+            }
         }
-        let native = try await adapter.command(command, seconds: 10)
+        // 2) Native ELM firmware segmentation.
+        adapter.note("yazma yolu: Native ELM firmware")
+        let native = ((try? await adapter.command(command, seconds: 10)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        adapter.note("Native yanıt: \(native.isEmpty ? "yanıt yok" : native)")
         if Self.ecuAnswered(native) { return native }
+        if await writeLanded(did: did, want: want) { adapter.note("Native belirsiz ama read-back eşleşti → yazıldı"); return ok }
+        // 3) By-hand ISO-TP.
+        adapter.note("yazma yolu: Manuel ISO-TP")
         return try await sendManualMultiFrame(bytes)
+    }
+
+    /// Reads the block back and returns true when it already holds the intended write payload — so an ambiguous or
+    /// sequence-errored write is confirmed by the car rather than blindly resent. False when the block can't be read.
+    private func writeLanded(did: String, want: [UInt8]) async -> Bool {
+        guard let back = try? await adapter.command(UDS.read(did: did), seconds: 6),
+              let got = try? UDS.payload(back, service: 0x62, did: did) else { return false }
+        return got == want
     }
 
     /// True when a reply is a real ECU answer to a 0x2E write (a positive 6E or a 7F 2E negative) rather than an
@@ -148,13 +185,20 @@ extension Session {
             _ = try? await adapter.command("ATCAF1", seconds: 3)
         }
         do {
-            // First frame: the module answers with a flow-control frame (3x). 0x32 means it cannot accept the message.
-            // Its block size (frames per burst) and STmin (separation time) govern how we clock the rest.
+            // First frame → the module replies with a flow-control frame. We require clear-to-send (0x30) before any
+            // consecutive frame: 0x31 = wait (we have no read-only primitive to poll, so surface it as retryable
+            // busy), 0x32 = overflow (abort), anything else/none = no valid CTS so we do not blast frames.
             var fc = UDS.flowControl(try await adapter.command(frames[0], seconds: 5))
-            if fc?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+            adapter.note("Manuel FC: flag=\(fc.map { String($0.flag) } ?? "yok") BS=\(fc?.blockSize ?? 0) STmin=\(fc?.stMin ?? 0)")
+            switch fc?.flag {
+            case 0x0: break
+            case 0x2: await restore(); throw OBDError.rejected(UDS.reason(0x22))
+            default:  await restore(); throw OBDError.rejected(UDS.reason(0x21))
+            }
             var blockSize = fc?.blockSize ?? 0
             var separation = UDS.stMinNanos(fc?.stMin ?? 0)
             let consecutive = Array(frames.dropFirst())
+            let start = Date()
             var reply = ""
             var responsesOn = true
             var sinceFC = 0
@@ -170,9 +214,13 @@ extension Session {
                 }
                 reply = try await adapter.command(frame, seconds: last ? 8 : 2)
                 sinceFC += 1
-                if boundary {
+                if boundary {   // block full: require a fresh clear-to-send before continuing
                     fc = UDS.flowControl(reply)
-                    if fc?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+                    switch fc?.flag {
+                    case 0x0: break
+                    case 0x2: await restore(); throw OBDError.rejected(UDS.reason(0x22))
+                    default:  await restore(); throw OBDError.rejected(UDS.reason(0x21))
+                    }
                     blockSize = fc?.blockSize ?? blockSize
                     separation = UDS.stMinNanos(fc?.stMin ?? 0)
                     sinceFC = 0
@@ -181,6 +229,7 @@ extension Session {
                 }
             }
             await restore()
+            adapter.note("Manuel ISO-TP: \(consecutive.count) ardışık kare, \(Int(Date().timeIntervalSince(start) * 1000)) ms")
             // The write reply arrives as a raw single frame; strip its ISO-TP PCI to a plain 6E/7F line.
             return UDS.singleFrame(reply).map(UDS.hex) ?? reply
         } catch {

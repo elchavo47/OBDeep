@@ -50,6 +50,7 @@ final class Session: ObservableObject {
     var foreground = true
     var didCheckLaunchConnection = false
     var isSTN = false // adapter answers STI → STN-based, can segment long ISO-TP writes in hardware (STPX)
+    var stpxUnsupported = false // set when an STN adapter's firmware rejects STPX ("?"), so we stop trying it
     enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
 
     init() {
@@ -213,6 +214,7 @@ final class Session: ObservableObject {
         // reply "?". STN can segment a long ISO-TP write in hardware (STPX) where ELM firmware returns ERR75.
         let sti = (try? await adapter.command("STI", seconds: 3)) ?? ""
         isSTN = !sti.contains("?") && sti.uppercased().contains("STN")
+        stpxUnsupported = false // re-probed per connection; STPX capability is confirmed on first use, not assumed
         try check(token)
         // A protocol chosen in settings is tried first, but never the only one: a wrong choice (e.g. J1850 on a
         // CAN car) must not make a working adapter look broken.
