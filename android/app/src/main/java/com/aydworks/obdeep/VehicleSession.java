@@ -58,11 +58,7 @@ final class VehicleSession implements AutoCloseable {
                 link = adapter;
             }
             bounded(adapter, 16000, () -> { adapter.open(); return ""; });
-            String idReply = command("ATZ", 8000).toUpperCase(Locale.ROOT);
-            if (!idReply.contains("ELM") && !idReply.contains("STN")) throw new IOException("Unsupported ELM/STN adapter");
-            for (String request : new String[]{"ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"}) {
-                if (!command(request, 3500).contains("OK")) throw new IOException("Adapter setup failed");
-            }
+            handshake(id);
             supported = new BitSet();
             data.clear();
             for (int base = 0; base <= 0x40; base += 32) {
@@ -80,6 +76,29 @@ final class VehicleSession implements AutoCloseable {
         } catch (IOException | SecurityException failure) {
             failed(id, factory, label, retry, attempt, failure);
         }
+    }
+
+    /**
+     * ELM327 setup that also works with cheap clones: the first command after connecting is often lost,
+     * ATZ may answer with any banner (or nothing) and v1.x clones answer "?" to ATS0/ATL0.
+     * Only echo-off and the protocol selection must succeed.
+     */
+    private void handshake(long id) throws IOException {
+        quiet("", 2000);
+        String reset = quiet("ATZ", 6000);
+        if (reset.trim().isEmpty()) reset = quiet("ATWS", 4000);
+        try { Thread.sleep(700); } catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IOException(error); }
+        if (id != generation) throw new IOException("Cancelled");
+        boolean echoOff = false;
+        for (int i = 0; i < 3 && !echoOff; i++) echoOff = quiet("ATE0", 3000).contains("OK");
+        if (!echoOff) throw new IOException(reset.trim().isEmpty() ? "Adapter did not answer" : "Adapter setup failed");
+        for (String request : new String[]{"ATL0", "ATS0", "ATH0", "ATAT1"}) quiet(request, 3000);
+        if (!command("ATSP0", 3500).contains("OK")) throw new IOException("Adapter setup failed");
+    }
+
+    /** A command whose failure is tolerated during setup. */
+    private String quiet(String request, int timeout) {
+        try { return command(request, timeout); } catch (IOException ignored) { return ""; }
     }
 
     private void failed(long id, Factory factory, String label, boolean retry, int attempt, Exception failure) {
@@ -212,7 +231,8 @@ final class VehicleSession implements AutoCloseable {
         Transport current = link;
         if (current == null) throw new IOException("Adapter disconnected");
         long start = System.nanoTime();
-        String text = bounded(current, timeout, () -> current.command(request, timeout));
+        // The transport enforces its own timeout; the watchdog only catches reads that block forever.
+        String text = bounded(current, timeout + 1500, () -> current.command(request, timeout));
         latency = (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         return text;
     }
