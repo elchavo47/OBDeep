@@ -250,7 +250,7 @@
 "Güvenlik modülü; bu modüle yazma kapalıdır." = "Güvenlik modülü; bu modüle yazma kapalıdır.";
 "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun.";
 "İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "İstek işlenemedi. Değeri yeniden oku ve tekrar dene.";
-"Kodlama bloğu birkaç çerçeveye bölündü; bu adaptör çerçeveleri sırayla yeterince hızlı gönderemedi ve modül isteği sıra hatasıyla (0x24) geri çevirdi. Daha hızlı bir adaptör gerekebilir. Değer değiştirilmedi." = "Kodlama bloğu birkaç çerçeveye bölündü; bu adaptör çerçeveleri sırayla yeterince hızlı gönderemedi ve modül isteği sıra hatasıyla (0x24) geri çevirdi. Daha hızlı bir adaptör gerekebilir. Değer değiştirilmedi.";
+"Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi." = "Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi.";
 "Kodlama kataloğu" = "Kodlama kataloğu";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.";
 "Denetleniyor" = "Denetleniyor";

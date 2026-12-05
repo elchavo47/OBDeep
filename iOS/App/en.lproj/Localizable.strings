@@ -250,7 +250,7 @@
 "Güvenlik modülü; bu modüle yazma kapalıdır." = "Safety module; writing to it is disabled.";
 "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Coding conditions are not met: the car must be stopped, ignition on, engine off.";
 "İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "The request could not be processed. Re-read the value and try again.";
-"Kodlama bloğu birkaç çerçeveye bölündü; bu adaptör çerçeveleri sırayla yeterince hızlı gönderemedi ve modül isteği sıra hatasıyla (0x24) geri çevirdi. Daha hızlı bir adaptör gerekebilir. Değer değiştirilmedi." = "The coding block spans several frames; this adapter couldn't send them in sequence fast enough, so the module turned the request down with a sequence error (0x24). A faster adapter may be needed. The value was not changed.";
+"Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi." = "This adapter may not support long coding writes. Try a faster adapter. The value was not changed.";
 "Kodlama kataloğu" = "Coding catalogue";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Browse the modules and features of your car. The app never writes to the ECU.";
 "Denetleniyor" = "Checking";
