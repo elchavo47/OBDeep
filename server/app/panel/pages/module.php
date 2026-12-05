@@ -49,6 +49,7 @@ $facts = [
   formStart('module_save', 'stack'); hidden('module_id', (int)$m['id']);
   echo $safety ? '<p class="notice warn">' . icon('lock') . '<span>Bu modül salt okunur kalır.</span></p>' : toggle('Yazmaya açık', 'writable', (bool)(int)$m['writable'], 'Uygulamada "Yaz" düğmesi görünür.', 'Bu modülün özelliklerine yazma açılacak.');
   field('Not', 'write_blocked_reason', (string)$m['write_blocked_reason'], 'text', ['maxlength' => 60, 'hint' => 'Örn. "SFD kilidi: üretici yetkisi gerekir". Panelde görünür.']);
+  if (!$safety) field('Login kodu', 'login_code', (string)($m['login_code'] ?? ''), 'text', ['maxlength' => 6, 'inputmode' => 'numeric', 'placeholder' => (string)(\OBDeep\Coding::loginCode(['ecu_module' => $m['ecu_module'], 'make' => $m['make'] ?? '']) ?? ''), 'hint' => 'Uygulama yazmadan önce bu kodla güvenlik erişimi açar ve kullanıcıya hazır gösterir. Boşsa VAG için bilinen kod (31347 / 20103) kullanılır.']);
   echo '<div class="row-actions">' . button('Kaydet') . '</div>'; formEnd(); cardEnd(); ?>
   <?php card('Düzenleme geçmişi', 'Bu modülde panelden yapılan son değişiklikler');
   tableView(['Alan', 'Eski → yeni', 'Kim', 'Zaman'], $edits, function ($e) {

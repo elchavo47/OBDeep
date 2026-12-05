@@ -67,8 +67,8 @@ final class Coding
             throw new ApiError(404, 'generation_not_found');
         }
         $rows = $this->db->all(
-            'SELECT DISTINCT m.id, m.ecu_module, m.can_address, m.can_response, m.addressing, m.writable, m.write_blocked_reason, m.feature_count, m.categories
-             FROM modules m JOIN generation_platforms gp ON gp.platform_id = m.platform_id
+            'SELECT DISTINCT m.id, m.ecu_module, m.can_address, m.can_response, m.addressing, m.writable, m.write_blocked_reason, m.login_code, m.feature_count, m.categories, p.make
+             FROM modules m JOIN generation_platforms gp ON gp.platform_id = m.platform_id JOIN platforms p ON p.id = m.platform_id
              WHERE gp.generation_id = ? AND m.feature_count > 0 ORDER BY m.ecu_module, m.id', [$generation]);
         // A generation spans several platforms that often carry the same ECU: show it once, the richest variant.
         $unique = [];
@@ -89,11 +89,29 @@ final class Coding
                 // Whether the app may attempt a write at all; safety-critical ECUs stay read-only.
                 'writable' => !preg_match(self::SAFETY, (string) $row['ecu_module']),
                 'write_blocked_reason' => $row['write_blocked_reason'],
+                'login' => self::loginCode($row),
                 'features' => (int) $row['feature_count'],
                 'categories' => json_decode((string) $row['categories'], true) ?: (object) [],
             ], $unique)),
         ];
         return $this->crypto->sealResponse($reply, 'modules', $peer, $stamp);
+    }
+
+    /**
+     * VAG login code the app offers before a write (UDS 0x27 level 3, key = seed + code). The panel can set one per
+     * module; otherwise the codes published for MQB: 31347 for central electrics, 20103 for most other modules.
+     * Null for other makes (no login step) and for safety-critical modules (never written).
+     */
+    public static function loginCode(array $row): ?string
+    {
+        $set = trim((string) ($row['login_code'] ?? ''));
+        if ($set !== '') {
+            return $set;
+        }
+        if (strtoupper((string) ($row['make'] ?? '')) !== 'VAG' || preg_match(self::SAFETY, (string) ($row['ecu_module'] ?? ''))) {
+            return null;
+        }
+        return preg_match('/CENT|BCM|BORDNETZ|BODY|ZENTRAL/i', (string) $row['ecu_module']) ? '31347' : '20103';
     }
 
     /** Encrypted request: {"module": int, "page": int}. */

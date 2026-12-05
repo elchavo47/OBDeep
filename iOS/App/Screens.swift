@@ -776,9 +776,20 @@ struct FeatureWriteSheet: View {
     @State private var choice = ""
     @State private var lastOperation: String?
     @State private var message: String?
+    @State private var loginCode = ""
     var theme: Palette { Palette(night: scheme == .dark) }
 
     enum Phase { case reading, ready, working, done, failed }
+
+    /// The module asks for a VAG login code before writing; it comes prefilled with the known code.
+    private var needsLogin: Bool { module.login != nil }
+    private var loginValue: UInt32? {
+        guard needsLogin else { return nil }
+        let digits = loginCode.trimmingCharacters(in: .whitespaces)
+        guard (1...6).contains(digits.count), digits.allSatisfy(\.isNumber) else { return nil }
+        return UInt32(digits)
+    }
+    private var loginValid: Bool { !needsLogin || loginValue != nil }
 
     private var vin: String { app.vehicle?.vin ?? "" }
     private var options: [CodingOption] {
@@ -814,9 +825,27 @@ struct FeatureWriteSheet: View {
                             }.pickerStyle(.inline).labelsHidden()
                         }
                     }
+                    if needsLogin {
+                        Section {
+                            HStack(spacing: 10) {
+                                Image(systemName: "key.fill").foregroundStyle(.tint)
+                                TextField("Login kodu", text: $loginCode)
+                                    .keyboardType(.numberPad)
+                                    .font(.body.monospacedDigit())
+                                    .onChange(of: loginCode) { value in
+                                        let digits = String(value.filter(\.isNumber).prefix(6))
+                                        if digits != value { loginCode = digits }
+                                    }
+                            }
+                        } header: {
+                            Text("Login kodu")
+                        } footer: {
+                            Text("Yazmadan önce modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir. Art arda yanlış kod modülü bir süre kilitler.")
+                        }
+                    }
                     Section {
                         Button("Araca yaz") { Task { await write() } }
-                            .disabled(choice.isEmpty)
+                            .disabled(choice.isEmpty || !loginValid)
                         Text("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -849,6 +878,7 @@ struct FeatureWriteSheet: View {
     private func start() async {
         phase = .reading
         message = nil
+        if loginCode.isEmpty, let known = module.login { loginCode = known }
         if case .blocked(let reason) = app.codingReadiness() { fail(reason); return }
         guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
@@ -866,7 +896,7 @@ struct FeatureWriteSheet: View {
         do {
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
-            let observed = try await app.codingWrite(module: module, command: plan.command, did: did)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did, login: loginValue)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             lastOperation = plan.operation
             current = observed
@@ -880,7 +910,7 @@ struct FeatureWriteSheet: View {
         phase = .working
         do {
             let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
-            let observed = try await app.codingWrite(module: module, command: plan.command, did: did)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did, login: loginValue)
             _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             current = observed
             lastOperation = nil

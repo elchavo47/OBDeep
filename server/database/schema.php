@@ -96,6 +96,7 @@ CREATE TABLE modules (
   addressing VARCHAR(40) NULL,
   writable TINYINT(1) NOT NULL DEFAULT 0,
   write_blocked_reason VARCHAR(60) NULL,
+  login_code VARCHAR(6) NULL,
   feature_count INT UNSIGNED NOT NULL DEFAULT 0,
   categories TEXT NOT NULL,
   payload MEDIUMBLOB NOT NULL,

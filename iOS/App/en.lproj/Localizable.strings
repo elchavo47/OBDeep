@@ -343,3 +343,13 @@
 "İnternet bağlantısı yok" = "No internet connection";
 "Şimdi kontrol et" = "Check now";
 "Temizle" = "Clear";
+
+/* VAG login code / SFD */
+"Login kodu" = "Login code";
+"Yazmadan önce modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir. Art arda yanlış kod modülü bir süre kilitler." = "Before writing, the module’s security access is opened with this code. The known code is filled in; change it if your car needs a different one. Repeated wrong codes lock the module for a while.";
+"Login kodu kabul edilmedi. Kodu kontrol et; birkaç yanlış denemeden sonra modül bir süre kilitlenir." = "The login code was not accepted. Check it; after a few wrong attempts the module locks for a while.";
+"Çok fazla yanlış kod denendi. Modül şu an yeni deneme kabul etmiyor; kontağı kapatıp açtıktan sonra 10 dakika bekle." = "Too many wrong codes. The module refuses new attempts for now; switch the ignition off and on, then wait 10 minutes.";
+"Modül yeni deneme için bekleme süresinde. Birkaç dakika sonra tekrar dene." = "The module is in a waiting period. Try again in a few minutes.";
+"Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi." = "This module is locked by SFD (vehicle diagnostic protection). On 2020+ VAG cars only the manufacturer’s online approval unlocks it; OBDeep cannot. The value was not changed.";
+"Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi." = "The module refused the write despite the login code. This setting may need a different code, or the module is SFD-protected. The value was not changed.";
+"Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi." = "The module refused the write for security reasons. The value was not changed.";

@@ -577,6 +577,20 @@ final class Session: ObservableObject {
         let millivolts: Int
     }
 
+    enum CodingAccessError: LocalizedError {
+        case wrongCode, lockedOut, wait, sfd, notEnough, denied
+        var errorDescription: String? {
+            switch self {
+            case .wrongCode: return String(localized: "Login kodu kabul edilmedi. Kodu kontrol et; birkaç yanlış denemeden sonra modül bir süre kilitlenir.")
+            case .lockedOut: return String(localized: "Çok fazla yanlış kod denendi. Modül şu an yeni deneme kabul etmiyor; kontağı kapatıp açtıktan sonra 10 dakika bekle.")
+            case .wait: return String(localized: "Modül yeni deneme için bekleme süresinde. Birkaç dakika sonra tekrar dene.")
+            case .sfd: return String(localized: "Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi.")
+            case .notEnough: return String(localized: "Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi.")
+            case .denied: return String(localized: "Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi.")
+            }
+        }
+    }
+
     enum CodingReadiness {
         case ok(CodingConditions)
         case blocked(String)
@@ -606,14 +620,49 @@ final class Session: ObservableObject {
         }
     }
 
-    /// Reads current, sends the server's write command, re-reads, and returns the observed bytes.
-    func codingWrite(module: CodingModule, command: String, did: String) async throws -> [UInt8] {
+    /// Opens VAG login access when a code is given, sends the server's write command, re-reads, and returns the
+    /// observed bytes. A refusal is explained: wrong code, lock-out, or a module that wants more than a login code
+    /// (SFD-protected units drop the classic login entirely).
+    func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil) async throws -> [UInt8] {
         try await codingSession(module: module) {
+            var loginOffered = true
+            if let login { loginOffered = try await self.securityLogin(code: login) }
             let reply = try await self.adapter.command(command, seconds: 8)
+            if UDS.negative(reply, service: 0x2E) == 0x33 {
+                guard login != nil else { throw CodingAccessError.denied }
+                throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
+            }
             _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
         }
+    }
+
+    /// VAG login: UDS SecurityAccess level 3, key = seed + code. Returns false when the module offers no login
+    /// (as on SFD-protected units), so a later refusal can be explained; throws for a wrong code or a lock-out.
+    private func securityLogin(code: UInt32) async throws -> Bool {
+        let raw = try await adapter.command("27 03", seconds: 4)
+        if let nrc = UDS.negative(raw, service: 0x27) {
+            switch nrc {
+            case 0x36: throw CodingAccessError.lockedOut
+            case 0x37: throw CodingAccessError.wait
+            case 0x11, 0x12, 0x7E, 0x7F: return false
+            default: throw OBDError.rejected(UDS.reason(nrc))
+            }
+        }
+        guard let seed = UDS.security(raw, level: 0x03) else { throw OBDError.noData }
+        if seed.allSatisfy({ $0 == 0 }) { return true } // already unlocked in this session
+        let reply = try await adapter.command(UDS.request([0x27, 0x04] + UDS.loginKey(seed: seed, code: code)), seconds: 4)
+        if let nrc = UDS.negative(reply, service: 0x27) {
+            switch nrc {
+            case 0x35: throw CodingAccessError.wrongCode
+            case 0x36: throw CodingAccessError.lockedOut
+            case 0x37: throw CodingAccessError.wait
+            default: throw OBDError.rejected(UDS.reason(nrc))
+            }
+        }
+        guard UDS.security(reply, level: 0x04) != nil else { throw OBDError.noData }
+        return true
     }
 
     /// Sets the module request/response header for the duration of `work`, then restores functional addressing.

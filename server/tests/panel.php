@@ -96,7 +96,7 @@ check(one("SELECT totp_enabled_at FROM admins WHERE id = 1") !== null, 'legacy 2
 check((int)one("SELECT COUNT(*) FROM security_events WHERE kind = 'refresh_reuse' AND severity = 'critical'") === 1, 'legacy events moved and mapped');
 check((string)one("SELECT config_value FROM app_config WHERE config_key = 'maintenance_mode'") === 'true', 'legacy maintenance flag moved');
 check((int)one('SELECT COUNT(*) FROM modules') === 3, 'modules survive the upgrade');
-check((string)one("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version'") === '30', 'schema version stored');
+check((string)one("SELECT setting_value FROM site_settings WHERE setting_key = 'schema_version'") === '31', 'schema version stored');
 exec("$env " . PHP_BINARY . ' ' . escapeshellarg("$site/bin/migrate.php") . ' 2>&1', $out3, $code);
 check($code === 0 && (int)one('SELECT COUNT(*) FROM admins') === 1, 'migrate is idempotent');
 pdo()->exec("UPDATE app_config SET config_value = 'false' WHERE config_key = 'maintenance_mode'");
@@ -283,6 +283,12 @@ check(!($r['ok'] ?? true) && str_contains($r['message'], 'salt okunur'), 'safety
 $r = act('module_save', ['module_id' => $bcm, 'write_blocked_reason' => 'SFD kilidi'], 'main', 'module&id=' . $bcm);
 check(($r['ok'] ?? false) && (int)one('SELECT writable FROM modules WHERE id = ?', [$bcm]) === 0, 'module made read-only');
 act('module_save', ['module_id' => $bcm, 'writable' => 'on'], 'main', 'module&id=' . $bcm);
+$r = act('module_save', ['module_id' => $bcm, 'writable' => 'on', 'login_code' => '12a45'], 'main', 'module&id=' . $bcm);
+check(!($r['ok'] ?? true), 'non-numeric login code refused');
+$r = act('module_save', ['module_id' => $bcm, 'writable' => 'on', 'login_code' => '31347'], 'main', 'module&id=' . $bcm);
+check(($r['ok'] ?? false) && one('SELECT login_code FROM modules WHERE id = ?', [$bcm]) === '31347', 'login code saved per module');
+[$s, $b] = http('GET', '/admin?p=module&id=' . $bcm);
+check($s === 200 && str_contains($b, 'Login kodu'), 'module page shows the login code field');
 $unmapped = (int)one("SELECT id FROM platforms WHERE series = '3C'");
 $r = act('platform_link', ['platform_id' => $unmapped, 'generation_id' => 'volkswagen-golf-6'], 'main', 'catalog');
 check(($r['ok'] ?? false) && (int)one("SELECT COUNT(*) FROM generation_platforms WHERE platform_id = ?", [$unmapped]) === 1, 'platform linked to a generation');

@@ -343,3 +343,13 @@
 "İnternet bağlantısı yok" = "İnternet bağlantısı yok";
 "Şimdi kontrol et" = "Şimdi kontrol et";
 "Temizle" = "Temizle";
+
+/* VAG login code / SFD */
+"Login kodu" = "Login kodu";
+"Yazmadan önce modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir. Art arda yanlış kod modülü bir süre kilitler." = "Yazmadan önce modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir. Art arda yanlış kod modülü bir süre kilitler.";
+"Login kodu kabul edilmedi. Kodu kontrol et; birkaç yanlış denemeden sonra modül bir süre kilitlenir." = "Login kodu kabul edilmedi. Kodu kontrol et; birkaç yanlış denemeden sonra modül bir süre kilitlenir.";
+"Çok fazla yanlış kod denendi. Modül şu an yeni deneme kabul etmiyor; kontağı kapatıp açtıktan sonra 10 dakika bekle." = "Çok fazla yanlış kod denendi. Modül şu an yeni deneme kabul etmiyor; kontağı kapatıp açtıktan sonra 10 dakika bekle.";
+"Modül yeni deneme için bekleme süresinde. Birkaç dakika sonra tekrar dene." = "Modül yeni deneme için bekleme süresinde. Birkaç dakika sonra tekrar dene.";
+"Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi." = "Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi.";
+"Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi." = "Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi.";
+"Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi." = "Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi.";

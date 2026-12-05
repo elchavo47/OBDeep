@@ -461,7 +461,10 @@ function panelAction(array $admin): string|array {
             $writable = isset($_POST['writable']);
             if ($writable && obIsSafety((string)$m['ecu_module'])) throw new RuntimeException('Hava yastığı, fren, ESP ve direksiyon modülleri güvenlik nedeniyle salt okunur kalır.');
             $reason = mb_substr(trim((string)($_POST['write_blocked_reason'] ?? '')), 0, 60);
-            q('UPDATE modules SET writable=?, write_blocked_reason=? WHERE id=?', [$writable ? 1 : 0, $reason !== '' ? $reason : null, (int)$m['id']]);
+            $login = trim((string)($_POST['login_code'] ?? ''));
+            if ($login !== '' && !preg_match('/^\d{1,6}$/', $login)) throw new RuntimeException('Login kodu en fazla 6 haneli bir sayı olmalı (örn. 20103).');
+            q('UPDATE modules SET writable=?, write_blocked_reason=?, login_code=? WHERE id=?', [$writable ? 1 : 0, $reason !== '' ? $reason : null, $login !== '' ? $login : null, (int)$m['id']]);
+            if ($login !== (string)($m['login_code'] ?? '')) q('INSERT INTO feature_edits(module_id,feature_id,admin_id,field,old_value,new_value) VALUES(?,?,?,?,?,?)', [(int)$m['id'], '*', (int)$admin['id'], 'login_code', (string)($m['login_code'] ?? ''), $login]);
             q('INSERT INTO feature_edits(module_id,feature_id,admin_id,field,old_value,new_value) VALUES(?,?,?,?,?,?)', [(int)$m['id'], '*', (int)$admin['id'], 'writable', (string)$m['writable'], $writable ? '1' : '0']);
             logAdmin((int)$admin['id'], 'module_save', ['module_id' => (int)$m['id'], 'module' => $m['ecu_module'], 'writable' => $writable]);
             return $writable ? 'Modül yazmaya açıldı.' : 'Modül salt okunur yapıldı.';

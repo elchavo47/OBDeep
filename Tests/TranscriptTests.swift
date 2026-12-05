@@ -135,4 +135,28 @@ final class UDSTests: XCTestCase {
     func testWrongIdentifierIsNotData() {
         XCTAssertThrowsError(try UDS.payload("62 40 02 11\r>", service: 0x62, did: "3001"))
     }
+
+    func testResponsePendingIsSkipped() throws {
+        // 7F 2E 78 = "busy, answer follows"; the positive reply on the next line counts.
+        XCTAssertEqual(try UDS.payload("7F 2E 78\r6E 30 01\r>", service: 0x6E, did: "3001").count, 0)
+        XCTAssertNil(UDS.negative("7F 27 78\r67 03 00 00 00 01\r>", service: 0x27))
+    }
+
+    func testLoginKeyIsSeedPlusCode() {
+        // Seed 3E F2 6B 40 with login 70000 (0x11170): key 3E F3 7C B0, as VCDS accepts it.
+        XCTAssertEqual(UDS.loginKey(seed: [0x3E, 0xF2, 0x6B, 0x40], code: 70000), [0x3E, 0xF3, 0x7C, 0xB0])
+        XCTAssertEqual(UDS.loginKey(seed: [0x00, 0x00, 0x00, 0x00], code: 20103), [0x00, 0x00, 0x4E, 0x87])
+        XCTAssertEqual(UDS.loginKey(seed: [0xFF, 0xFF, 0xFF, 0xFF], code: 1), [0x00, 0x00, 0x00, 0x00], "wraps at the seed width")
+        XCTAssertEqual(UDS.loginKey(seed: [0xFF, 0xF0], code: 31347), [0x7A, 0x63])
+    }
+
+    func testSecurityAccessReplies() {
+        XCTAssertEqual(UDS.security("67 03 12 34 56 78\r>", level: 0x03), [0x12, 0x34, 0x56, 0x78])
+        XCTAssertEqual(UDS.security("67 04\r>", level: 0x04), [])
+        XCTAssertNil(UDS.security("7F 27 35\r>", level: 0x04))
+        XCTAssertEqual(UDS.negative("7F 27 35\r>", service: 0x27), 0x35)
+        XCTAssertEqual(UDS.negative("7F 2E 33\r>", service: 0x2E), 0x33)
+        XCTAssertNil(UDS.negative("7F 2E 33\r>", service: 0x27))
+        XCTAssertEqual(UDS.request([0x27, 0x04, 0x00, 0x0A]), "27 04 00 0A")
+    }
 }

@@ -189,6 +189,8 @@ enum UDS {
         case 0x31: return "istek aralık dışında"
         case 0x33: return "güvenlik erişimi reddedildi"
         case 0x35: return "geçersiz anahtar"
+        case 0x36: return "deneme sınırı aşıldı"
+        case 0x37: return "bekleme süresi dolmadı"
         case 0x7E, 0x7F: return "hizmet bu oturumda desteklenmiyor"
         default: return String(format: "0x%02X", code)
         }
@@ -208,6 +210,7 @@ enum UDS {
         for line in ELM.rows(raw, request: "") {
             guard let bytes = ELM.hex(line) else { continue }
             if bytes.count >= 3 && bytes[0] == 0x7F {
+                if bytes[2] == 0x78 { continue } // response pending: the real answer follows
                 throw OBDError.rejected(reason(bytes[2]))
             }
             if bytes.count >= 3 && bytes[0] == service && bytes[1] == identifier[0] && bytes[2] == identifier[1] {
@@ -219,5 +222,37 @@ enum UDS {
 
     static func hex(_ bytes: [UInt8]) -> String {
         bytes.map { String(format: "%02X", $0) }.joined()
+    }
+
+    /// Bytes as an ELM request, e.g. [0x27, 0x04, 0xAB] -> "27 04 AB".
+    static func request(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+
+    /// The negative response code for `service` (7F <service> <code>) in a reply, skipping "response pending" (0x78).
+    static func negative(_ raw: String, service: UInt8) -> UInt8? {
+        for line in ELM.rows(raw, request: "") {
+            guard let bytes = ELM.hex(line), bytes.count >= 3, bytes[0] == 0x7F, bytes[1] == service, bytes[2] != 0x78 else { continue }
+            return bytes[2]
+        }
+        return nil
+    }
+
+    /// Data of a positive SecurityAccess (0x27) reply for `level`: the seed after "67 <level>", empty for a send-key reply.
+    static func security(_ raw: String, level: UInt8) -> [UInt8]? {
+        for line in ELM.rows(raw, request: "") {
+            guard let bytes = ELM.hex(line), bytes.count >= 2, bytes[0] == 0x67, bytes[1] == level else { continue }
+            return Array(bytes.dropFirst(2))
+        }
+        return nil
+    }
+
+    /// VAG login (SecurityAccess level 0x03): the key is the seed plus the login code, same width, wrapping around.
+    static func loginKey(seed: [UInt8], code: UInt32) -> [UInt8] {
+        let width = seed.count
+        guard (1...8).contains(width) else { return [] }
+        var value = seed.reduce(UInt64(0)) { $0 << 8 | UInt64($1) } &+ UInt64(code)
+        if width < 8 { value &= (UInt64(1) << UInt64(8 * width)) - 1 }
+        return (0..<width).map { UInt8((value >> UInt64(8 * (width - 1 - $0))) & 0xFF) }
     }
 }

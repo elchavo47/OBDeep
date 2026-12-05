@@ -196,6 +196,11 @@ check($status === 400, 'generation id validated');
 check($status === 200 && is_array($list) && count($list['modules']) === 2, 'encrypted module list for Golf 5');
 check(!isset($raw['modules']) && !str_contains(json_encode($raw), 'features'), 'module list is not readable on the wire');
 check(is_array($list) && $list['modules'][0]['writable'] === true, 'non-safety module reported writable');
+check(is_array($list) && $list['modules'][0]['login'] === '20103', 'VAG module offers the common login code');
+check(\OBDeep\Coding::loginCode(['ecu_module' => 'CENTRAL_ELECTRICS', 'make' => 'VAG']) === '31347'
+    && \OBDeep\Coding::loginCode(['ecu_module' => 'AIRBAG_15', 'make' => 'VAG']) === null
+    && \OBDeep\Coding::loginCode(['ecu_module' => 'MOD', 'make' => 'BMW']) === null
+    && \OBDeep\Coding::loginCode(['ecu_module' => 'MOD', 'make' => 'BMW', 'login_code' => '12345']) === '12345', 'login code rules (panel value, central electrics, safety, other makes)');
 
 $big = $list['modules'][0]['features'] === 320 ? $list['modules'][0]['id'] : $list['modules'][1]['id'];
 [$request, $stamp] = $client->request(['module' => $big, 'page' => 2], 'module', $now);

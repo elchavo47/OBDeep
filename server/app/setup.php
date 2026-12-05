@@ -8,7 +8,7 @@ if (!defined('ROOT')) { http_response_code(404); exit; }
  * hesapları (aynı şifre, aynı iki adımlı giriş), güvenlik olayları ve bakım ayarı yeni yapıya taşınır.
  */
 
-const OB_SCHEMA_VERSION = 30;
+const OB_SCHEMA_VERSION = 31;
 
 function boxVersion(): string {
     static $version = null;
@@ -120,6 +120,7 @@ function ensureSchema(bool $force = false): void {
 
         // 2) Eksik sütunlar
         $add('users', 'ban_reason', 'ban_reason VARCHAR(255) NULL DEFAULT NULL');
+        $add('modules', 'login_code', 'login_code VARCHAR(6) NULL DEFAULT NULL');
 
         // 3) 2.x panel hesapları: aynı şifre, aynı iki adımlı giriş (sır yeni anahtarla yeniden şifrelenir)
         if ($tableExists('admins_v2') && !(int)q('SELECT COUNT(*) FROM admins')->fetchColumn()) {

@@ -227,8 +227,10 @@ struct CodingModule: Decodable, Identifiable, Hashable {
     let categories: [String: CodingCategory]
     /// False for safety-critical ECUs (airbag, ABS/ESP, steering): the server never plans a write for them.
     let writable: Bool
+    /// VAG login code offered before a write (panel value or the known default); nil when the make has no login.
+    let login: String?
 
-    enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories, writable }
+    enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories, writable, login }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -239,6 +241,7 @@ struct CodingModule: Decodable, Identifiable, Hashable {
         features = try c.decode(Int.self, forKey: .features)
         categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
         writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
+        login = try? c.decodeIfPresent(String.self, forKey: .login)
     }
 }
 

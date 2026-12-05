@@ -72,6 +72,8 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.
 - Demo mode (`Session.startDemo`) never sets `connected`; anything that talks to the ECU must stay gated on `connected`.
+- VAG login before a write: `Coding::loginCode` (panel `modules.login_code`, else 31347/20103), app does
+  `27 03` → key = seed + code (`UDS.loginKey`) → `27 04` → `2E`. SFD cannot be unlocked by us; only reported.
 - Account rules (device limit, revoked device, suspension, ended session) are enforced in `Auth::require`/`refresh` on
   every request; the app only reacts (`ClientError.endsSession` → sign out with an `AccountNotice`).
 - DTC clear needs the extra confirmation and the speed/RPM check. Don't weaken or bypass them.

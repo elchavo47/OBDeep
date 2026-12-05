@@ -55,4 +55,13 @@ Zarf gövdesi `client_key`, `request_id` ve `payload` alanlarından oluşur, hep
 - **Şifreleme:** AES-256-GCM kullanılır. AAD, `<aşama>:` ile ham istek kimliğinin birleşimidir. Mesajdaki `at` saati ±30 saniye içinde olmalıdır.
 - **İmza:** Yanıt Ed25519 ile imzalanır. Uygulama imza anahtarını `Server.signingKey` ile karşılaştırır; eşleşmeyen yanıt reddedilir.
 
+Modül listesindeki `login` alanı, VAG modüllerinde yazmadan önce kullanılan login kodudur. Panelde modül için girilen değer kullanılır. Boşsa bilinen kod gelir: merkezi elektronikte 31347, diğer modüllerde 20103. Diğer markalarda ve güvenlik modüllerinde bu alan `null` olur. Uygulama yazmadan önce şu adımları izler:
+
+1. `10 03` ile genişletilmiş oturuma geçer.
+2. `27 03` ile seed ister.
+3. Anahtarı seed + kod olarak hesaplar ve `27 04` ile gönderir.
+4. `2E` ile yazar.
+
+Modül login sunmuyorsa (`7F 27 12` gibi bir yanıt verirse) ve yazmayı `7F 2E 33` ile reddederse, uygulama bunun SFD kilidi olduğunu bildirir. SFD kilidi yalnızca üreticinin çevrimiçi token'ıyla açılır.
+
 Kaynak alanları (`source*`, `command_write`, `cafd_id`) hiçbir zaman gönderilmez. Airbag, ABS/ESP ve direksiyon modülleri salt okunurdur.
