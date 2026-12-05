@@ -927,18 +927,16 @@ struct FeatureWriteSheet: View {
                 case .reading:
                     Section { HStack { ProgressView(); Text("Araçtan mevcut değer okunuyor…").foregroundStyle(.secondary) } }
                 case .ready:
-                    Section("Mevcut değer") {
-                        Text(verbatim: currentText)
-                    }
-                    Section("Yeni değer") {
+                    Section("Değer") {
+                        LabeledContent("Şu an", value: currentText)
                         if options.isEmpty {
                             Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
                         } else {
-                            Picker("Değer", selection: $choice) {
+                            Picker("Yeni", selection: $choice) {
                                 ForEach(options, id: \.value) { option in
                                     Text(verbatim: option.label ?? option.value).tag(option.value)
                                 }
-                            }.pickerStyle(.inline).labelsHidden()
+                            }.pickerStyle(.menu)
                         }
                     }
                     if needsLogin {
@@ -989,11 +987,12 @@ struct FeatureWriteSheet: View {
         }
     }
 
+    /// The current setting in plain words (the matching option's label), never the raw data block — the hex stays in
+    /// the coding log for anyone who wants it.
     private var currentText: String {
-        guard !current.isEmpty else { return "—" }
-        let hex = UDS.hex(current)
-        if let on = feature.isOn(in: current) { return (on ? "Açık" : "Kapalı") + " (\(hex))" }
-        return hex
+        guard !current.isEmpty, let on = feature.isOn(in: current) else { return "—" }
+        let value = on ? feature.valueOn : feature.valueOff
+        return options.first(where: { $0.value == value })?.label ?? (on ? "Açık" : "Kapalı")
     }
 
     private func start() async {

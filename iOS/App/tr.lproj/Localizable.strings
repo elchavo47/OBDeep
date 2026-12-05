@@ -251,6 +251,8 @@
 "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun.";
 "İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "İstek işlenemedi. Değeri yeniden oku ve tekrar dene.";
 "Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi." = "Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi.";
+"Şu an" = "Şu an";
+"Yeni" = "Yeni";
 "Kodlama kataloğu" = "Kodlama kataloğu";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.";
 "Denetleniyor" = "Denetleniyor";
