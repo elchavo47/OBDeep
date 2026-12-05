@@ -191,17 +191,20 @@ final class Session: ObservableObject {
             _ = try? await adapter.command(command, seconds: 5)
             try check(token)
         }
-        if let fixed = garage.preferences.protocolOverride {
+        // A protocol chosen in settings is tried first, but never the only one: a wrong choice (e.g. J1850 on a
+        // CAN car) must not make a working adapter look broken.
+        let fixed = garage.preferences.protocolOverride.flatMap { $0 == "0" ? nil : $0 }
+        if let fixed {
             _ = try? await adapter.command("ATSP" + fixed, seconds: 5)
             try check(token)
-            guard await probeECU(seconds: 20) else { throw OBDError.noData }
-            return
+            if await probeECU(seconds: 10) { return }
+            try check(token)
         }
         _ = try? await adapter.command("ATSP0", seconds: 5)
         try check(token)
         if await probeECU(seconds: 20) { return }
         try check(token)
-        for code in ["6", "7", "8", "9", "5", "4", "3", "2", "1"] {
+        for code in ["6", "7", "8", "9", "5", "4", "3", "2", "1"] where code != fixed {
             let answer = (try? await adapter.command("ATSP" + code, seconds: 5)) ?? ""
             try check(token)
             if answer.contains("?") { continue }
