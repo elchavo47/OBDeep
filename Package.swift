@@ -12,7 +12,8 @@ let package = Package(
                 "AccessoryLink.swift", "Adapter.swift", "CodingAPI.swift", "CodingEnvelope.swift", "CodingScreen.swift",
                 "CodingAccountViews.swift", "CodingModels.swift",
                 "Dashboard.swift", "OBDeepApp.swift", "VehicleEditor.swift", "Components.swift", "AdapterScreen.swift",
-                "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift", "Session.swift",
+                "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift",
+                "Session.swift", "Session+Diagnostics.swift", "Session+Coding.swift",
                 "VehicleCatalog.swift", "VehicleCatalog.json", "Assets.xcassets", "PrivacyInfo.xcprivacy",
                 "en.lproj", "tr.lproj"
             ],

@@ -1,0 +1,267 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+extension Session {
+    // MARK: Coding write (car side)
+
+    struct CodingConditions {
+        let speed: Int
+        let rpm: Int
+        let millivolts: Int
+    }
+
+    enum CodingAccessError: LocalizedError {
+        case wrongCode, lockedOut, wait, sfd, notEnough, denied, noModule, noService, slowAdapter
+        case unknownData(String)
+        var errorDescription: String? {
+            switch self {
+            case .slowAdapter: return String(localized: "Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi.")
+            case .unknownData(let did): return String(localized: "Modül bu özelliğin verisini (DID \(did)) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir.")
+            case .noModule: return String(localized: "Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir.")
+            case .noService: return String(localized: "Modül bu okuma isteğini desteklemiyor.")
+            case .wrongCode: return String(localized: "Login kodu kabul edilmedi. Kodu kontrol et; birkaç yanlış denemeden sonra modül bir süre kilitlenir.")
+            case .lockedOut: return String(localized: "Çok fazla yanlış kod denendi. Modül şu an yeni deneme kabul etmiyor; kontağı kapatıp açtıktan sonra 10 dakika bekle.")
+            case .wait: return String(localized: "Modül yeni deneme için bekleme süresinde. Birkaç dakika sonra tekrar dene.")
+            case .sfd: return String(localized: "Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi.")
+            case .notEnough: return String(localized: "Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi.")
+            case .denied: return String(localized: "Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi.")
+            }
+        }
+    }
+
+    enum CodingReadiness {
+        case ok(CodingConditions)
+        case blocked(String)
+    }
+
+    /// Returns the live preconditions, or a reason when coding must not proceed.
+    func codingReadiness() -> CodingReadiness {
+        guard connected, !working else { return .blocked(String(localized: "Önce araca bağlan.")) }
+        func live(_ pid: Int) -> Double? {
+            guard let sample = samples[pid], Date().timeIntervalSince(sample.date) < 6 else { return nil }
+            return sample.value
+        }
+        let speed = Int((live(13) ?? 0).rounded())
+        let rpm = Int((live(12) ?? 0).rounded())
+        guard speed == 0 else { return .blocked(String(localized: "Araç hareket halinde. Kodlama için araç durmalı.")) }
+        guard rpm == 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
+        let mv = Int(((voltage ?? 0) * 1000).rounded())
+        guard (11500...15500).contains(mv) else { return .blocked(String(localized: "Akü voltajı kodlama için uygun değil.")) }
+        return .ok(CodingConditions(speed: speed, rpm: rpm, millivolts: mv))
+    }
+
+    /// Reads one data identifier from a module. Pauses live polling, sets the module header, restores it after.
+    func codingRead(module: CodingModule, read: String, did: String) async throws -> [UInt8] {
+        try await codingSession(module: module) {
+            self.adapter.note("Oku: DID \(did) (\(read))")
+            let raw = try await self.adapter.command(read, seconds: 6)
+            switch UDS.negative(raw, service: 0x22) {
+            case 0x31?: throw CodingAccessError.unknownData(did)
+            case 0x33?: throw CodingAccessError.denied
+            case 0x11?, 0x7F?: throw CodingAccessError.noService
+            default: break
+            }
+            if ELM.rows(raw, request: read).contains(where: { $0.contains("NODATA") }) { throw CodingAccessError.noModule }
+            return try UDS.payload(raw, service: 0x62, did: did)
+        }
+    }
+
+    /// Reads the module's part number and ASAM dataset (once per connection) so the server can sort the features.
+    func codingIdentity(module: CodingModule) async -> (part: String?, dataset: String?)? {
+        if let known = identities[module.id] { return known }
+        guard connected, !working else { return nil }
+        _ = try? await codingSession(module: module) { () }
+        return identities[module.id]
+    }
+
+    /// Opens VAG login access when a code is given, sends the server's write command, re-reads, and returns the
+    /// observed bytes. A refusal is explained: wrong code, lock-out, or a module that wants more than a login code
+    /// (SFD-protected units drop the classic login entirely).
+    func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil) async throws -> [UInt8] {
+        try await codingSession(module: module) {
+            var loginOffered = true
+            var reply = ""
+            // A multi-frame write can draw 7F 2E 24 (requestSequenceError) transiently; the module also wants the
+            // block read in-session before the write. So: security, re-read the block, write — and on a sequence
+            // error retry once from a fresh extended session.
+            for attempt in 0..<2 {
+                if attempt > 0 { _ = try? await self.adapter.command("10 03", seconds: 3) }
+                if let login { loginOffered = try await self.securityLogin(code: login) }
+                _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
+                reply = try await self.sendCodingWrite(command)
+                // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
+                // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
+                let up = reply.uppercased()
+                if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
+                if UDS.negative(reply, service: 0x2E) == 0x24, attempt == 0 { continue }
+                break
+            }
+            if UDS.negative(reply, service: 0x2E) == 0x33 {
+                guard login != nil else { throw CodingAccessError.denied }
+                throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
+            }
+            _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected(reason)
+            let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
+            return try UDS.payload(back, service: 0x62, did: did)
+        }
+    }
+
+    /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. A long write is first handed to the
+    /// adapter whole: with auto-formatting and auto flow control on (set in `codingSession`), the adapter's own
+    /// firmware builds the First Frame, consumes the ECU's flow control and streams the consecutive frames at the
+    /// right timing — the reliable path on capable adapters, and what the reference app uses here. Only if the
+    /// adapter can't (ERR75/?/BUFFER FULL/no reply) do we frame it by hand. Reply normalised to a plain 6E/7F line.
+    func sendCodingWrite(_ command: String) async throws -> String {
+        let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
+        guard bytes.count > 7 else { return try await adapter.command(command, seconds: 8) }
+        let native = try await adapter.command(command, seconds: 10)
+        if Self.ecuAnswered(native) { return native }
+        return try await sendManualMultiFrame(bytes)
+    }
+
+    /// True when a reply is a real ECU answer to a 0x2E write (a positive 6E or a 7F 2E negative) rather than an
+    /// adapter-side error, so the by-hand fallback is only taken when the adapter genuinely couldn't send the write.
+    static func ecuAnswered(_ reply: String) -> Bool {
+        let up = reply.uppercased()
+        if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") || up.contains("NO DATA") || up.contains("STOPPED") { return false }
+        if UDS.negative(reply, service: 0x2E) != nil { return true }
+        return UDS.messages(reply).contains { $0.first == 0x6E }
+    }
+
+    /// By-hand ISO-TP transmit with CAN auto-formatting off, for adapters that can't frame a long write themselves.
+    /// The consecutive frames go out back to back with responses suppressed (ATR0) so they stay inside the module's
+    /// inter-frame window; responses come back on for the final frame and at each block-size boundary.
+    func sendManualMultiFrame(_ bytes: [UInt8]) async throws -> String {
+        guard let frames = UDS.isotpFrames(bytes) else { return try await adapter.command(UDS.request(bytes), seconds: 8) }
+        _ = try? await adapter.command("ATCAF0", seconds: 3)
+        _ = try? await adapter.command("ATFCSM0", seconds: 3) // by-hand TX manages flow control itself (as CarCoding does)
+        func restore() async {
+            _ = try? await adapter.command("ATR1", seconds: 3)
+            _ = try? await adapter.command("ATFCSM 1", seconds: 3)
+            _ = try? await adapter.command("ATCAF1", seconds: 3)
+        }
+        do {
+            // First frame: the ECU answers with a flow-control frame (3x). 0x32 means it cannot accept the message.
+            let flow = UDS.flowControl(try await adapter.command(frames[0], seconds: 5))
+            if flow?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+            let blockSize = flow?.blockSize ?? 0
+            let consecutive = Array(frames.dropFirst())
+            var reply = ""
+            var responsesOn = true
+            for (index, frame) in consecutive.enumerated() {
+                let last = index == consecutive.count - 1
+                let boundary = blockSize > 0 && !last && (index + 1) % blockSize == 0
+                let wantResponses = last || boundary
+                if wantResponses != responsesOn {
+                    _ = try? await adapter.command(wantResponses ? "ATR1" : "ATR0", seconds: 2)
+                    responsesOn = wantResponses
+                }
+                reply = try await adapter.command(frame, seconds: last ? 8 : 2)
+                if boundary, UDS.flowControl(reply)?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+            }
+            await restore()
+            // The write reply arrives as a raw single frame; strip its ISO-TP PCI to a plain 6E/7F line.
+            return UDS.singleFrame(reply).map(UDS.hex) ?? reply
+        } catch {
+            await restore()
+            throw error
+        }
+    }
+
+    /// VAG login: UDS SecurityAccess level 3, key = seed + code. Returns false when the module offers no login
+    /// (as on SFD-protected units), so a later refusal can be explained; throws for a wrong code or a lock-out.
+    func securityLogin(code: UInt32) async throws -> Bool {
+        let raw = try await adapter.command("27 03", seconds: 4)
+        if let nrc = UDS.negative(raw, service: 0x27) {
+            switch nrc {
+            case 0x36: throw CodingAccessError.lockedOut
+            case 0x37: throw CodingAccessError.wait
+            case 0x11, 0x12, 0x7E, 0x7F: return false
+            default: throw OBDError.rejected(UDS.reason(nrc))
+            }
+        }
+        guard let seed = UDS.security(raw, level: 0x03) else { throw OBDError.noData }
+        if seed.allSatisfy({ $0 == 0 }) { return true } // already unlocked in this session
+        let reply = try await adapter.command(UDS.request([0x27, 0x04] + UDS.loginKey(seed: seed, code: code)), seconds: 4)
+        if let nrc = UDS.negative(reply, service: 0x27) {
+            switch nrc {
+            case 0x35: throw CodingAccessError.wrongCode
+            case 0x36: throw CodingAccessError.lockedOut
+            case 0x37: throw CodingAccessError.wait
+            default: throw OBDError.rejected(UDS.reason(nrc))
+            }
+        }
+        guard UDS.security(reply, level: 0x04) != nil else { throw OBDError.noData }
+        return true
+    }
+
+    /// Back to the default session and functional addressing for live data (as otosinyal: 10 01, then reset).
+    func endCodingSession() async {
+        for command in ["10 01", "ATFCSM 0", "ATCRA", "ATSH 7DF"] {
+            _ = try? await adapter.command(command, seconds: 3)
+        }
+    }
+
+    /// Sets the module request/response header for the duration of `work`, then restores functional addressing.
+    func codingSession<T>(module: CodingModule, _ work: () async throws -> T) async throws -> T {
+        guard connected else { throw OBDError.disconnected }
+        let address = (module.address ?? "").filter(\.isHexDigit)
+        guard address.count == 3 else { throw OBDError.unsupported } // 11-bit ISO 15765-4; 29-bit needs on-car work
+        // One coding session at a time: the screen can open identity, read and write tasks together, and overlapping
+        // adapter commands throw "busy". Wait for any running session to finish (no suspension between the check and
+        // the claim, so on the main actor this can't double-claim).
+        while codingActive {
+            try await Task.sleep(nanoseconds: 120_000_000)
+            try Task.checkCancellation()
+            guard connected else { throw OBDError.disconnected }
+        }
+        codingActive = true
+        defer { codingActive = false }
+        poller?.cancel()
+        adapter.recording = true
+        adapter.note("— Modül \(module.name) · adres \(address)→\(module.response ?? "?")")
+        defer {
+            adapter.recording = false
+            if foreground, connected { startPolling(epoch) }
+        }
+        _ = try await adapter.command("ATSH " + address, seconds: 3)
+        if let response = module.response?.filter(\.isHexDigit), response.count == 3 {
+            _ = try await adapter.command("ATCRA " + response, seconds: 3)
+        }
+        // As otosinyal: long messages and CAN auto-formatting on, and ISO-TP flow control sent to the module's own
+        // request ID (VAG pairs like 70E/778 are not the ELM's default "response − 8"), so long-coding reads and
+        // writes travel in full.
+        for setting in ["ATAL", "ATCAF1", "ATCFC1", "ATFCSH " + address, "ATFCSD 30 00 00", "ATFCSM 1"] {
+            _ = try? await adapter.command(setting, seconds: 3)
+        }
+        // Many ECUs accept WriteDataByIdentifier only after an extended diagnostic session (UDS 0x10 0x03).
+        // Best-effort: a module that is happy in the default session may reject this, which is fine.
+        _ = try? await adapter.command("10 03", seconds: 3)
+        // Once per module and connection: log what the module is (part number, software, ASAM dataset), so a
+        // feature the module refuses can be matched against the right module variant.
+        if !identified.contains(module.id) {
+            identified.insert(module.id)
+            var identity: (part: String?, dataset: String?) = (nil, nil)
+            for (did, label) in [("F187", "Parça no"), ("F189", "Yazılım"), ("F191", "Donanım"), ("F19E", "ASAM veri seti"), ("F1A2", "ASAM sürümü")] {
+                guard let raw = try? await adapter.command(UDS.read(did: did), seconds: 3) else { continue }
+                if let data = try? UDS.payload(raw, service: 0x62, did: did) {
+                    let text = String(decoding: data.filter { (32...126).contains($0) }, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+                    adapter.note("ℹ︎ \(label) (\(did)): \(text.isEmpty ? UDS.hex(data) : text)")
+                    if did == "F187", !text.isEmpty { identity.part = text.replacingOccurrences(of: " ", with: "") }
+                    if did == "F19E", !text.isEmpty { identity.dataset = text }
+                }
+            }
+            identities[module.id] = identity
+        }
+        let result: T
+        do { result = try await work() }
+        catch {
+            adapter.note("✗ \(error.localizedDescription)")
+            await endCodingSession()
+            throw error
+        }
+        await endCodingSession()
+        return result
+    }
+}
