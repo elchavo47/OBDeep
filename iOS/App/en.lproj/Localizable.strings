@@ -250,7 +250,7 @@
 "Güvenlik modülü; bu modüle yazma kapalıdır." = "Safety module; writing to it is disabled.";
 "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Coding conditions are not met: the car must be stopped, ignition on, engine off.";
 "İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "The request could not be processed. Re-read the value and try again.";
-"ECU yazmayı sıra hatasıyla (0x24) reddetti. Çok-kareli kodlama kareleri bu adaptörle yeterince hızlı iletilemedi. Hızlı bir adaptörle (ör. vLinker MC+, OBDLink CX/MX+) tekrar dene. Değer değiştirilmedi." = "The ECU rejected the write with a sequence error (0x24). The multi-frame coding frames could not be delivered fast enough with this adapter. Try again with a fast adapter (e.g. vLinker MC+, OBDLink CX/MX+). The value was not changed.";
+"Kodlama bloğu birkaç çerçeveye bölündü; bu adaptör çerçeveleri sırayla yeterince hızlı gönderemedi ve modül isteği sıra hatasıyla (0x24) geri çevirdi. Daha hızlı bir adaptör gerekebilir. Değer değiştirilmedi." = "The coding block spans several frames; this adapter couldn't send them in sequence fast enough, so the module turned the request down with a sequence error (0x24). A faster adapter may be needed. The value was not changed.";
 "Kodlama kataloğu" = "Coding catalogue";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Browse the modules and features of your car. The app never writes to the ECU.";
 "Denetleniyor" = "Checking";

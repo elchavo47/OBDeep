@@ -676,7 +676,7 @@ final class Session: ObservableObject {
         case unknownData(String)
         var errorDescription: String? {
             switch self {
-            case .slowAdapter: return String(localized: "ECU yazmayı sıra hatasıyla (0x24) reddetti. Çok-kareli kodlama kareleri bu adaptörle yeterince hızlı iletilemedi. Hızlı bir adaptörle (ör. vLinker MC+, OBDLink CX/MX+) tekrar dene. Değer değiştirilmedi.")
+            case .slowAdapter: return String(localized: "Kodlama bloğu birkaç çerçeveye bölündü; bu adaptör çerçeveleri sırayla yeterince hızlı gönderemedi ve modül isteği sıra hatasıyla (0x24) geri çevirdi. Daha hızlı bir adaptör gerekebilir. Değer değiştirilmedi.")
             case .unknownData(let did): return String(localized: "Modül bu özelliğin verisini (DID \(did)) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir.")
             case .noModule: return String(localized: "Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir.")
             case .noService: return String(localized: "Modül bu okuma isteğini desteklemiyor.")
