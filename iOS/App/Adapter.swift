@@ -8,6 +8,8 @@ struct AdapterChoice: Identifiable {
     var name: String
     /// True when the name is the device's own GAP name rather than an advertised alias or a placeholder.
     var advertisedName = false
+    /// Advertises a known ELM serial service (18F0, FFF0, FFE0, …): almost certainly the OBD adapter.
+    var obd = false
     /// Last advertised signal strength in dBm; nil when CoreBluetooth reports it as unavailable (127).
     var rssi: Int?
     var seen = Date()
@@ -135,7 +137,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         for device in central.retrieveConnectedPeripherals(withServices: services) where !choices.contains(where: { $0.id == device.identifier }) {
             found[device.identifier] = device
             let name = device.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-            choices.append(.init(id: device.identifier, name: (name?.isEmpty == false ? name : nil) ?? "OBD-II BLE", advertisedName: true, rssi: nil))
+            choices.append(.init(id: device.identifier, name: (name?.isEmpty == false ? name : nil) ?? "OBD-II BLE", advertisedName: true, obd: true, rssi: nil))
             note("iOS'a zaten bağlı: \(device.name ?? "-") | \(device.identifier.uuidString.prefix(8))")
         }
         sortChoices()
@@ -186,13 +188,14 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard let name else { return }
         note("Bulundu: \(name) | GAP=\(device ?? "-") ADV=\(local ?? "-") | servis=\(advertised.map(\.uuidString).joined(separator: ",")) | \(RSSI) dBm | \(peripheral.identifier.uuidString.prefix(8))")
         found[peripheral.identifier] = peripheral
-        choices.append(.init(id: peripheral.identifier, name: name, advertisedName: device?.isEmpty == false, rssi: strength))
+        choices.append(.init(id: peripheral.identifier, name: name, advertisedName: device?.isEmpty == false, obd: knownService, rssi: strength))
         sortChoices()
     }
 
-    /// Likely OBD adapters first, then by signal.
+    /// Adapters that advertise an ELM service first, then OBD-looking names, then by signal.
     private func sortChoices() {
         choices.sort { lhs, rhs in
+            if lhs.obd != rhs.obd { return lhs.obd }
             let a = Self.looksOBD(lhs.name), b = Self.looksOBD(rhs.name)
             if a != b { return a }
             return (lhs.rssi ?? -127) > (rhs.rssi ?? -127)
@@ -202,7 +205,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private static func looksOBD(_ name: String) -> Bool {
         let n = name.uppercased()
         return ["OBD", "ELM", "VLINK", "V-LINK", "VGATE", "ICAR", "KONNWEI", "KW9", "VEEPEAK", "CARISTA", "IOS-VLINK", "ANDROID-VLINK",
-                "STN", "LINK", "POCKET", "KIWI", "BAFX", "THINKCAR", "ANCEL", "TOPDON", "AUTEL", "LAUNCH", "SCAN", "CAR", "DIAG"].contains { n.contains($0) }
+                "STN", "KIWI", "BAFX", "THINKCAR", "ANCEL", "TOPDON", "AUTEL", "OBDLINK", "VLINKER"].contains { n.contains($0) }
     }
 
     func openBLE(_ id: UUID) async throws {

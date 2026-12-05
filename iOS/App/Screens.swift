@@ -132,9 +132,15 @@ struct AdapterScreen: View {
             ForEach(adapter.choices) { choice in
                 Button { app.connectBLE(choice); dismiss() } label: {
                     HStack(spacing: 12) {
-                        IconTile(symbol: "dot.radiowaves.right", color: theme.accent, size: 34)
+                        IconTile(symbol: choice.obd ? "car.fill" : "dot.radiowaves.right", color: choice.obd ? theme.green : theme.accent, size: 34)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: choice.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(verbatim: choice.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                if choice.obd {
+                                    Text("OBD adaptörü").font(.caption2.weight(.bold)).foregroundStyle(theme.green)
+                                        .padding(.horizontal, 6).padding(.vertical, 2).background(theme.green.opacity(0.14), in: Capsule())
+                                }
+                            }
                             if let rssi = choice.rssi {
                                 Text(verbatim: "\(rssi) dBm").font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
                             } else {
