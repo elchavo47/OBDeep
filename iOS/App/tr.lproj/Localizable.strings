@@ -250,6 +250,7 @@
 "Güvenlik modülü; bu modüle yazma kapalıdır." = "Güvenlik modülü; bu modüle yazma kapalıdır.";
 "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun." = "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun.";
 "İstek işlenemedi. Değeri yeniden oku ve tekrar dene." = "İstek işlenemedi. Değeri yeniden oku ve tekrar dene.";
+"ECU yazmayı sıra hatasıyla (0x24) reddetti. Çok-kareli kodlama kareleri bu adaptörle yeterince hızlı iletilemedi. Hızlı bir adaptörle (ör. vLinker MC+, OBDLink CX/MX+) tekrar dene. Değer değiştirilmedi." = "ECU yazmayı sıra hatasıyla (0x24) reddetti. Çok-kareli kodlama kareleri bu adaptörle yeterince hızlı iletilemedi. Hızlı bir adaptörle (ör. vLinker MC+, OBDLink CX/MX+) tekrar dene. Değer değiştirilmedi.";
 "Kodlama kataloğu" = "Kodlama kataloğu";
 "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz." = "Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.";
 "Denetleniyor" = "Denetleniyor";

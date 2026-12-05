@@ -214,6 +214,14 @@ final class UDSTests: XCTestCase {
         ])
     }
 
+    func testNrcReasons() {
+        XCTAssertEqual(UDS.reason(0x24), "istek sırası hatalı (çok-kareli aktarım çok yavaş gitmiş olabilir)")
+        XCTAssertEqual(UDS.reason(0x31), "istek aralık dışında (bu değer ya da veri bu modülde yok)")
+        XCTAssertEqual(UDS.reason(0x93), "besleme gerilimi çok düşük (akü zayıf olabilir)")
+        XCTAssertEqual(UDS.reason(0x42), "güvenli veri aktarımı reddedildi (SFD)") // 0x38...0x4F range
+        XCTAssertEqual(UDS.reason(0xAB), "0xAB") // unknown codes fall back to hex
+    }
+
     func testFlowControlParsing() {
         XCTAssertEqual(UDS.flowControl("30 00 00\r>")?.flag, 0x0)       // clear to send
         XCTAssertEqual(UDS.flowControl("30 08 0A\r>")?.blockSize, 8)

@@ -672,10 +672,11 @@ final class Session: ObservableObject {
     }
 
     enum CodingAccessError: LocalizedError {
-        case wrongCode, lockedOut, wait, sfd, notEnough, denied, noModule, noService
+        case wrongCode, lockedOut, wait, sfd, notEnough, denied, noModule, noService, slowAdapter
         case unknownData(String)
         var errorDescription: String? {
             switch self {
+            case .slowAdapter: return String(localized: "ECU yazmayı sıra hatasıyla (0x24) reddetti. Çok-kareli kodlama kareleri bu adaptörle yeterince hızlı iletilemedi. Hızlı bir adaptörle (ör. vLinker MC+, OBDLink CX/MX+) tekrar dene. Değer değiştirilmedi.")
             case .unknownData(let did): return String(localized: "Modül bu özelliğin verisini (DID \(did)) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir.")
             case .noModule: return String(localized: "Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir.")
             case .noService: return String(localized: "Modül bu okuma isteğini desteklemiyor.")
@@ -742,9 +743,14 @@ final class Session: ObservableObject {
             var loginOffered = true
             if let login { loginOffered = try await self.securityLogin(code: login) }
             let reply = try await self.sendCodingWrite(command)
-            if UDS.negative(reply, service: 0x2E) == 0x33 {
+            switch UDS.negative(reply, service: 0x2E) {
+            case 0x33?:
                 guard login != nil else { throw CodingAccessError.denied }
                 throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
+            case 0x24?:
+                throw CodingAccessError.slowAdapter // sequence error: the multi-frame write did not arrive in time
+            default:
+                break
             }
             _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
@@ -761,22 +767,40 @@ final class Session: ObservableObject {
         guard let frames = UDS.isotpFrames(bytes) else {
             return try await adapter.command(command, seconds: 8)
         }
+        // Manual ISO-TP transmit with CAN auto-formatting off. A clone (Vgate) rejects a long single command with
+        // ERR75, and waiting for a reply after each consecutive frame makes them arrive too late — the ECU then
+        // answers 7F 2E 24 (requestSequenceError). So the consecutive frames go out back to back with responses
+        // suppressed (ATR0) — at BLE speed, inside the module's inter-frame window — and responses come back on for
+        // the final frame (the write reply) and at each block-size boundary (the next flow control). All restored after.
         _ = try? await adapter.command("ATCAF0", seconds: 3)
+        func restore() async {
+            _ = try? await adapter.command("ATR1", seconds: 3)
+            _ = try? await adapter.command("ATCAF1", seconds: 3)
+        }
         do {
             // First frame: the ECU answers with a flow-control frame (3x). 0x32 means it cannot accept the message.
-            let fc = try await adapter.command(frames[0], seconds: 5)
-            if UDS.flowControl(fc)?.flag == 0x2 { throw OBDError.rejected(UDS.reason(0x22)) }
-            // Consecutive frames back to back (VAG asks block size 0, STmin 0; BLE round-trips cover any separation).
+            let flow = UDS.flowControl(try await adapter.command(frames[0], seconds: 5))
+            if flow?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
+            let blockSize = flow?.blockSize ?? 0
+            let consecutive = Array(frames.dropFirst())
             var reply = ""
-            let consecutive = frames.dropFirst()
-            for (offset, frame) in consecutive.enumerated() {
-                reply = try await adapter.command(frame, seconds: offset == consecutive.count - 1 ? 8 : 2)
+            var responsesOn = true
+            for (index, frame) in consecutive.enumerated() {
+                let last = index == consecutive.count - 1
+                let boundary = blockSize > 0 && !last && (index + 1) % blockSize == 0
+                let wantResponses = last || boundary
+                if wantResponses != responsesOn {
+                    _ = try? await adapter.command(wantResponses ? "ATR1" : "ATR0", seconds: 2)
+                    responsesOn = wantResponses
+                }
+                reply = try await adapter.command(frame, seconds: last ? 8 : 2)
+                if boundary, UDS.flowControl(reply)?.flag == 0x2 { await restore(); throw OBDError.rejected(UDS.reason(0x22)) }
             }
-            _ = try? await adapter.command("ATCAF1", seconds: 3)
+            await restore()
             // The write reply arrives as a raw single frame; strip its ISO-TP PCI to a plain 6E/7F line.
             return UDS.singleFrame(reply).map(UDS.hex) ?? reply
         } catch {
-            _ = try? await adapter.command("ATCAF1", seconds: 3)
+            await restore()
             throw error
         }
     }
