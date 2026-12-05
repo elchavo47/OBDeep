@@ -1,40 +1,77 @@
-# OBDeep kodlama sunucusu (PHP + MySQL)
+# OBDeep sunucusu 3.x (PHP + MySQL)
 
-Paylaşımlı hosting (cPanel/Plesk) için yazıldı. PHP 8.1+ (sodium, openssl, pdo_mysql) ve MySQL 5.7+/MariaDB 10.3+ ister.
+Uygulamanın kodlama API'si (`/api/v1`) ve yönetim paneli (`/admin`, OBDeep Control Deck). Paylaşımlı hosting
+(cPanel, LiteSpeed, Apache) için yazıldı. PHP 8.1+ (sodium, openssl, pdo_mysql, mbstring, zip, curl) ve
+MySQL 5.7+/MariaDB 10.3+ ister. Bütün adresler uzantısızdır ve tek `index.php` üzerinden çalışır; yalnızca kök
+klasördeki `.htaccess` kuralı gerekir (alt klasör yönlendirmesi yok, LiteSpeed uyumlu).
 
-## Kurulum
+## Klasörler
 
-En kolay yol web sihirbazı: `https://alanadin/install` (kurulum anahtarı `config.php` içindeki `setup_token`). Veritabanını test eder, tabloları kurar, `data/import/*.sql` dosyalarını parça parça yükler, sahip hesabını zorunlu 2FA ile oluşturur ve kendini kilitler. Yönetim paneli: `https://alanadin/admin`. Bütün adresler uzantısızdır ve tek `index.php` üzerinden çalışır; yalnızca kök klasördeki `.htaccess` kuralı gerekir (LiteSpeed, Apache; nginx’te `try_files $uri /index.php?$query_string`).
+```
+index.php, .htaccess   tek giriş noktası
+app/                   kod (dışarıya kapalı): panel, API yönlendirme, güvenlik, yedek, güncelleme ajanı
+app/lib/               kodlama motoru: App, Auth, Coding, Crypto (uygulamayla şifreli/imzalı zarflar), Guard
+assets/                panel ve tanıtım sayfası stilleri, yazı tipleri, simgeler
+config/                config.php (kurulumda yazılır; ASLA paylaşma, depoya koyma)
+database/schema.php    şema; eksik tablo ve sütunlar ilk istekte kendiliğinden eklenir
+storage/               kurulum kilidi, kontrol botu anahtarı, kod yedekleri (dışarıya kapalı)
+bin/                   komut satırı: import.php, migrate.php, account.php, keys.php, unlock.php
+data/                  vehicle_map.json (kasa kodu → araç modeli)
+```
 
-Elle kurulum:
+## 2.x'ten yükseltme (mevcut sunucu)
 
-1. **Dosyalar.** `server/public/` içeriğini web köküne (`public_html/` ya da `public_html/api/`) yükle. `server/src`, `server/config`, `server/bin`, `server/data` klasörlerini web kökünün **dışına** koy (örneğin `/home/kullanici/obdeep/`). Ardından `public/index.php` içindeki `require` yolunu bu klasöre çevir. Hosting izin vermiyorsa klasörleri web kökünde bırakabilirsin; her birinde erişimi kapatan `.htaccess` var.
-2. **Anahtarlar.** Kendi bilgisayarında `php bin/keys.php` çalıştır. Çıkan dört anahtarı `config/config.php` dosyasına yaz (şablon: `config/config.example.php`). Anahtarları yedekle: `storage` kaybolursa kodlama verisi okunamaz. Çıktıdaki imza açık anahtarı uygulamaya sabitlenecek.
-3. **Veritabanı.** phpMyAdmin’de boş bir veritabanı aç ve `schema/mysql.sql` dosyasını içe aktar.
-4. **Kodlama verisi.** Kendi bilgisayarında, sunucudakiyle aynı `config.php` ile:
-   - Uzak MySQL erişimi varsa: `php bin/import.php --profiles=/yol/profiles`
-   - Yoksa: `php bin/import.php --profiles=/yol/profiles --sql=out` komutunu çalıştır ve `out/001.sql`, `002.sql`… dosyalarını phpMyAdmin’de sırayla içe aktar (her biri en fazla 20 MB).
-5. **Hesap.** SSH varsa `php bin/account.php add kullanici` ve `php bin/account.php premium kullanici 30`. Admin paneli sonraki adımda gelecek.
-6. **HTTPS.** Sertifika zorunlu; sunucu düz HTTP isteklerini reddeder. Cloudflare arkasındaysan `trusted_proxy => true` ve `trusted_proxy_ip_header => 'HTTP_CF_CONNECTING_IP'` ayarla.
+1. Panel > Koruma ve yedek'ten (ya da phpMyAdmin'den) veritabanı yedeği al.
+2. Paketteki her şeyi sitenin klasörüne (`subdomains/obdeep.../`) **üzerine yazarak** kopyala. Gizli dosyaları
+   (`.htaccess`) göstermeyi aç. Eski `private/` klasörüne ve `locate.php`'ye dokunma: ayarlar ve kodlama anahtarları
+   oradan okunur, uygulamanın sabitlediği imza anahtarı aynen kalır.
+3. `/admin` adresini aç. İlk istekte veritabanı kendiliğinden güncellenir: eski panel hesapların **aynı şifre ve aynı
+   iki adımlı girişle** taşınır, eski güvenlik olayları ve bakım ayarı aktarılır, kodlama verisine dokunulmaz.
+   Ne yapıldığı bir pencerede gösterilir.
+4. Sistem ve sürüm > "Ayar dosyasını taşı" ile ayarları `config/config.php`'ye al. Doğru çalıştığını gördükten sonra
+   `private/` klasörünü ve `locate.php`'yi silebilirsin (Güvenlik durumu sayfası hatırlatır).
+
+Sonraki güncellemeler panelden: Güncelleme > zip yükle. Paket incelenir, kod yedeği alınır, site açılmazsa eski
+sürüme saniyeler içinde dönülür. `config`, `storage` ve `private` klasörlerine dokunulmaz.
+
+## Temiz kurulum
+
+`https://alanadin/install`: boş veritabanı, site adresi ve ilk yönetici. Sihirbaz kodlama anahtarlarını üretir;
+eski sunucudan taşıyorsan dört anahtarı (storage, exchange, signing, pepper) sihirbazdaki "anahtar taşı" bölümüne
+yapıştır. Uygulama imza anahtarını sabitler: yeni anahtarla kodlama, uygulamadaki anahtar güncellenene kadar çalışmaz
+(Güvenlik durumu sayfası bunu gösterir).
+
+Kodlama verisi: `php bin/import.php --profiles=/yol/profiles` (aynı config.php ile). SSH yoksa
+`--sql=out` ile parça SQL dosyaları üret ve phpMyAdmin'de sırayla içe aktar.
+
+Zamanlanmış görev (Sistem ve sürüm sayfasında adresi var): her 5 dakikada bir `curl -s "https://alanadin/cron?key=..."`.
+Kurulmazsa temizlik ve günlük yedek panel ve uygulama trafiğiyle çalışır.
+
+## Panel
+
+Kontrol merkezi, güvenlik durumu (sunucu, kodlama anahtarı, yedek, panel kontrolleri tek ekranda), kullanıcılar ve
+kullanıcı dosyası (premium, cihaz sınırı, cihaz iptali, şifre, askıya alma), premium, kodlama işlemleri (ECU
+yazmaları, doğrulanan/kabul edilmeyen), istatistikler, araçlar ve modüller (marka → model → platform → ECU modülü,
+özelliklerin DID / bayt / bit maskesi / değer düzenlemesi, platform bağlama), uygulama ayarları (bakım modu,
+kodlamayı durdurma, sürüm), API sağlığı, koruma ve yedek (Telegram uyarıları, şifreli günlük yedek, IP kısıtı, yeni
+cihaz onayı, kritik işlemde Telegram kodu), ekip ve roller (yönetici, destek, izleyici), zincirli denetim günlüğü,
+hatalar, güncelleme, sistem günlüğü, hesabım (2FA, oturumlar).
 
 ## Koruma katmanları
 
-- **Şifreli saklama.** Her modül gzip ile sıkıştırılıp AES-256-GCM ile şifrelenmiş olarak saklanır. Veritabanı dökümü tek başına okunamaz.
-- **Şifreli ve imzalı aktarım.** İstek ve yanıtlar, TLS’e ek olarak tek kullanımlık X25519 anahtarıyla şifrelenir. Yanıtlar Ed25519 ile imzalanır. Uygulama, sertifika parmak izini ve imza anahtarını sabitler.
-- **Hesap ve cihaz.** Parolalar Argon2id ile saklanır. Token’lar 15 dakika geçerlidir ve sunucuda yalnızca HMAC özetleri tutulur. Yenileme token’ı her kullanımda döner; eski bir token tekrar kullanılırsa oturum kapanır ve uyarı düşer. Hesap başına cihaz sınırı vardır (varsayılan 2).
-- **Premium.** Kodlama uçlarına yalnızca premium süresi devam eden hesaplar erişebilir.
-- **Kazıma koruması.** Veri yalnızca modül modül ve 150’şer özellik olarak verilir. Günlük modül ve platform kotası vardır. Kotaya tekrar tekrar takılan hesap otomatik askıya alınır ve uyarı düşer (isteğe bağlı Telegram).
-- **İstek kuralları.** Tarayıcıdan gelen (`Origin` başlıklı) istekler, 16 KB’den büyük gövdeler ve JSON olmayan istekler reddedilir. IP başına istek sınırı ve giriş deneme sınırı vardır.
-- **Gizli kalan alanlar.** Kaynak bilgisi (`source*`), `command_write` ve `cafd_id` sunucudan hiç çıkmaz. Mobil uygulama ECU’ya yazmaz.
-
-Hiçbir yöntem, uygulamanın ekranda gösterdiği veriyi, kendi hesabıyla ve cihazıyla bakan birinden tamamen saklayamaz. Bu katmanlar toplu kopyalamayı pahalı, yavaş ve fark edilir hale getirir. Sıradaki adım iOS App Attest ile yalnızca gerçek uygulamanın bağlanabilmesi.
+- **Şifreli saklama.** Her modül sıkıştırılıp AES-256-GCM ile şifrelenmiş saklanır; veritabanı dökümü tek başına okunamaz.
+- **Şifreli ve imzalı aktarım.** İstekler TLS'e ek olarak tek kullanımlık X25519 anahtarıyla şifrelenir, yanıtlar Ed25519 ile imzalanır.
+- **Hesap ve cihaz.** Parolalar Argon2id; jetonların yalnızca HMAC özetleri tutulur; yenileme jetonu ikinci kez kullanılırsa oturum kapanır. Hesap başına cihaz sınırı.
+- **Kodlama güvenliği.** Hava yastığı, fren/ESP ve direksiyon modülleri salt okunur (panelden de açılamaz). Her yazmadan önce şifreli yedek alınır, yazma sonrası yeniden okunup doğrulanır.
+- **Kazıma koruması.** Modül modül, sayfa sayfa veri; günlük modül ve platform kotası; kotaya tekrar takılan hesap otomatik askıya alınır.
+- **Panel.** Veritabanında oturum, CSRF, katı CSP (satır içi betik yok), 15 dakikada 10 hatalı girişte kilit, isteğe bağlı 2FA zorunluluğu, panel dışı değişiklik izleme, dışarıdan erişim taraması.
 
 ## Test
 
-`php tests/run.php` (API) ve `php tests/admin.php` (panel güvenliği) sentetik verilerle çalışır (SQLite). Gerçek profil verisi repoya **asla** eklenmez.
+```
+php tests/run.php     # API: şifreli zarflar, cihaz sınırı, kazıma koruması, yazma akışı (SQLite)
+php tests/panel.php   # panel uçtan uca: 2.x yükseltmesi, giriş/2FA, her sayfa, işlemler, roller, güncelleme kurma
+```
 
-## Bakım
-
-- `php bin/account.php events` — son güvenlik olayları
-- `data/vehicle_map.json` — platform kodu → model adı eşlemesi
-- `data/unmapped_series.tsv` — henüz adı eşlenmemiş platformlar (doldurulmayı bekliyor)
+`OBDEEP_TEST_MYSQL` verilirse panel testi gerçek MySQL'de koşar (CI böyle çalıştırır). Testler yalnızca sentetik
+veri kullanır; gerçek profil verisi depoya **asla** eklenmez.
