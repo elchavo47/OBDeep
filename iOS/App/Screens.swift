@@ -52,6 +52,7 @@ struct AdapterScreen: View {
                     wifi
                     protocolCard
                     demo
+                    logCard
                 }
                 .padding(18).frame(maxWidth: 700).frame(maxWidth: .infinity)
             }
@@ -63,6 +64,33 @@ struct AdapterScreen: View {
         .tint(theme.accent)
         .onAppear { adapter.scan() }
         .onDisappear { adapter.stopScan() }
+    }
+
+    /// What the app and the adapter said to each other: scan, GATT services, channel probe, every ELM command.
+    private var logCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionHeader(title: "Bağlantı günlüğü", symbol: "doc.text.magnifyingglass", color: theme.muted)
+                Spacer()
+                if !adapter.log.isEmpty {
+                    ShareLink(item: adapter.log.joined(separator: "\n")) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel(Text("Paylaş"))
+                    Button { adapter.clearLog() } label: { Image(systemName: "trash") }
+                        .accessibilityLabel(Text("Temizle"))
+                }
+            }
+            if adapter.log.isEmpty {
+                Text("Bağlanmayı dene; uygulama ile adaptörün konuşması burada görünür.").font(.caption).foregroundStyle(theme.muted)
+            } else {
+                ScrollView {
+                    Text(verbatim: adapter.log.suffix(150).joined(separator: "\n"))
+                        .font(.system(size: 11, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: 280)
+            }
+        }.panel()
     }
 
     private var status: some View {
