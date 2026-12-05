@@ -689,143 +689,6 @@ struct ReportView: View {
 
 // MARK: - Coding
 
-struct CodingScreen: View {
-    @ObservedObject var app: Session
-    @ObservedObject var account: CodingAccount
-    @Environment(\.colorScheme) private var scheme
-    @State private var online: Bool?
-    @State private var modules: [CodingModule] = []
-    @State private var loading = false
-    @State private var problem: String?
-    var theme: Palette { Palette(night: scheme == .dark) }
-
-    init(app: Session) {
-        self.app = app
-        self.account = app.codingAccount
-    }
-
-    private var generation: String? { app.vehicle?.catalogID }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Kodlama").font(.largeTitle.bold()).tracking(-1)
-            hero
-            checklist
-            AccountPanel(account: account)
-            if account.signedIn, account.premium, generation != nil { moduleList }
-        }
-        .task { await check(); account.load(); if account.signedIn { await account.refreshAccount() } }
-        .task(id: "\(generation ?? "")|\(account.signedIn)|\(account.premium)") { await loadModules() }
-    }
-
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "cpu")
-                    .font(.system(size: 28, weight: .semibold))
-                    .frame(width: 58, height: 58)
-                    .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Kodlama kataloğu").font(.title3.bold())
-                    Text("Aracına ait modülleri ve özellikleri görüntüle. Uygulama ECU’ya yazmaz.")
-                        .font(.subheadline).opacity(0.85)
-                }
-            }
-            HStack(spacing: 8) {
-                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.catalogName ?? $0.title) } ?? Text("Araç seçilmedi"), dot: nil)
-                chip(symbol: "server.rack", text: online == true ? Text("Sunucu çevrimiçi") : (online == false ? Text("Sunucuya ulaşılamadı") : Text("Denetleniyor")),
-                     dot: online == true ? theme.green : (online == false ? theme.amber : theme.muted))
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.hero, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
-
-    private func chip(symbol: String, text: Text, dot: Color?) -> some View {
-        HStack(spacing: 6) {
-            if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
-            Image(systemName: symbol).font(.caption.weight(.semibold))
-            text.font(.caption.weight(.semibold)).lineLimit(1)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.white.opacity(0.16), in: Capsule())
-    }
-
-    private var checklist: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Hazırlık", symbol: "checklist", color: theme.accent)
-            requirement("Araç profili ve kasa seçildi", done: generation != nil)
-            requirement("Sunucuya internet üzerinden ulaşıldı", done: online == true)
-            requirement("Hesaba giriş yapıldı", done: account.signedIn)
-            requirement("Premium üyelik aktif", done: account.premium)
-            if app.vehicle != nil && generation == nil {
-                Text("Ayarlar → Araç Profili’nden aracını düzenleyip kasasını seç.").font(.caption).foregroundStyle(theme.muted)
-            }
-        }.panel()
-    }
-
-    private var moduleList: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                SectionHeader(title: "Modüller", symbol: "square.stack.3d.up.fill", color: theme.violet)
-                Spacer()
-                if loading { ProgressView() }
-            }
-            if let problem { Text(problem).font(.caption).foregroundStyle(theme.amber) }
-            if !loading && modules.isEmpty && problem == nil {
-                Text("Bu kasa için kodlama verisi yok.").font(.subheadline).foregroundStyle(theme.muted)
-            }
-            ForEach(modules) { module in
-                NavigationLink {
-                    ModuleFeaturesView(app: app, account: account, module: module)
-                } label: {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: "cpu", color: theme.violet, size: 34)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: module.name.replacingOccurrences(of: "_", with: " ")).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text(verbatim: "\(module.features) · " + module.categories.values.map(\.label).sorted().prefix(3).joined(separator: ", "))
-                                .font(.caption).foregroundStyle(theme.muted).lineLimit(1)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
-                    }
-                    .padding(10)
-                    .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }.panel()
-    }
-
-    private func requirement(_ title: LocalizedStringKey, done: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(done ? theme.green : theme.muted)
-            Text(title).font(.subheadline)
-            Spacer()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(done ? Text("Tamam") : Text("Eksik"))
-    }
-
-    private func check() async {
-        let healthy = (try? await CodingAPI().health()) ?? false
-        if !Task.isCancelled { online = healthy }
-    }
-
-    private func loadModules() async {
-        guard account.signedIn, account.premium, let generation else { modules = []; return }
-        loading = true
-        problem = nil
-        defer { loading = false }
-        do { modules = try await account.modules(generation: generation) }
-        catch { if !Task.isCancelled { problem = error.localizedDescription; modules = [] } }
-    }
-}
-
 /// Feature list of one module. Writable features open a sheet that reads the current value from the car,
 /// sends the server-computed write, verifies the re-read, and can restore the original.
 struct ModuleFeaturesView: View {
@@ -893,7 +756,10 @@ struct ModuleFeaturesView: View {
             categories.merge(result.categories) { current, _ in current }
             page = result.page
             pages = result.pages
-        } catch { problem = error.localizedDescription }
+        } catch {
+            if let client = error as? ClientError, client.isServiceState || client.endsSession { account.absorb(client) }
+            problem = error.localizedDescription
+        }
     }
 }
 
@@ -1026,47 +892,5 @@ struct FeatureWriteSheet: View {
     private func fail(_ text: String?) {
         phase = .failed
         message = text
-    }
-}
-
-private struct AccountPanel: View {
-    @ObservedObject var account: CodingAccount
-    @Environment(\.colorScheme) private var scheme
-    @State private var name = ""
-    @State private var password = ""
-
-    var body: some View {
-        let theme = Palette(night: scheme == .dark)
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Hesap", symbol: "person.badge.key.fill", color: theme.violet)
-            if account.signedIn {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: account.name.isEmpty ? "—" : account.name).font(.subheadline.weight(.semibold))
-                        if let until = account.premiumUntil, account.premium {
-                            Text("Premium bitişi: \(until.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(theme.muted)
-                        } else {
-                            Text("Premium üyelik yok").font(.caption).foregroundStyle(theme.amber)
-                        }
-                    }
-                    Spacer()
-                    Button("Çıkış yap", role: .destructive) { Task { await account.logout() } }.buttonStyle(.bordered)
-                }
-            } else {
-                FieldBox { TextField("Kullanıcı adı", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username) }
-                FieldBox { SecureField("Parola", text: $password).textContentType(.password) }
-                Button {
-                    let submitted = password
-                    password = ""
-                    Task { await account.login(name: name, password: submitted) }
-                } label: {
-                    HStack {
-                        if account.busy { ProgressView().tint(.white) }
-                        Text("Giriş yap").font(.subheadline.weight(.semibold))
-                    }.frame(maxWidth: .infinity).padding(.vertical, 4)
-                }.buttonStyle(.borderedProminent).disabled(name.isEmpty || password.isEmpty || account.busy)
-            }
-            if let error = account.error { Text(error).font(.caption).foregroundStyle(theme.amber) }
-        }.panel()
     }
 }

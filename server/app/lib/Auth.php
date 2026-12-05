@@ -11,6 +11,7 @@ final class Auth
     private const LOGIN = '/^[A-Za-z0-9_.@+-]{3,120}$/';
     private const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
     private const TOKEN = '/^[A-Za-z0-9_-]{43}$/';
+    private const NEW_LOGIN = '/^[a-z0-9][a-z0-9_.-]{2,31}$/';
 
     public function __construct(private readonly Db $db, private readonly Guard $guard, private readonly string $pepper)
     {
@@ -72,6 +73,57 @@ final class Auth
         }
     }
 
+    /**
+     * Self-service sign-up from the app. Off when the panel turns registration off; new accounts get the
+     * panel's defaults (device limit, trial premium). Then it signs the device in like login().
+     */
+    public function register(array $body, int $now, Settings $settings): array
+    {
+        if (!$settings->bool('registration_enabled', true)) {
+            throw new ApiError(403, 'registration_closed');
+        }
+        $name = is_string($body['name'] ?? null) ? strtolower(trim($body['name'])) : '';
+        $password = $body['password'] ?? null;
+        $device = is_string($body['device'] ?? null) ? strtolower($body['device']) : '';
+        $label = is_string($body['device_name'] ?? null) ? mb_substr(trim($body['device_name']), 0, 60) : '';
+        if (!preg_match(self::NEW_LOGIN, $name)) {
+            throw new ApiError(400, 'invalid_name');
+        }
+        if (!is_string($password) || !self::strong($password)) {
+            throw new ApiError(400, 'weak_password');
+        }
+        if (!preg_match(self::UUID, $device)) {
+            throw new ApiError(400, 'invalid_device');
+        }
+        $this->guard->limitIp('register', 5, 3600);
+        if ($this->db->value('SELECT id FROM users WHERE login = ?', [$name]) !== null) {
+            throw new ApiError(409, 'name_taken');
+        }
+        $devices = max(1, min(5, (int) $settings->get('default_max_devices', '2')));
+        $trial = max(0, min(365, (int) $settings->get('new_user_premium_days', '0')));
+        try {
+            $this->db->run('INSERT INTO users (login, password_hash, status, premium_until, max_devices, created_at, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [$name, self::hashPassword($password), 'active', $trial > 0 ? $now + $trial * 86400 : 0, $devices, $now, 'Uygulamadan kayıt']);
+        } catch (\PDOException) {
+            throw new ApiError(409, 'name_taken'); // lost a race on the unique login
+        }
+        $user = $this->db->one('SELECT * FROM users WHERE login = ?', [$name]);
+        $this->guard->event('low', 'account_registered', (int) $user['id'], $label);
+        return $this->session($user, $device, $label, $now);
+    }
+
+    /** At least 8 characters with a letter and a digit; the app checks the same before sending. */
+    public static function strong(string $password): bool
+    {
+        return strlen($password) >= 8 && strlen($password) <= 200 && preg_match('/\p{L}/u', $password) && preg_match('/\d/', $password);
+    }
+
+    /** How many of the user's live devices were registered before this one: the oldest max_devices keep access. */
+    private function rank(Db $db, int $userId, int $deviceId): int
+    {
+        return (int) $db->value('SELECT COUNT(*) FROM devices WHERE user_id = ? AND revoked = 0 AND id < ?', [$userId, $deviceId]);
+    }
+
     private function session(array $user, string $device, string $label, int $now): array
     {
         return $this->db->transaction(function (Db $db) use ($user, $device, $label, $now): array {
@@ -90,6 +142,9 @@ final class Auth
                 $this->guard->event('low', 'device_added', (int) $user['id'], $label);
             } else {
                 $deviceId = (int) $known['id'];
+                if ($this->rank($db, (int) $user['id'], $deviceId) >= (int) $user['max_devices']) {
+                    throw new ApiError(403, 'device_limit');
+                }
             }
             $db->run('UPDATE sessions SET revoked = 1 WHERE device_id = ? AND revoked = 0', [$deviceId]);
             [$access, $refresh] = [self::token(), self::token()];
@@ -116,17 +171,33 @@ final class Auth
             $this->guard->event('high', 'refresh_reuse', null, 'session ' . $retired['session_id']);
             throw new ApiError(401, 'invalid_refresh');
         }
-        return $this->db->transaction(function (Db $db) use ($hash, $now): array {
-            $session = $db->one(
-                "SELECT s.id, s.refresh_until FROM sessions s JOIN devices d ON d.id = s.device_id JOIN users u ON u.id = d.user_id
-                 WHERE s.refresh_hash = ? AND s.revoked = 0 AND s.refresh_until > ? AND d.revoked = 0 AND u.status = 'active'", [$hash, $now]);
-            if ($session === null) {
-                throw new ApiError(401, 'invalid_refresh');
-            }
+        // Read first, outside the transaction: the reasons below are thrown without anything to roll back.
+        $session = $this->db->one(
+            'SELECT s.id, s.refresh_until, s.revoked, d.id AS device_id, d.revoked AS device_revoked, u.id AS user_id, u.status, u.max_devices
+             FROM sessions s JOIN devices d ON d.id = s.device_id JOIN users u ON u.id = d.user_id WHERE s.refresh_hash = ?', [$hash]);
+        if ($session === null || (int) $session['refresh_until'] <= $now) {
+            throw new ApiError(401, 'invalid_refresh');
+        }
+        if ((int) $session['device_revoked'] === 1) {
+            throw new ApiError(403, 'device_revoked');
+        }
+        if ($session['status'] !== 'active') {
+            throw new ApiError(403, 'account_suspended');
+        }
+        if ((int) $session['revoked'] === 1) {
+            throw new ApiError(401, 'session_revoked');
+        }
+        if ($this->rank($this->db, (int) $session['user_id'], (int) $session['device_id']) >= (int) $session['max_devices']) {
+            throw new ApiError(403, 'device_limit');
+        }
+        return $this->db->transaction(function (Db $db) use ($hash, $now, $session): array {
             [$access, $refresh] = [self::token(), self::token()];
             $db->run('INSERT INTO retired_refresh (digest, session_id, retired_at) VALUES (?, ?, ?)', [$hash, $session['id'], $now]);
-            $db->run('UPDATE sessions SET access_hash = ?, refresh_hash = ?, expires_at = ? WHERE id = ?',
-                [$this->digest($access), $this->digest($refresh), min((int) $session['refresh_until'], $now + self::ACCESS_TTL), $session['id']]);
+            $changed = $db->run('UPDATE sessions SET access_hash = ?, refresh_hash = ?, expires_at = ? WHERE id = ? AND refresh_hash = ? AND revoked = 0',
+                [$this->digest($access), $this->digest($refresh), min((int) $session['refresh_until'], $now + self::ACCESS_TTL), $session['id'], $hash])->rowCount();
+            if ($changed !== 1) {
+                throw new ApiError(401, 'invalid_refresh'); // a concurrent refresh won; nothing of ours is kept
+            }
             return self::pair($access, $refresh);
         });
     }
@@ -139,14 +210,21 @@ final class Auth
             throw new ApiError(401, 'invalid_session');
         }
         $row = $this->db->one(
-            "SELECT s.id AS session_id, d.id AS device_id, u.id, u.login, u.status, u.premium_until, u.max_devices
+            "SELECT s.id AS session_id, d.id AS device_id, d.revoked AS device_revoked, u.id, u.login, u.status, u.premium_until, u.max_devices
              FROM sessions s JOIN devices d ON d.id = s.device_id JOIN users u ON u.id = d.user_id
-             WHERE s.access_hash = ? AND s.expires_at > ? AND s.revoked = 0 AND d.revoked = 0", [$this->digest($parts[1]), $now]);
+             WHERE s.access_hash = ? AND s.expires_at > ? AND s.revoked = 0", [$this->digest($parts[1]), $now]);
         if ($row === null) {
             throw new ApiError(401, 'invalid_session');
         }
+        // Every authenticated call re-checks the account, so panel changes apply on the next request.
+        if ((int) $row['device_revoked'] === 1) {
+            throw new ApiError(403, 'device_revoked');
+        }
         if ($row['status'] !== 'active') {
             throw new ApiError(403, 'account_suspended');
+        }
+        if ($this->rank($this->db, (int) $row['id'], (int) $row['device_id']) >= (int) $row['max_devices']) {
+            throw new ApiError(403, 'device_limit');
         }
         return ['session' => (int) $row['session_id'], 'device' => (int) $row['device_id'], 'user' => $row];
     }
@@ -160,13 +238,20 @@ final class Auth
     public function account(array $context, int $now): array
     {
         $user = $context['user'];
-        $devices = $this->db->all('SELECT identifier, name, created_at, last_seen FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY created_at', [$user['id']]);
+        // Device identifiers are login secrets of their own: never echo them, only mark the caller's device.
+        $devices = $this->db->all('SELECT id, name, created_at, last_seen FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY id', [$user['id']]);
         return [
             'name' => $user['login'],
             'premium' => (int) $user['premium_until'] > $now,
             'premium_until' => (int) $user['premium_until'],
             'max_devices' => (int) $user['max_devices'],
-            'devices' => $devices,
+            'devices_used' => count($devices),
+            'devices' => array_map(static fn(array $d): array => [
+                'name' => (string) $d['name'],
+                'created_at' => (int) $d['created_at'],
+                'last_seen' => (int) $d['last_seen'],
+                'current' => (int) $d['id'] === (int) $context['device'],
+            ], $devices),
         ];
     }
 

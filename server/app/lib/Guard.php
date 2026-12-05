@@ -54,6 +54,7 @@ final class Guard
             'login_failed' => 'Hatalı uygulama girişi',
             'device_limit' => 'Cihaz sınırına takılan giriş',
             'device_added' => 'Hesaba yeni cihaz eklendi',
+            'account_registered' => 'Uygulamadan yeni hesap oluşturuldu',
             'refresh_reuse' => 'Yenileme jetonu ikinci kez kullanıldı; oturum kapatıldı (jeton çalınmış olabilir)',
             'quota_exceeded' => 'Günlük kodlama sınırı aşıldı',
             'scraping_suspended' => 'Toplu veri çekme denemesi: hesap otomatik askıya alındı',

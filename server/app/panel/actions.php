@@ -438,6 +438,7 @@ function panelAction(array $admin): string|array {
             if (!preg_match('/^\d+(\.\d+){0,2}$/', $min)) throw new RuntimeException('Sürüm 1.0 ya da 1.2.3 biçiminde olmalı.');
             $set('min_app_version', $min);
         } elseif ($section === 'accounts') {
+            $set('registration_enabled', isset($_POST['registration_enabled']));
             $set('default_max_devices', max(1, min(5, (int)($_POST['default_max_devices'] ?? 2))));
             $set('new_user_premium_days', max(0, min(365, (int)($_POST['new_user_premium_days'] ?? 0))));
             $mail = trim((string)($_POST['support_email'] ?? ''));

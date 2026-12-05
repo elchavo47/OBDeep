@@ -6,7 +6,7 @@ namespace OBDeep;
 /** Front controller: JSON in, JSON out, no cookies, no CORS, HTTPS only. */
 final class App
 {
-    public const VERSION = '3.0.0';
+    public const VERSION = '3.1.0';
     private const MAX_BODY = 16384;
 
     private ?Db $db = null;
@@ -39,8 +39,9 @@ final class App
             $guard->sweep($now);
             $guard->limitIp('all', (int) ($this->config['limits']['requests_per_minute_per_ip'] ?? 120), 60);
             // Maintenance mode: everything but the status probe is paused; the app shows the message and retries.
-            if ((new Settings($db))->bool('maintenance') && $path !== '/api/v1/status') {
-                throw new ApiError(503, 'maintenance');
+            $settings = new Settings($db);
+            if ($settings->bool('maintenance') && $path !== '/api/v1/status') {
+                throw new ApiError(503, 'maintenance', null, ['message' => $settings->get('maintenance_message')]);
             }
             $auth = new Auth($db, $guard, (string) $this->config['keys']['pepper']);
             $coding = new Coding($db, Crypto::fromConfig($this->config['keys']), $guard, $this->config['limits'] ?? []);
@@ -49,8 +50,10 @@ final class App
 
             $result = match ("$method $path") {
                 'GET /api/v1/status' => ['service' => 'obdeep', 'version' => self::VERSION, 'coding' => $coding->enabled() ? 'enabled' : 'disabled',
-                    'maintenance' => (new Settings($db))->bool('maintenance'), 'message' => (new Settings($db))->get('maintenance_message')],
+                    'maintenance' => $settings->bool('maintenance'), 'message' => $settings->get('maintenance_message'),
+                    'registration' => $settings->bool('registration_enabled', true), 'support' => $settings->get('support_email')],
                 'POST /api/v1/auth/session' => $auth->login($body, $now),
+                'POST /api/v1/auth/register' => $auth->register($body, $now, $settings),
                 'POST /api/v1/auth/refresh' => $auth->refresh($body, $now),
                 'POST /api/v1/auth/logout' => $auth->logout($auth->require($bearer, $now)),
                 'GET /api/v1/account' => $auth->account($auth->require($bearer, $now), $now),
@@ -70,7 +73,7 @@ final class App
                 $headers['Retry-After'] = (string) max(1, $error->retryAfter);
             }
             $this->log($method, $path, $error->status, $now, $started, $error->error);
-            return [$error->status, $headers, ['error' => $error->error]];
+            return [$error->status, $headers, ['error' => $error->error] + $error->extra];
         } catch (\Throwable $error) {
             // Never log bodies or credentials: class, file and line only.
             error_log('obdeep: ' . get_class($error) . ' at ' . basename($error->getFile()) . ':' . $error->getLine());

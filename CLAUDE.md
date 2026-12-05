@@ -8,6 +8,8 @@ Human docs are Turkish; keep README/docs in Turkish, code and this file in Engli
 
 ```
 iOS/App/            SwiftUI app. Biggest: Screens.swift, Session.swift, Adapter.swift (BLE/Wi-Fi/MFi)
+  CodingScreen.swift coding tab: maintenance card, account card, sign-in/sign-up; CodingAccount (CodingAPI.swift)
+                    re-syncs /status + /account on tab open, foreground and a timer
   OBD.swift         ELM/OBD decoder + UDS (0x22/0x2E) ┐ core `OBDeepCore`
   Garage.swift      vehicle profiles ┘ (Foundation only, built + tested on Linux)
   *.lproj/          en + tr strings, keys must match
@@ -70,6 +72,8 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.
 - Demo mode (`Session.startDemo`) never sets `connected`; anything that talks to the ECU must stay gated on `connected`.
+- Account rules (device limit, revoked device, suspension, ended session) are enforced in `Auth::require`/`refresh` on
+  every request; the app only reacts (`ClientError.endsSession` → sign out with an `AccountNotice`).
 - DTC clear needs the extra confirmation and the speed/RPM check. Don't weaken or bypass them.
 - **The repository is public.** Never commit coding profiles, SQL dumps, `server/config/config.php` or keys.
   Server tests use synthetic profiles only.

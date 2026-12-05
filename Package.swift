@@ -9,7 +9,7 @@ let package = Package(
             name: "OBDeepCore",
             path: "iOS/App",
             exclude: [
-                "AccessoryLink.swift", "Adapter.swift", "CodingAPI.swift", "CodingEnvelope.swift",
+                "AccessoryLink.swift", "Adapter.swift", "CodingAPI.swift", "CodingEnvelope.swift", "CodingScreen.swift",
                 "Dashboard.swift", "OBDeepApp.swift", "Screens.swift", "Session.swift",
                 "VehicleCatalog.swift", "VehicleCatalog.json", "Assets.xcassets", "PrivacyInfo.xcprivacy",
                 "en.lproj", "tr.lproj"

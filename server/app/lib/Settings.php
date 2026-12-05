@@ -25,9 +25,9 @@ final class Settings
         return is_scalar($value) ? (is_bool($value) ? ($value ? '1' : '0') : (string) $value) : (string) $raw;
     }
 
-    public function bool(string $name): bool
+    public function bool(string $name, bool $default = false): bool
     {
-        return in_array(strtolower($this->get($name, '0')), ['1', 'true', 'yes', 'on'], true);
+        return in_array(strtolower($this->get($name, $default ? '1' : '0')), ['1', 'true', 'yes', 'on'], true);
     }
 
     public function set(string $name, string|bool|int $value): void

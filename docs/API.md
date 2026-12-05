@@ -1,30 +1,58 @@
-# OBDeep API v1
+# OBDeep API v1 (sunucu 3.1)
 
-Her uç HTTPS ister. JSON isteklerde `Content-Type: application/json` kullanılır. Başarı gövdeleri önbelleğe alınmaz.
+Her uç HTTPS ister. Tarayıcı kaynaklı (`Origin` başlıklı) istekler reddedilir. JSON isteklerde `Content-Type: application/json` kullanılır. Yanıtlar `Cache-Control: no-store` ile döner.
+
+## Hesap ve oturum
 
 | Yöntem ve yol | Gövde veya erişim | Sonuç |
 |---|---|---|
-| GET /api/v1/status | Genel | Servis, sürüm ve `coding: disabled` |
-| POST /api/v1/auth/session | `name`, `password`, `device` UUID | 15 dakikalık erişim ve dönen yenileme belirteci |
-| POST /api/v1/auth/refresh | `refresh_token` | Yeni erişim ve yenileme belirteçleri, önceki erişim belirteci iptal edilir |
-| POST /api/v1/auth/logout | Bearer erişim belirteci | Oturum iptali |
-| GET /api/v1/coding/features | Bearer erişim belirteci | `{"enabled":false,"features":[]}` |
+| GET /api/v1/status | Genel | `service`, `version`, `coding` (`enabled`/`disabled`), `maintenance`, `message` (paneldeki bakım notu), `registration`, `support` |
+| POST /api/v1/auth/register | `name`, `password`, `device` UUID, isteğe bağlı `device_name` | Hesabı açar ve cihazı oturuma alır (giriş ile aynı belirteçler) |
+| POST /api/v1/auth/session | `name`, `password`, `device` UUID, isteğe bağlı `device_name` | 15 dakikalık erişim ve 30 günlük, her kullanımda dönen yenileme belirteci |
+| POST /api/v1/auth/refresh | `refresh_token` | Yeni erişim ve yenileme belirteçleri |
+| POST /api/v1/auth/logout | Bearer | Oturum iptali |
+| GET /api/v1/account | Bearer | `name`, `premium`, `premium_until`, `max_devices`, `devices_used`, `devices[]` (`name`, `created_at`, `last_seen`, `current`) |
 
-Bilinmeyen yollar 404, geçersiz oturum 401, kota aşımı 429 döndürür. `error` alanı makine tarafından okunabilir hata kodudur. Yenileme belirtecinin ikinci kullanımı oturumu iptal eder. Yenileme ömrü ilk oturumdan itibaren yedi gündür.
+Kayıt kuralları: Ad 3–32 karakter olmalı, küçük harf, rakam, `.`, `_` ve `-` içerebilir. Parola en az 8 karakter olmalı, en az bir harf ve bir rakam içermelidir. Yeni hesap paneldeki varsayılan cihaz sınırı ve deneme premiumu ile başlar. Panelden kayıt kapatılabilir.
 
+Cihaz sınırı ve hesap durumu her kimlikli istekte ve her yenilemede sunucuda yeniden denetlenir. Panelde yapılan değişiklik bir sonraki istekte geçerli olur. Sınır düşürülürse en eski `max_devices` cihaz erişimini korur.
 
-## Kodlama işlem protokolü
+## Hata kodları
+
+`error` alanı makine tarafından okunabilir koddur.
+
+| Durum | Kod | Anlamı |
+|---|---|---|
+| 400 | `invalid_name`, `weak_password`, `invalid_device`, `invalid_credentials_format` | Form geçersiz |
+| 401 | `invalid_credentials` | Ad veya parola yanlış |
+| 401 | `invalid_session`, `invalid_refresh` | Belirteç geçersiz veya süresi dolmuş |
+| 401 | `session_revoked` | Oturum panelden sonlandırılmış |
+| 402 | `premium_required` | Kodlama premium ister |
+| 403 | `account_suspended` | Hesap askıda |
+| 403 | `device_limit` | Hesabın cihaz sınırı dolu |
+| 403 | `device_revoked` | Bu cihazın erişimi panelden kaldırılmış |
+| 403 | `registration_closed` | Uygulamadan kayıt kapalı |
+| 409 | `name_taken` | Ad kullanımda |
+| 410 | `upgrade_required` | Eski uç; uygulama güncellenmeli |
+| 429 | `rate_limited`, `daily_quota` | Hız veya günlük sınır (`Retry-After`) |
+| 503 | `maintenance` | Bakım modu; gövdede `message` vardır |
+| 503 | `coding_disabled` | Kodlama panelden durdurulmuş |
+
+## Kodlama (şifreli zarf)
 
 | Yöntem ve yol | Erişim | Sonuç |
 |---|---|---|
-| GET /api/v1/vehicles/brands | Genel, isteğe bağlı `q` | En fazla 40 benzersiz marka |
-| GET /api/v1/vehicles/models | Genel, `brand` ve isteğe bağlı `q` | Seçili markaya ait modeller |
-| GET /api/v1/vehicles/platforms | Genel, `brand`, `model` ve isteğe bağlı `q` | Seçili modele ait platformlar |
-| GET /api/v1/coding/features | Bearer ve platform izni, `platform`, `hardware`, `software` | Eşleşen son özellik sürümleri |
-| GET /api/v1/coding/keys | Bearer | Uç şifreleme ve imza açık anahtarları |
-| POST /api/v1/coding/prepare | Bearer ve şifreli istek | Araç, izin ve koşul kontrolü, şifreli sunucu yedeği, 45 saniyelik plan |
-| POST /api/v1/coding/authorize | Bearer ve şifreli istek | Tek kullanımlık, kısa ömürlü, imzalı ve şifreli hesaplanmış hedef |
-| POST /api/v1/coding/result | Bearer ve şifreli istek | Yeniden okunan değere göre doğrulanmış, başarısız veya belirsiz durum |
-| POST /api/v1/coding/restore | Bearer ve şifreli istek | Doğrulanmış işlem yedeğinden, güncel değeri denetleyerek yeni bir onay planı hazırlar |
+| GET /api/v1/coding/keys | Bearer | Sunucunun X25519 değişim ve Ed25519 imza açık anahtarları |
+| POST /api/v1/coding/modules | Bearer, premium, aşama `modules`, `{generation}` | Kasaya ait modül listesi |
+| POST /api/v1/coding/module | Bearer, premium, aşama `module`, `{module, page}` | Modülün bir sayfa özelliği |
+| POST /api/v1/coding/prepare | Bearer, premium, aşama `prepare` | Koşul kontrolü, şifreli yedek, 0x2E yazma planı |
+| POST /api/v1/coding/result | Bearer, aşama `result` | Yeniden okunan değere göre doğrulama |
+| POST /api/v1/coding/restore | Bearer, aşama `restore` | Yedekten geri dönüş planı |
 
-İstek gövdesindeki `request_id`, `client_key` ve `payload` Base64 biçimindedir. İstemcinin X25519 anahtarı aynı işlem boyunca bellekte tutulur. İstek/yanıt için ayrı HKDF bağlamları kullanılır. Şifreli yükün AAD alanı ASCII işlem adı, iki nokta ve ham 16 baytlık istek kimliğidir. Yetkilendirme onayı sıra 1, sonuç sıra 2 gerektirir. Sunucu yanıtı Ed25519 ile imzalanır. Araç kimliği, oturum, istemci anahtarı, kural revizyonu ve sonuç sırası sunucuda bağlanır. Gerçek kural ve üç ayrı anahtar sağlanana kadar kodlama uçları kapalıdır.
+Zarf gövdesi `client_key`, `request_id` ve `payload` alanlarından oluşur, hepsi Base64'tür.
+- **İstemci anahtarı:** İstemci her istek için yeni bir X25519 anahtarı üretir.
+- **Anahtar türetme:** HKDF-SHA256 ile yapılır. Tuz istek kimliğidir, bağlam ise `obdeep/coding/v1/request` ya da `obdeep/coding/v1/response`.
+- **Şifreleme:** AES-256-GCM kullanılır. AAD, `<aşama>:` ile ham istek kimliğinin birleşimidir. Mesajdaki `at` saati ±30 saniye içinde olmalıdır.
+- **İmza:** Yanıt Ed25519 ile imzalanır. Uygulama imza anahtarını `Server.signingKey` ile karşılaştırır; eşleşmeyen yanıt reddedilir.
+
+Kaynak alanları (`source*`, `command_write`, `cafd_id`) hiçbir zaman gönderilmez. Airbag, ABS/ESP ve direksiyon modülleri salt okunurdur.

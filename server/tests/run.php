@@ -294,6 +294,69 @@ $pdo->prepare('INSERT INTO modules (id, platform_id, profile_key, ecu_module, fe
 [$status, $body] = call('POST', '/api/v1/coding/prepare', $req, $token);
 check($status === 403 && $body['error'] === 'safety_critical_module', 'airbag module stays read-only');
 
+// --- self-service registration -----------------------------------------------------------------
+$setConfig = function (string $key, mixed $value) use ($pdo): void {
+    $pdo->prepare('DELETE FROM app_config WHERE config_key = ?')->execute([$key]);
+    $pdo->prepare('INSERT INTO app_config (config_key, config_value) VALUES (?, ?)')->execute([$key, json_encode($value)]);
+};
+[$status, $st] = call('GET', '/api/v1/status');
+check($status === 200 && $st['registration'] === true && array_key_exists('support', $st), 'status advertises registration and support');
+$setConfig('registration_enabled', false);
+[$status, $body] = call('POST', '/api/v1/auth/register', ['name' => 'yeni.kullanici', 'password' => 'guclu-sifre-9', 'device' => $device(40)]);
+check($status === 403 && $body['error'] === 'registration_closed', 'registration can be closed from the panel');
+$setConfig('registration_enabled', true);
+$setConfig('default_max_devices', 1);
+$setConfig('new_user_premium_days', 7);
+[$status, $body] = call('POST', '/api/v1/auth/register', ['name' => 'a', 'password' => 'guclu-sifre-9', 'device' => $device(40)]);
+check($status === 400 && $body['error'] === 'invalid_name', 'registration validates the name');
+[$status, $body] = call('POST', '/api/v1/auth/register', ['name' => 'yeni.kullanici', 'password' => 'kisa', 'device' => $device(40)]);
+check($status === 400 && $body['error'] === 'weak_password', 'registration needs a strong password');
+[$status, $reg] = call('POST', '/api/v1/auth/register', ['name' => 'Yeni.Kullanici', 'password' => 'guclu-sifre-9', 'device' => $device(40), 'device_name' => 'iPhone']);
+check($status === 200 && strlen($reg['access_token'] ?? '') === 43, 'registration signs the device in');
+[$status, $body] = call('POST', '/api/v1/auth/register', ['name' => 'yeni.kullanici', 'password' => 'guclu-sifre-9', 'device' => $device(41)]);
+check($status === 409 && $body['error'] === 'name_taken', 'taken name refused');
+[$status, $acc] = call('GET', '/api/v1/account', null, $reg['access_token']);
+check($status === 200 && $acc['name'] === 'yeni.kullanici' && $acc['max_devices'] === 1 && $acc['devices_used'] === 1 && $acc['premium'] === true,
+    'new account gets the panel defaults (device limit, trial premium)');
+check(($acc['devices'][0]['current'] ?? null) === true && !isset($acc['devices'][0]['identifier']) && !str_contains(json_encode($acc), $device(40)),
+    'account marks this device and never echoes device identifiers');
+
+// --- account rules applied on every request -------------------------------------------------
+$uid = (int) $pdo->query("SELECT id FROM users WHERE login = 'yeni.kullanici'")->fetchColumn();
+$pdo->exec("UPDATE users SET max_devices = 2 WHERE id = $uid");
+[$status, $second] = call('POST', '/api/v1/auth/session', ['name' => 'yeni.kullanici', 'password' => 'guclu-sifre-9', 'device' => $device(42)]);
+check($status === 200, 'raised limit lets a second device in');
+$pdo->exec("UPDATE users SET max_devices = 1 WHERE id = $uid");
+[$status, $body] = call('GET', '/api/v1/account', null, $second['access_token']);
+check($status === 403 && $body['error'] === 'device_limit', 'lowered limit locks the newest device on its next request');
+[$status, $body] = call('POST', '/api/v1/auth/refresh', ['refresh_token' => $second['refresh_token']]);
+check($status === 403 && $body['error'] === 'device_limit', 'and its refresh');
+[$status] = call('GET', '/api/v1/account', null, $reg['access_token']);
+check($status === 200, 'the oldest device keeps access');
+$pdo->exec("UPDATE devices SET revoked = 1 WHERE user_id = $uid AND identifier = '" . $device(40) . "'");
+[$status, $body] = call('GET', '/api/v1/account', null, $reg['access_token']);
+check($status === 403 && $body['error'] === 'device_revoked', 'revoked device is told so');
+[$status, $body] = call('POST', '/api/v1/auth/refresh', ['refresh_token' => $reg['refresh_token']]);
+check($status === 403 && $body['error'] === 'device_revoked', 'revoked device cannot refresh');
+$pdo->exec("UPDATE devices SET revoked = 0 WHERE user_id = $uid");
+$pdo->exec("UPDATE sessions SET revoked = 1 WHERE device_id IN (SELECT id FROM devices WHERE user_id = $uid)");
+[$status, $body] = call('POST', '/api/v1/auth/refresh', ['refresh_token' => $reg['refresh_token']]);
+check($status === 401 && $body['error'] === 'session_revoked', 'ended session is reported as such');
+$pdo->exec("UPDATE users SET status = 'suspended' WHERE id = $uid");
+[$status, $body] = call('POST', '/api/v1/auth/refresh', ['refresh_token' => $reg['refresh_token']]);
+check($status === 403 && $body['error'] === 'account_suspended', 'suspended account cannot refresh');
+
+// --- maintenance carries the panel message ---------------------------------------------------
+$setConfig('maintenance_mode', true);
+$setConfig('maintenance_message', 'Sunucu taşınıyor, 20 dakika.');
+[$status, $body] = call('GET', '/api/v1/account', null, $token);
+check($status === 503 && $body['error'] === 'maintenance' && $body['message'] === 'Sunucu taşınıyor, 20 dakika.', 'maintenance reply carries the panel message');
+[$status, $st] = call('GET', '/api/v1/status');
+check($status === 200 && $st['maintenance'] === true && $st['message'] === 'Sunucu taşınıyor, 20 dakika.', 'status reports maintenance and message');
+$setConfig('maintenance_mode', false);
+[$status, $st] = call('GET', '/api/v1/status');
+check($status === 200 && $st['maintenance'] === false, 'maintenance off is visible at once');
+
 
 exec('rm -rf ' . escapeshellarg($dir));
 printf("%d checks, %d failed\n", $checks, $failures);

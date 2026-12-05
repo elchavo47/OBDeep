@@ -73,6 +73,7 @@ function boxConfigDefaults(): array {
         'min_app_version' => '1.0',
         'default_max_devices' => 2,
         'new_user_premium_days' => 0,
+        'registration_enabled' => true,
         'support_email' => '',
     ];
 }

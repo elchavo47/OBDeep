@@ -24,8 +24,9 @@ $dis = $edit ? [] : ['disabled' => true];
   if ($edit) echo '<div class="row-actions">' . button('Kaydet') . '</div>';
   formEnd(); cardEnd(); ?>
 
-  <?php card('Yeni hesap varsayılanları', 'Panelden hesap açarken formda önceden seçili gelir.');
+  <?php card('Yeni hesaplar', 'Uygulamadan kayıt olanlar ve panelden açılan hesaplar bu varsayılanlarla başlar. Cihaz sınırı her istekte sunucuda denetlenir.');
   formStart('app_save', 'stack'); hidden('section', 'accounts');
+  echo toggle('Uygulamadan hesap oluşturma', 'registration_enabled', configBool('registration_enabled', true), 'Kapalıyken uygulama yalnızca giriş ekranını gösterir', 'Uygulamadan yeni hesap açılabilecek.');
   echo '<div class="grid-2">';
   selectField('Cihaz sınırı', 'default_max_devices', ['1' => '1 cihaz', '2' => '2 cihaz', '3' => '3 cihaz', '4' => '4 cihaz', '5' => '5 cihaz'], (string)(int)configValue('default_max_devices', 2));
   field('Deneme premiumu (gün)', 'new_user_premium_days', (string)(int)configValue('new_user_premium_days', 0), 'number', $dis + ['min' => 0, 'max' => 365, 'hint' => '0 ise yeni hesaplar premiumsuz başlar.']);

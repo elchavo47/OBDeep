@@ -2,6 +2,7 @@ import Combine
 import CryptoKit
 import Foundation
 import Security
+import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -13,8 +14,11 @@ enum Server {
     static let signingKey = "tL2gJaXeUZ3qyqY9hC3h5lhrgHZNLlgDOPkZQXMn0Ks="
 }
 
-enum ClientError: LocalizedError {
-    case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline, maintenance
+enum ClientError: LocalizedError, Equatable {
+    case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
+    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, deviceRevoked
+    case registrationClosed, nameTaken, weakPassword, invalidName, rateLimited, upgradeRequired
+
     var errorDescription: String? {
         switch self {
         case .address: return String(localized: "Sunucu adresi geçersiz.")
@@ -26,7 +30,33 @@ enum ClientError: LocalizedError {
         case .suspended: return String(localized: "Hesap askıya alındı.")
         case .deviceLimit: return String(localized: "Bu hesap en fazla cihaz sayısına ulaştı.")
         case .offline: return String(localized: "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.")
-        case .maintenance: return String(localized: "Sunucu bakımda. Lütfen biraz sonra tekrar dene.")
+        case .maintenance(let note): return note.isEmpty ? String(localized: "Sunucu bakımda. Lütfen biraz sonra tekrar dene.") : note
+        case .codingDisabled: return String(localized: "Kodlama şu an geçici olarak kapalı.")
+        case .invalidCredentials: return String(localized: "Kullanıcı adı veya parola hatalı.")
+        case .sessionEnded: return String(localized: "Oturumun sonlandırıldı. Lütfen tekrar giriş yap.")
+        case .deviceRevoked: return String(localized: "Bu cihazın hesaba erişimi kaldırıldı.")
+        case .registrationClosed: return String(localized: "Yeni hesap oluşturma şu an kapalı.")
+        case .nameTaken: return String(localized: "Bu kullanıcı adı alınmış. Başka bir ad dene.")
+        case .weakPassword: return String(localized: "Parola en az 8 karakter olmalı, harf ve rakam içermeli.")
+        case .invalidName: return String(localized: "Kullanıcı adı 3–32 karakter olmalı; harf, rakam, nokta, alt çizgi ve tire kullanılabilir.")
+        case .rateLimited: return String(localized: "Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.")
+        case .upgradeRequired: return String(localized: "Bu özellik için uygulamayı güncellemen gerekiyor.")
+        }
+    }
+
+    /// Errors that change what the whole coding screen shows rather than one request.
+    var isServiceState: Bool {
+        switch self {
+        case .maintenance, .codingDisabled, .offline: return true
+        default: return false
+        }
+    }
+
+    /// Errors after which this device is no longer signed in.
+    var endsSession: Bool {
+        switch self {
+        case .credentials, .sessionEnded, .suspended, .deviceLimit, .deviceRevoked: return true
+        default: return false
         }
     }
 }
@@ -41,7 +71,7 @@ private struct Tokens: Codable {
     }
 }
 
-private struct ServerError: Decodable { let error: String }
+private struct ServerError: Decodable { let error: String; let message: String? }
 
 private final class TLSDelegate: NSObject, URLSessionTaskDelegate {
     let host: String
@@ -123,23 +153,35 @@ struct CodingAPI {
         catch { throw ClientError.offline }
         guard let http = response as? HTTPURLResponse, data.count <= 4_000_000 else { throw ClientError.response }
         guard http.statusCode == 200 else {
-            let code = (try? JSONDecoder().decode(ServerError.self, from: data))?.error
-            switch (http.statusCode, code) {
+            let reply = try? JSONDecoder().decode(ServerError.self, from: data)
+            switch (http.statusCode, reply?.error) {
+            case (401, "invalid_credentials"): throw ClientError.invalidCredentials
+            case (401, "session_revoked"): throw ClientError.sessionEnded
             case (401, _): throw ClientError.credentials
             case (402, _): throw ClientError.premium
             case (429, "daily_quota"): throw ClientError.quota
+            case (429, _): throw ClientError.rateLimited
             case (403, "account_suspended"): throw ClientError.suspended
             case (403, "device_limit"): throw ClientError.deviceLimit
-            case (503, "maintenance"): throw ClientError.maintenance
+            case (403, "device_revoked"): throw ClientError.deviceRevoked
+            case (403, "registration_closed"): throw ClientError.registrationClosed
+            case (409, "name_taken"): throw ClientError.nameTaken
+            case (400, "weak_password"): throw ClientError.weakPassword
+            case (400, "invalid_name"): throw ClientError.invalidName
+            case (410, _): throw ClientError.upgradeRequired
+            case (503, "maintenance"): throw ClientError.maintenance(reply?.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            case (503, "coding_disabled"): throw ClientError.codingDisabled
             default: throw ClientError.response
             }
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func health() async throws -> Bool {
-        let health: Health = try await request("api/v1/status")
-        return health.service == "obdeep" && ["enabled", "disabled"].contains(health.coding)
+    /// Public service state: maintenance with the panel's note, coding switch, registration switch.
+    func status() async throws -> ServiceStatus {
+        let status: ServiceStatus = try await request("api/v1/status")
+        guard status.service == "obdeep" else { throw ClientError.response }
+        return status
     }
 
     func codingEnvelope(token: String) async throws -> CodingEnvelope {
@@ -158,7 +200,15 @@ struct CodingAPI {
 
     fileprivate var storageKey: String { base.absoluteString }
 
-    private struct Health: Codable { let service: String; let coding: String }
+}
+
+struct ServiceStatus: Decodable, Equatable {
+    let service: String
+    let coding: String
+    let maintenance: Bool?
+    let message: String?
+    let registration: Bool?
+    let support: String?
 }
 
 // MARK: - Coding catalogue (read-only)
@@ -175,8 +225,10 @@ struct CodingModule: Decodable, Identifiable, Hashable {
     let response: String?
     let features: Int
     let categories: [String: CodingCategory]
+    /// False for safety-critical ECUs (airbag, ABS/ESP, steering): the server never plans a write for them.
+    let writable: Bool
 
-    enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories }
+    enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories, writable }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -186,6 +238,7 @@ struct CodingModule: Decodable, Identifiable, Hashable {
         response = try c.decodeIfPresent(String.self, forKey: .response)
         features = try c.decode(Int.self, forKey: .features)
         categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
+        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
     }
 }
 
@@ -301,42 +354,188 @@ private enum SecureStore {
     static func delete(_ key: String) { SecItemDelete(base(key) as CFDictionary) }
 }
 
+/// What the coding screen shows, from the server's point of view.
+enum CodingService: Equatable {
+    case unknown, ready, offline, codingOff
+    case maintenance(String)
+}
+
+/// Why the app signed this device out; shown once on the sign-in card.
+enum AccountNotice: Equatable {
+    case deviceLimit, deviceRevoked, suspended, sessionEnded
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .deviceLimit: return "Cihaz sınırına ulaşıldı"
+        case .deviceRevoked: return "Cihaz erişimi kaldırıldı"
+        case .suspended: return "Hesap askıya alındı"
+        case .sessionEnded: return "Oturum sonlandırıldı"
+        }
+    }
+
+    var detail: LocalizedStringKey {
+        switch self {
+        case .deviceLimit: return "Bu hesap izin verilen cihaz sayısına ulaştı. Başka bir cihazdaki erişimin kaldırılması ya da sınırın artırılması gerekiyor."
+        case .deviceRevoked: return "Bu cihazın hesaba erişimi yönetici tarafından kaldırıldı."
+        case .suspended: return "Hesabın şu an kullanılamıyor. Ayrıntılar için destekle iletişime geç."
+        case .sessionEnded: return "Güvenliğin için oturumun kapatıldı. Devam etmek için tekrar giriş yap."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .deviceLimit: return "iphone.slash"
+        case .deviceRevoked: return "iphone.slash"
+        case .suspended: return "hand.raised.fill"
+        case .sessionEnded: return "lock.rotation"
+        }
+    }
+
+    init?(_ error: ClientError) {
+        switch error {
+        case .deviceLimit: self = .deviceLimit
+        case .deviceRevoked: self = .deviceRevoked
+        case .suspended: self = .suspended
+        case .sessionEnded: self = .sessionEnded
+        default: return nil
+        }
+    }
+}
+
+struct AccountDevice: Decodable, Equatable, Identifiable {
+    let name: String
+    let created_at: Int
+    let last_seen: Int
+    let current: Bool
+    var id: String { "\(created_at)-\(name)" }
+}
+
 @MainActor
 final class CodingAccount: ObservableObject {
     @Published private(set) var signedIn = false
     @Published private(set) var busy = false
     @Published private(set) var name = ""
     @Published private(set) var premiumUntil: Date?
+    @Published private(set) var maxDevices: Int?
+    @Published private(set) var devices: [AccountDevice] = []
+    @Published private(set) var service: CodingService = .unknown
+    @Published private(set) var registrationOpen = true
+    @Published private(set) var support = ""
+    @Published var notice: AccountNotice?
     @Published var error: String?
 
     var premium: Bool { (premiumUntil ?? .distantPast) > Date() }
+    var devicesUsed: Int { devices.count }
     private var api: CodingAPI? { try? CodingAPI() }
+    private var lastSync: Date?
+    private var syncing: Task<Void, Never>?
 
     func load() {
         guard let api else { return }
         let tokens: Tokens? = SecureStore.read(api.storageKey)
-        signedIn = tokens != nil
+        update(\.signedIn, tokens != nil)
     }
 
+    /// Assigns only real changes, so periodic checks never redraw (or flicker) an unchanged screen.
+    private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<CodingAccount, Value>, _ value: Value) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
+    }
+
+    // MARK: server state
+
+    /// Status (maintenance, coding switch, registration) and, when signed in, the account. Concurrent callers share
+    /// one round trip; without `force`, a check younger than `minimum` seconds is reused.
+    func sync(force: Bool = false, minimum: TimeInterval = 8) async {
+        if let running = syncing { await running.value; return }
+        if !force, let lastSync, Date().timeIntervalSince(lastSync) < minimum { return }
+        let task = Task { await self.performSync() }
+        syncing = task
+        await task.value
+        syncing = nil
+        lastSync = Date()
+    }
+
+    private func performSync() async {
+        guard let api else { return }
+        do {
+            let status = try await api.status()
+            update(\.registrationOpen, status.registration ?? true)
+            update(\.support, status.support ?? "")
+            if status.maintenance == true {
+                update(\.service, .maintenance((status.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)))
+                return
+            }
+            update(\.service, status.coding == "enabled" ? .ready : .codingOff)
+        } catch {
+            // Keep a known maintenance state through a network blip; otherwise say we are offline.
+            if case .maintenance = service { return }
+            update(\.service, .offline)
+            return
+        }
+        if signedIn { await refreshAccount() }
+    }
+
+    /// Central handling of server answers that change what the screen should show.
+    func absorb(_ error: Error) {
+        guard let client = error as? ClientError else { self.error = error.localizedDescription; return }
+        switch client {
+        case .maintenance(let note): update(\.service, .maintenance(note))
+        case .codingDisabled: update(\.service, .codingOff)
+        case .offline: update(\.service, .offline)
+        default:
+            if client.endsSession { endSession(notice: AccountNotice(client)) }
+            else { self.error = client.localizedDescription }
+        }
+    }
+
+    private func endSession(notice: AccountNotice?) {
+        if let api { SecureStore.delete(api.storageKey) }
+        update(\.signedIn, false)
+        update(\.premiumUntil, nil)
+        update(\.maxDevices, nil)
+        update(\.devices, [])
+        update(\.name, "")
+        update(\.notice, notice)
+    }
+
+    // MARK: sign in / sign up
+
     func login(name: String, password: String) async {
+        await signIn(path: "api/v1/auth/session", name: name, password: password)
+    }
+
+    func register(name: String, password: String) async {
+        await signIn(path: "api/v1/auth/register", name: name, password: password)
+    }
+
+    private func signIn(path: String, name: String, password: String) async {
         guard !busy, let api else { return }
         busy = true
         error = nil
+        notice = nil
         defer { busy = false }
         do {
-            let device: String
-            if let existing: String = SecureStore.read("device") { device = existing }
-            else {
-                device = UUID().uuidString
-                try SecureStore.write(device, key: "device")
-            }
-            let tokens: Tokens = try await api.request("api/v1/auth/session", method: "POST", body: [
-                "name": name, "password": password, "device": device.lowercased(), "device_name": deviceName
+            let tokens: Tokens = try await api.request(path, method: "POST", body: [
+                "name": name.trimmingCharacters(in: .whitespaces), "password": password,
+                "device": try deviceID(), "device_name": deviceName
             ])
             try SecureStore.write(tokens, key: api.storageKey)
             signedIn = true
             await refreshAccount()
+        } catch let client as ClientError {
+            switch client {
+            case .maintenance, .offline: absorb(client); self.error = client.localizedDescription
+            default:
+                if let notice = AccountNotice(client) { self.notice = notice } else { self.error = client.localizedDescription }
+            }
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func deviceID() throws -> String {
+        if let existing: String = SecureStore.read("device") { return existing.lowercased() }
+        let device = UUID().uuidString
+        try SecureStore.write(device, key: "device")
+        return device.lowercased()
     }
 
     func logout() async {
@@ -344,19 +543,19 @@ final class CodingAccount: ObservableObject {
         if let tokens: Tokens = SecureStore.read(api.storageKey) {
             let _: Logout? = try? await api.request("api/v1/auth/logout", method: "POST", token: tokens.access)
         }
-        SecureStore.delete(api.storageKey)
-        signedIn = false
-        premiumUntil = nil
-        name = ""
+        endSession(notice: nil)
+        error = nil
     }
 
     func refreshAccount() async {
         do {
             let account: Account = try await authorized { api, token in try await api.request("api/v1/account", token: token) }
-            name = account.name
-            premiumUntil = account.premium_until > 0 ? Date(timeIntervalSince1970: TimeInterval(account.premium_until)) : nil
-            error = nil
-        } catch { self.error = error.localizedDescription }
+            update(\.name, account.name)
+            update(\.premiumUntil, account.premium_until > 0 ? Date(timeIntervalSince1970: TimeInterval(account.premium_until)) : nil)
+            update(\.maxDevices, account.max_devices)
+            update(\.devices, account.devices ?? [])
+            if error != nil { error = nil }
+        } catch { absorb(error) }
     }
 
     /// Module list of a generation, inside the same encrypted, signed envelope as the features.
@@ -376,10 +575,12 @@ final class CodingAccount: ObservableObject {
         }
     }
 
-    /// Runs a call with the access token, refreshing it once when it has expired.
+    /// Runs a call with the access token, refreshing it once when it has expired. Server-side account decisions
+    /// (limit, revocation, suspension, ended session) sign this device out with a notice; maintenance and network
+    /// errors never do.
     private func authorized<T>(_ call: (CodingAPI, String) async throws -> T) async throws -> T {
         guard let api, var tokens: Tokens = SecureStore.read(api.storageKey) else {
-            signedIn = false
+            update(\.signedIn, false)
             throw ClientError.credentials
         }
         do { return try await call(api, tokens.access) }
@@ -387,16 +588,18 @@ final class CodingAccount: ObservableObject {
             do {
                 tokens = try await api.request("api/v1/auth/refresh", method: "POST", body: ["refresh_token": tokens.refresh])
                 try SecureStore.write(tokens, key: api.storageKey)
-            } catch {
-                SecureStore.delete(api.storageKey)
-                signedIn = false
-                throw ClientError.credentials
+            } catch let client as ClientError {
+                if client.endsSession { endSession(notice: AccountNotice(client) ?? .sessionEnded) }
+                throw client
             }
-            return try await call(api, tokens.access)
-        } catch ClientError.suspended {
-            SecureStore.delete(api.storageKey)
-            signedIn = false
-            throw ClientError.suspended
+            do { return try await call(api, tokens.access) }
+            catch let client as ClientError where client.endsSession {
+                endSession(notice: AccountNotice(client) ?? .sessionEnded)
+                throw client
+            }
+        } catch let client as ClientError where client.endsSession {
+            endSession(notice: AccountNotice(client))
+            throw client
         }
     }
 
@@ -452,5 +655,5 @@ final class CodingAccount: ObservableObject {
     }
 
     private struct Logout: Decodable { let revoked: Bool }
-    private struct Account: Decodable { let name: String; let premium_until: Int }
+    private struct Account: Decodable { let name: String; let premium_until: Int; let max_devices: Int?; let devices: [AccountDevice]? }
 }
