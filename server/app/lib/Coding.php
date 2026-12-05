@@ -97,6 +97,40 @@ final class Coding
         return $this->crypto->sealResponse($reply, 'modules', $peer, $stamp);
     }
 
+    private static function identity(mixed $value, string $pattern): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $value = strtoupper(preg_replace('/[^A-Za-z0-9_]/', '', $value));
+        return preg_match($pattern, $value) ? $value : null;
+    }
+
+    /**
+     * How a feature fits the module in the car. Null: its part list leaves this part out (not shown).
+     * Datasets compare by family (EV_BCMCONTI vs EV_BCMMQB), ignoring version suffixes.
+     */
+    public static function fit(array $feature, ?string $part, ?string $dataset): ?string
+    {
+        $parts = array_map(static fn($p): string => strtoupper((string) $p), (array) ($feature['ecu_part'] ?? []));
+        $excluded = array_map(static fn($p): string => strtoupper((string) $p), (array) ($feature['ecu_part_exclude'] ?? []));
+        if ($part !== null) {
+            if (in_array($part, $excluded, true)) {
+                return null;
+            }
+            if ($parts !== []) {
+                return in_array($part, $parts, true) ? 'match' : null;
+            }
+        }
+        if ($dataset !== null && preg_match('/\bEV_([A-Z0-9]+)/', strtoupper((string) ($feature['source'] ?? '') . ' ' . ($feature['source_file'] ?? '')), $m)) {
+            $family = static fn(string $name): string => preg_replace('/^EV_|_?\d+$/', '', $name);
+            if ($family('EV_' . $m[1]) !== $family($dataset)) {
+                return 'other';
+            }
+        }
+        return !empty($feature['verified']) ? 'verified' : 'unknown';
+    }
+
     /**
      * VAG login code the app offers before a write (UDS 0x27 level 3, key = seed + code). The panel can set one per
      * module; otherwise the codes published for MQB: 31347 for central electrics, 20103 for most other modules.
@@ -114,7 +148,12 @@ final class Coding
         return preg_match('/CENT|BCM|BORDNETZ|BODY|ZENTRAL/i', (string) $row['ecu_module']) ? '31347' : '20103';
     }
 
-    /** Encrypted request: {"module": int, "page": int}. */
+    /**
+     * Encrypted request: {"module": int, "page": int, "part"?: string, "dataset"?: string}. With the module's part
+     * number (22 F187) and ASAM dataset (22 F19E) read from the car, each feature gets a "fit":
+     * match (its ecu_part list names this part), verified, unknown, or other (from another module dataset:
+     * read-only). Features whose part list leaves this part out are not sent. Matches come first.
+     */
     public function module(array $context, array $body, int $now): array
     {
         $this->requirePremium($context, $now);
@@ -127,6 +166,8 @@ final class Coding
         if (!is_int($moduleId) || !is_int($page) || $page < 0 || $page > 1000) {
             throw new ApiError(400, 'invalid_module_request');
         }
+        $part = self::identity($message['part'] ?? null, '/^[A-Z0-9]{6,20}$/');
+        $dataset = self::identity($message['dataset'] ?? null, '/^[A-Z0-9_]{3,40}$/');
         $module = $this->db->one('SELECT id, platform_id, profile_key, ecu_module, feature_count, categories, payload FROM modules WHERE id = ?', [$moduleId]);
         if ($module === null) {
             throw new ApiError(404, 'module_not_found');
@@ -135,16 +176,28 @@ final class Coding
 
         $data = json_decode($this->crypto->open((string) $module['payload'], (string) $module['profile_key']), true, 64, JSON_THROW_ON_ERROR);
         $safety = (bool) preg_match(self::SAFETY, (string) $module['ecu_module']);
-        $features = array_map(static function (array $feature) use ($safety): array {
+        $features = [];
+        foreach ($data['features'] ?? [] as $feature) {
+            $fit = self::fit($feature, $part, $dataset);
+            if ($fit === null) {
+                continue; // written for other part numbers
+            }
             foreach (self::PRIVATE_FIELDS as $field) {
                 unset($feature[$field]);
             }
-            // The app may attempt a write unless the module is safety-critical or the feature kind is not writable.
-            // Where the car's own ECU needs dealer/SFD authorisation it simply refuses the write; that is reported.
-            $feature['writable'] = !$safety && in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true)
+            unset($feature['ecu_part'], $feature['ecu_part_exclude']);
+            // The app may attempt a write unless the module is safety-critical, the feature kind is not writable
+            // or the feature comes from another module dataset. Where the car's own ECU needs dealer/SFD
+            // authorisation it simply refuses the write; that is reported.
+            $feature['writable'] = !$safety && $fit !== 'other' && in_array($feature['value_kind'] ?? '', ['enum', 'hex', 'hex_toggle', 'bit'], true)
                 && is_array($feature['conditions'][0] ?? null);
-            return $feature;
-        }, $data['features'] ?? []);
+            $feature['fit'] = $fit;
+            $features[] = $feature;
+        }
+        $rank = ['match' => 0, 'verified' => 1, 'unknown' => 2, 'other' => 3];
+        $order = array_keys($features);
+        usort($order, static fn(int $a, int $b): int => [$rank[$features[$a]['fit']], $a] <=> [$rank[$features[$b]['fit']], $b]);
+        $features = array_map(static fn(int $i): array => $features[$i], $order);
         $pages = max(1, (int) ceil(count($features) / self::PAGE));
         $reply = [
             'module' => (int) $module['id'],
@@ -153,6 +206,7 @@ final class Coding
             'pages' => $pages,
             'categories' => json_decode((string) $module['categories'], true) ?: (object) [],
             'features' => array_slice($features, $page * self::PAGE, self::PAGE),
+            'matched' => count(array_filter($features, static fn(array $f): bool => $f['fit'] === 'match')),
         ];
         return $this->crypto->sealResponse($reply, 'module', $peer, $stamp);
     }

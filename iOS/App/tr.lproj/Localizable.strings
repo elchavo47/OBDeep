@@ -414,3 +414,14 @@
 "Sağ arka kapı" = "Sağ arka kapı";
 "Yaya uyarı sesi" = "Yaya uyarı sesi";
 "%lld kod" = "%lld kod";
+
+/* Coding: module variant fit */
+"Modül sürümü araçtan okunuyor…" = "Modül sürümü araçtan okunuyor…";
+"Aracındaki modüle uygun ayarlar en üstte. Başka modül sürümleri için yazılmış ayarlar gösterilmez." = "Aracındaki modüle uygun ayarlar en üstte. Başka modül sürümleri için yazılmış ayarlar gösterilmez.";
+"Modül sürümü okunamadı; ayarların hepsi gösteriliyor." = "Modül sürümü okunamadı; ayarların hepsi gösteriliyor.";
+"Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır." = "Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır.";
+"Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse \"Eski değere geri dön\" ile geri al." = "Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse \"Eski değere geri dön\" ile geri al.";
+"Aracına uygun" = "Aracına uygun";
+"Doğrulanmış" = "Doğrulanmış";
+"Başka modül sürümü" = "Başka modül sürümü";
+"Doğrulanmamış" = "Doğrulanmamış";

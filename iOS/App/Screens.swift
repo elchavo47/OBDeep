@@ -785,9 +785,12 @@ struct ModuleFeaturesView: View {
     @State private var problem: String?
     @State private var query = ""
     @State private var editing: CodingFeature?
+    @State private var identity: (part: String?, dataset: String?)?
+    @State private var identifying = false
 
     var body: some View {
         List {
+            identitySection
             if let problem { Text(problem).foregroundStyle(.orange) }
             ForEach(features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }) { feature in
                 Button { if feature.writable { editing = feature } } label: {
@@ -797,8 +800,11 @@ struct ModuleFeaturesView: View {
                             if let detail = feature.detail, !detail.isEmpty {
                                 Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
                             }
-                            if let category = feature.category, let label = categories[category]?.label {
-                                Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                FitBadge(fit: feature.fit)
+                                if let category = feature.category, let label = categories[category]?.label {
+                                    Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                }
                             }
                         }
                         Spacer()
@@ -821,9 +827,36 @@ struct ModuleFeaturesView: View {
         .searchable(text: $query, prompt: "Özellik ara")
         .navigationTitle(module.name.replacingOccurrences(of: "_", with: " "))
         .toolbar(.visible, for: .navigationBar)
-        .task { if features.isEmpty { await load(0) } }
+        .task {
+            guard features.isEmpty else { return }
+            identifying = true
+            identity = await app.codingIdentity(module: module)
+            identifying = false
+            await load(0)
+        }
         .sheet(item: $editing) { feature in
             FeatureWriteSheet(app: app, account: account, module: module, feature: feature)
+        }
+    }
+
+    /// Which module variant is in the car; with it the server puts matching settings first and leaves out the rest.
+    @ViewBuilder private var identitySection: some View {
+        Section {
+            if identifying {
+                HStack(spacing: 10) { ProgressView(); Text("Modül sürümü araçtan okunuyor…").font(.subheadline).foregroundStyle(.secondary) }
+            } else if let part = identity?.part {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label { Text(verbatim: part + (identity?.dataset.map { " · " + $0 } ?? "")).font(.subheadline.monospaced().weight(.semibold)) }
+                        icon: { Image(systemName: "cpu").foregroundStyle(.green) }
+                    Text("Aracındaki modüle uygun ayarlar en üstte. Başka modül sürümleri için yazılmış ayarlar gösterilmez.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Label {
+                    Text(app.connected ? "Modül sürümü okunamadı; ayarların hepsi gösteriliyor." : "Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
+            }
         }
     }
 
@@ -833,7 +866,7 @@ struct ModuleFeaturesView: View {
         problem = nil
         defer { loading = false }
         do {
-            let result = try await account.features(module: module.id, page: next)
+            let result = try await account.features(module: module.id, page: next, part: identity?.part, dataset: identity?.dataset)
             features.append(contentsOf: result.features)
             categories.merge(result.categories) { current, _ in current }
             page = result.page
@@ -931,6 +964,10 @@ struct FeatureWriteSheet: View {
                             .disabled(choice.isEmpty || !loginValid)
                         Text("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.")
                             .font(.caption).foregroundStyle(.secondary)
+                        if feature.fit == "unknown" || feature.fit == nil {
+                            Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse \"Eski değere geri dön\" ile geri al.", systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     }
                 case .working:
                     Section { HStack { ProgressView(); Text("Yazılıyor ve doğrulanıyor…").foregroundStyle(.secondary) } }
@@ -1033,5 +1070,24 @@ private struct CodingLogSection: View {
                 }
             }
         }
+    }
+}
+
+/// How a coding feature fits the module in the car (server-side, from its part number and dataset).
+private struct FitBadge: View {
+    let fit: String?
+    var body: some View {
+        switch fit ?? "" {
+        case "match": badge("Aracına uygun", .green)
+        case "verified": badge("Doğrulanmış", .blue)
+        case "other": badge("Başka modül sürümü", .secondary)
+        default: badge("Doğrulanmamış", .orange)
+        }
+    }
+
+    private func badge(_ text: LocalizedStringKey, _ color: Color) -> some View {
+        Text(text).font(.caption2.weight(.bold)).foregroundStyle(color)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(color.opacity(0.12), in: Capsule())
     }
 }

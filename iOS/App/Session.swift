@@ -35,8 +35,9 @@ final class Session: ObservableObject {
     /// Demo trouble codes, seeded on startDemo and cleared on exit. Never saved to real scan history.
     private var demoCodes: [DiagnosticCode] = []
     let adapter = Adapter()
-    /// Coding modules whose identification was already logged on this connection.
+    /// Coding modules whose identification was already read on this connection, with part number and dataset.
     private var identified = Set<Int>()
+    private(set) var identities: [Int: (part: String?, dataset: String?)] = [:]
     let codingAccount = CodingAccount()
     private let store: URL
     private var poller: Task<Void, Never>?
@@ -257,6 +258,7 @@ final class Session: ObservableObject {
 
     func disconnect() {
         identified.removeAll()
+        identities.removeAll()
         if demo {
             adapterName = ""
             demoCodes = []
@@ -724,6 +726,14 @@ final class Session: ObservableObject {
         }
     }
 
+    /// Reads the module's part number and ASAM dataset (once per connection) so the server can sort the features.
+    func codingIdentity(module: CodingModule) async -> (part: String?, dataset: String?)? {
+        if let known = identities[module.id] { return known }
+        guard connected, !working else { return nil }
+        _ = try? await codingSession(module: module) { () }
+        return identities[module.id]
+    }
+
     /// Opens VAG login access when a code is given, sends the server's write command, re-reads, and returns the
     /// observed bytes. A refusal is explained: wrong code, lock-out, or a module that wants more than a login code
     /// (SFD-protected units drop the classic login entirely).
@@ -805,13 +815,17 @@ final class Session: ObservableObject {
         // feature the module refuses can be matched against the right module variant.
         if !identified.contains(module.id) {
             identified.insert(module.id)
+            var identity: (part: String?, dataset: String?) = (nil, nil)
             for (did, label) in [("F187", "Parça no"), ("F189", "Yazılım"), ("F191", "Donanım"), ("F19E", "ASAM veri seti"), ("F1A2", "ASAM sürümü")] {
                 guard let raw = try? await adapter.command(UDS.read(did: did), seconds: 3) else { continue }
                 if let data = try? UDS.payload(raw, service: 0x62, did: did) {
                     let text = String(decoding: data.filter { (32...126).contains($0) }, as: UTF8.self).trimmingCharacters(in: .whitespaces)
                     adapter.note("ℹ︎ \(label) (\(did)): \(text.isEmpty ? UDS.hex(data) : text)")
+                    if did == "F187", !text.isEmpty { identity.part = text.replacingOccurrences(of: " ", with: "") }
+                    if did == "F19E", !text.isEmpty { identity.dataset = text }
                 }
             }
+            identities[module.id] = identity
         }
         let result: T
         do { result = try await work() }

@@ -265,8 +265,11 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
     let valueOn: String?
     let valueOff: String?
     let options: [CodingOption]
+    /// How the feature fits the module in the car (server, from the part number and ASAM dataset read from it):
+    /// match, verified, unknown, other. Nil when no identity was sent.
+    let fit: String?
 
-    enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions }
+    enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions, fit }
     private enum Cond: String, CodingKey { case did, command_read, byte_index, bit_mask, value_on, value_off, values }
 
     init(from decoder: Decoder) throws {
@@ -278,6 +281,7 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
         detail = try? c.decodeIfPresent(String.self, forKey: .description)
         kind = (try? c.decodeIfPresent(String.self, forKey: .value_kind)) ?? ""
         writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? false
+        fit = try? c.decodeIfPresent(String.self, forKey: .fit)
         var conditions = try? c.nestedUnkeyedContainer(forKey: .conditions)
         if var conditions, !conditions.isAtEnd, let first = try? conditions.nestedContainer(keyedBy: Cond.self) {
             did = try? first.decodeIfPresent(String.self, forKey: .did)
@@ -322,7 +326,7 @@ struct CodingModulePage: Decodable {
 }
 
 private struct ModuleList: Decodable { let modules: [CodingModule] }
-private struct ModuleRequest: Encodable { let module: Int; let page: Int }
+private struct ModuleRequest: Encodable { let module: Int; let page: Int; let part: String?; let dataset: String? }
 private struct ModulesRequest: Encodable { let generation: String }
 
 private enum SecureStore {
@@ -571,10 +575,12 @@ final class CodingAccount: ObservableObject {
     }
 
     /// One page of a module, inside an encrypted envelope signed by Server.signingKey.
-    func features(module: Int, page: Int) async throws -> CodingModulePage {
+    /// `part` / `dataset` (22 F187 / F19E from the car) let the server put matching features first and leave out
+    /// those written for other module variants.
+    func features(module: Int, page: Int, part: String? = nil, dataset: String? = nil) async throws -> CodingModulePage {
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
-            return try await api.codingRequest(ModuleRequest(module: module, page: page), stage: .module, crypto: crypto, token: token, as: CodingModulePage.self)
+            return try await api.codingRequest(ModuleRequest(module: module, page: page, part: part, dataset: dataset), stage: .module, crypto: crypto, token: token, as: CodingModulePage.self)
         }
     }
 

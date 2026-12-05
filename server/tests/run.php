@@ -47,6 +47,11 @@ function profile(string $series, string $make, string $model, int $features, arr
         $list[] = ['id' => "f$i", 'category' => 'comfort', 'label' => "Ozellik $i", 'description' => 'SECRET-DESCRIPTION',
             'source' => 'private-source', 'source_file' => 'x.xml', 'command_write' => '2E 30 01 05', 'command_read' => '22 30 01',
             'byte_index' => 0, 'bit_mask' => 'FF', 'value_on' => '01', 'value_kind' => 'enum', 'conditions' => [$condition]];
+        // Module-variant data: f1 targets the test part, f2 another part, f3 excludes it, f4 comes from another
+        // ODX dataset, f5 is verified.
+        $fit = [1 => ['ecu_part' => ['5Q0937084AG', '5Q0937084AH']], 2 => ['ecu_part' => ['5Q0937084AA']],
+            3 => ['ecu_part_exclude' => ['5Q0937084AG']], 4 => ['source' => 'VAG UDS coding (ODX EV_BCMMQB)'], 5 => ['verified' => true]];
+        $list[$i] = ($fit[$i] ?? []) + $list[$i];
     }
     [$ecu, $address, $response] = $ecu;
     return ['vehicle_series' => $series, 'make' => $make, 'model' => "$model — $ecu", 'ecu_module' => $ecu, 'can_address' => $address,
@@ -209,6 +214,22 @@ $opened = $status === 200 ? $client->open($reply, 'module', $stamp) : null;
 check(is_array($opened) && $opened['pages'] === 3 && count($opened['features']) === 20, 'encrypted, signed, paged module');
 $feature = $opened['features'][0] ?? [];
 check(!isset($feature['source'], $feature['source_file'], $feature['command_write']) && $feature['writable'] === true && $feature['command_read'] === '22 30 01', 'private fields stripped, feature writable, read command kept');
+
+// Module identity read from the car (22 F187 / F19E): matching features first, foreign ones hidden or read-only.
+[$request, $stamp] = $client->request(['module' => $big, 'page' => 0, 'part' => '5q0937084ag', 'dataset' => 'EV_BCMCONTI'], 'module', $now);
+[$status, $fitted] = call('POST', '/api/v1/coding/module', $request, $token);
+$fitted = $status === 200 ? $client->open($fitted, 'module', $stamp) : null;
+$byId = is_array($fitted) ? array_column($fitted['features'], null, 'id') : [];
+check(is_array($fitted) && ($fitted['features'][0]['id'] ?? '') === 'f1' && $fitted['features'][0]['fit'] === 'match' && $fitted['matched'] === 1,
+    'feature listing the car part comes first, marked match');
+check(!isset($byId['f2']) && !isset($byId['f3']), 'features for other parts or excluding this part are not sent');
+check(($byId['f5']['fit'] ?? '') === 'verified' && ($byId['f0']['fit'] ?? '') === 'unknown' && !isset($byId['f0']['ecu_part']), 'verified / unknown fit, part lists stripped');
+check(is_array($fitted) && $fitted['pages'] === 3 && count($fitted['features']) === 150, 'paging counts the filtered list');
+[$request, $stamp] = $client->request(['module' => $big, 'page' => 2, 'part' => '5Q0937084AG', 'dataset' => 'EV_BCMCONTI'], 'module', $now);
+[$status, $last] = call('POST', '/api/v1/coding/module', $request, $token);
+$last = $status === 200 ? $client->open($last, 'module', $stamp) : null;
+$tail = is_array($last) ? end($last['features']) : [];
+check(($tail['id'] ?? '') === 'f4' && $tail['fit'] === 'other' && $tail['writable'] === false && count($last['features']) === 18, 'feature from another module dataset is last and read-only');
 
 $tampered = $reply;
 $tampered['payload'][10] = $tampered['payload'][10] === 'A' ? 'B' : 'A';

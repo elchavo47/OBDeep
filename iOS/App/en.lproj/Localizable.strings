@@ -414,3 +414,14 @@
 "Sağ arka kapı" = "Rear right door";
 "Yaya uyarı sesi" = "Pedestrian warning sound";
 "%lld kod" = "%lld codes";
+
+/* Coding: module variant fit */
+"Modül sürümü araçtan okunuyor…" = "Reading the module version from the car…";
+"Aracındaki modüle uygun ayarlar en üstte. Başka modül sürümleri için yazılmış ayarlar gösterilmez." = "Settings that fit the module in your car come first. Settings written for other module versions are hidden.";
+"Modül sürümü okunamadı; ayarların hepsi gösteriliyor." = "The module version could not be read; all settings are shown.";
+"Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır." = "Once connected to the car, the app reads the module version and picks the settings that fit it.";
+"Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse \"Eski değere geri dön\" ile geri al." = "This setting is not verified for your module version. Check the car after writing; if needed, undo it with \"Eski değere geri dön\".";
+"Aracına uygun" = "Fits your car";
+"Doğrulanmış" = "Verified";
+"Başka modül sürümü" = "Other module version";
+"Doğrulanmamış" = "Unverified";

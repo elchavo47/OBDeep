@@ -44,7 +44,7 @@ Cihaz sınırı ve hesap durumu her kimlikli istekte ve her yenilemede sunucuda 
 |---|---|---|
 | GET /api/v1/coding/keys | Bearer | Sunucunun X25519 değişim ve Ed25519 imza açık anahtarları |
 | POST /api/v1/coding/modules | Bearer, premium, aşama `modules`, `{generation}` | Kasaya ait modül listesi |
-| POST /api/v1/coding/module | Bearer, premium, aşama `module`, `{module, page}` | Modülün bir sayfa özelliği |
+| POST /api/v1/coding/module | Bearer, premium, aşama `module`, `{module, page, part?, dataset?}` | Modülün bir sayfa özelliği; her özellikte `fit` |
 | POST /api/v1/coding/prepare | Bearer, premium, aşama `prepare` | Koşul kontrolü, şifreli yedek, 0x2E yazma planı |
 | POST /api/v1/coding/result | Bearer, aşama `result` | Yeniden okunan değere göre doğrulama |
 | POST /api/v1/coding/restore | Bearer, aşama `restore` | Yedekten geri dönüş planı |
@@ -64,4 +64,12 @@ Modül listesindeki `login` alanı, VAG modüllerinde yazmadan önce kullanılan
 
 Modül login sunmuyorsa (`7F 27 12` gibi bir yanıt verirse) ve yazmayı `7F 2E 33` ile reddederse, uygulama bunun SFD kilidi olduğunu bildirir. SFD kilidi yalnızca üreticinin çevrimiçi token'ıyla açılır.
 
-Kaynak alanları (`source*`, `command_write`, `cafd_id`) hiçbir zaman gönderilmez. Airbag, ABS/ESP ve direksiyon modülleri salt okunurdur.
+Uygulama araçtan okuduğu modül parça numarasını (`22 F187`) ve ASAM veri setini (`22 F19E`) `part` ve `dataset` alanlarıyla gönderir. Sunucu her özelliğe bir `fit` değeri verir:
+- `match`: Özelliğin `ecu_part` listesinde bu parça numarası var.
+- `verified`: Özellik doğrulanmış.
+- `unknown`: Özellik hakkında bilgi yok.
+- `other`: Özellik başka bir ODX veri setinden geliyor; salt okunurdur.
+
+`ecu_part` listesinde bu parça numarası olmayan ya da `ecu_part_exclude` ile bu parça numarasını dışarıda bırakan özellikler hiç gönderilmez. Liste `match` özellikler en üstte olacak şekilde sıralanır, sayfalama da bu filtrelenmiş listeye göre yapılır.
+
+Kaynak alanları (`source*`, `command_write`, `cafd_id`) ve parça listeleri hiçbir zaman gönderilmez. Airbag, ABS/ESP ve direksiyon modülleri salt okunurdur.
