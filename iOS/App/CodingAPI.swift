@@ -222,139 +222,18 @@ struct CodingAPI {
 
 }
 
-struct ServiceStatus: Decodable, Equatable {
-    let service: String
-    let coding: String
-    let maintenance: Bool?
-    let message: String?
-    let registration: Bool?
-    let support: String?
-}
 
 // MARK: - Coding catalogue (read-only)
 
-struct CodingCategory: Decodable, Hashable {
-    let icon: String?
-    let label: String
-}
 
-struct CodingModule: Decodable, Identifiable, Hashable {
-    let id: Int
-    let name: String
-    let address: String?
-    let response: String?
-    let features: Int
-    let categories: [String: CodingCategory]
-    /// False for safety-critical ECUs (airbag, ABS/ESP, steering): the server never plans a write for them.
-    let writable: Bool
-    /// VAG login code offered before a write (panel value or the known default); nil when the make has no login.
-    let login: String?
 
-    enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories, writable, login }
 
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(Int.self, forKey: .id)
-        name = try c.decode(String.self, forKey: .name)
-        address = try c.decodeIfPresent(String.self, forKey: .address)
-        response = try c.decodeIfPresent(String.self, forKey: .response)
-        features = try c.decode(Int.self, forKey: .features)
-        categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
-        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
-        login = try? c.decodeIfPresent(String.self, forKey: .login)
-    }
-}
 
-struct CodingOption: Decodable, Hashable {
-    let value: String
-    let label: String?
-}
-
-struct CodingFeature: Decodable, Identifiable, Hashable {
-    let id: String
-    let category: String?
-    let label: String
-    let detail: String?
-    let kind: String
-    let writable: Bool
-    // From conditions[0]: what the app reads from the ECU and the values it may set.
-    let did: String?
-    let readCommand: String?
-    let byteIndex: Int?
-    let bitMask: String?
-    let valueOn: String?
-    let valueOff: String?
-    let options: [CodingOption]
-    /// How the feature fits the module in the car (server, from the part number and ASAM dataset read from it):
-    /// match, verified, unknown, other. Nil when no identity was sent.
-    let fit: String?
-
-    enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions, fit }
-    private enum Cond: String, CodingKey { case did, command_read, byte_index, bit_mask, value_on, value_off, values }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let text = try? c.decode(String.self, forKey: .id) { id = text }
-        else { id = String((try? c.decode(Int.self, forKey: .id)) ?? Int.random(in: 0...Int.max)) }
-        category = try? c.decodeIfPresent(String.self, forKey: .category)
-        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? "—"
-        detail = try? c.decodeIfPresent(String.self, forKey: .description)
-        kind = (try? c.decodeIfPresent(String.self, forKey: .value_kind)) ?? ""
-        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? false
-        fit = try? c.decodeIfPresent(String.self, forKey: .fit)
-        var conditions = try? c.nestedUnkeyedContainer(forKey: .conditions)
-        if var conditions, !conditions.isAtEnd, let first = try? conditions.nestedContainer(keyedBy: Cond.self) {
-            did = try? first.decodeIfPresent(String.self, forKey: .did)
-            readCommand = try? first.decodeIfPresent(String.self, forKey: .command_read)
-            byteIndex = try? first.decodeIfPresent(Int.self, forKey: .byte_index)
-            bitMask = try? first.decodeIfPresent(String.self, forKey: .bit_mask)
-            valueOn = try? first.decodeIfPresent(String.self, forKey: .value_on)
-            valueOff = try? first.decodeIfPresent(String.self, forKey: .value_off)
-            options = (try? first.decodeIfPresent([CodingOption].self, forKey: .values)) ?? []
-        } else {
-            did = nil; readCommand = nil; byteIndex = nil; bitMask = nil; valueOn = nil; valueOff = nil; options = []
-        }
-    }
-
-    /// Current on/off from the data block the app read (byte at byteIndex masked equals valueOn).
-    func isOn(in data: [UInt8]) -> Bool? {
-        guard let byteIndex, byteIndex < data.count, let onHex = valueOn, let on = UInt8(onHex, radix: 16) else { return nil }
-        let mask = bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF
-        return (data[byteIndex] & mask) == (on & mask)
-    }
-}
-
-struct CodingModulePage: Decodable {
-    let module: Int
-    let name: String
-    let page: Int
-    let pages: Int
-    let categories: [String: CodingCategory]
-    let features: [CodingFeature]
-
-    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        module = try c.decode(Int.self, forKey: .module)
-        name = try c.decode(String.self, forKey: .name)
-        page = try c.decode(Int.self, forKey: .page)
-        pages = try c.decode(Int.self, forKey: .pages)
-        categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
-        features = try c.decode([CodingFeature].self, forKey: .features)
-    }
-}
 
 private struct ModuleList: Decodable { let modules: [CodingModule] }
 private struct ModuleRequest: Encodable { let module: Int; let page: Int; let part: String?; let dataset: String? }
 private struct ModulesRequest: Encodable { let generation: String }
 
-/// One global-search match: a feature and the module it lives in, enough to open the write sheet directly.
-struct CodingSearchHit: Decodable, Identifiable, Hashable {
-    let module: CodingModule
-    let feature: CodingFeature
-    var id: String { "\(module.id)-\(feature.id)" }
-}
 private struct SearchRequest: Encodable { let generation: String; let query: String }
 private struct SearchResponse: Decodable { let results: [CodingSearchHit] }
 
@@ -438,13 +317,6 @@ enum AccountNotice: Equatable {
     }
 }
 
-struct AccountDevice: Decodable, Equatable, Identifiable {
-    let name: String
-    let created_at: Int
-    let last_seen: Int
-    let current: Bool
-    var id: String { "\(created_at)-\(name)" }
-}
 
 @MainActor
 final class CodingAccount: ObservableObject {
