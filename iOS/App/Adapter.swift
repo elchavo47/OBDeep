@@ -43,6 +43,8 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private var servicesLeft = 0
     private var writeType: CBCharacteristicWriteType = .withoutResponse
     private var queue: [Data] = []
+    /// The chunk written with response whose acknowledgement hasn't arrived yet.
+    private var inflight: Data?
 
     /// Known ELM327 BLE layouts: service, write characteristic, notify characteristic (same UUID when one
     /// characteristic does both). Ordered by how common they are on clone adapters.
@@ -177,8 +179,9 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
         tx = write
         rx = notify
-        // Prefer write-without-response: many clones never acknowledge writes with response.
-        writeType = write.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        // Acknowledged writes when the adapter supports them (as SwiftOBD2 and most OBD apps do): delivery is
+        // confirmed and chunks never overrun the clone's buffer. didWriteValueFor falls back if they're rejected.
+        writeType = write.properties.contains(.write) ? .withResponse : .withoutResponse
         peripheral.setNotifyValue(true, for: notify)
         // Some clones never confirm the subscription even though notifications work; don't wait forever.
         Task { [weak self] in
@@ -223,9 +226,12 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         guard self.peripheral === peripheral else { return }
+        let sent = inflight
+        inflight = nil
         if error != nil, writeType == .withResponse, characteristic.properties.contains(.writeWithoutResponse) {
-            // The adapter rejects acknowledged writes; fall back for the rest of the session.
+            // The adapter rejects acknowledged writes: switch for the rest of the session and resend the chunk.
             writeType = .withoutResponse
+            if let sent { queue.insert(sent, at: 0) }
         }
         flush()
     }
@@ -236,12 +242,15 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     /// Sends queued chunks. BLE 4.0 adapters accept 20 bytes per write (23-byte ATT MTU).
     private func flush() {
-        guard let peripheral, let tx else { return }
+        guard let peripheral, let tx, inflight == nil else { return }
         while let chunk = queue.first {
             if writeType == .withoutResponse, !peripheral.canSendWriteWithoutResponse { return }
             queue.removeFirst()
             peripheral.writeValue(chunk, for: tx, type: writeType)
-            if writeType == .withResponse { return } // next chunk after didWriteValueFor
+            if writeType == .withResponse {
+                inflight = chunk // next chunk after didWriteValueFor
+                return
+            }
         }
     }
 
@@ -364,6 +373,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         bleReady = false
         servicesLeft = 0
         queue.removeAll()
+        inflight = nil
         connection?.cancel()
         if let device { central.cancelPeripheralConnection(device) }
         let open = opening
