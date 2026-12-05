@@ -158,7 +158,7 @@ check($s === 404 && str_contains($b, 'Sayfa bulunamadı'), 'custom 404');
 check($s === 404 && !str_contains($b, '<?php'), 'config not served');
 [$s, $b] = http('GET', '/api/v1/status');
 $st = json_decode($b, true);
-check($s === 200 && $st['coding'] === 'enabled' && $st['version'] === '3.1.0' && $st['maintenance'] === false, 'api status');
+check($s === 200 && $st['coding'] === 'enabled' && $st['version'] === '3.1.1' && $st['maintenance'] === false, 'api status');
 
 // --- 5) Giriş ve 2FA (2.x'ten taşınan sır) ---------------------------------------------------------------------------
 [$s, $html] = http('GET', '/admin');
@@ -345,22 +345,22 @@ check((int)one("SELECT COUNT(*) FROM admin_audit_log WHERE action = 'feature_sav
 
 // --- 14) Güncelleme: kendi paketinin bir üst sürümü ------------------------------------------------------------------
 $pkg = "$tmp/pkg"; exec('cp -R ' . escapeshellarg($root) . ' ' . escapeshellarg($pkg));
-file_put_contents("$pkg/app/version.php", "<?php\nreturn '3.1.1';\n");
+file_put_contents("$pkg/app/version.php", "<?php\nreturn '3.1.2';\n");
 foreach (['config/config.php', 'storage/installed.php'] as $f) @unlink("$pkg/$f");
-$zipPath = "$tmp/obdeep-backend-3.1.1.zip";
+$zipPath = "$tmp/obdeep-backend-3.1.2.zip";
 $zip = new ZipArchive(); $zip->open($zipPath, ZipArchive::CREATE);
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($pkg, FilesystemIterator::SKIP_DOTS));
 foreach ($it as $file) { $rel = substr($file->getPathname(), strlen($pkg) + 1); if (!str_starts_with($rel, 'tests/')) $zip->addFile($file->getPathname(), 'obdeep-backend/' . $rel); }
 $zip->close();
-$r = act('update_upload', [], 'main', 'update', ['zip' => new CURLFile($zipPath, 'application/zip', 'obdeep-backend-3.1.1.zip')]);
+$r = act('update_upload', [], 'main', 'update', ['zip' => new CURLFile($zipPath, 'application/zip', 'obdeep-backend-3.1.2.zip')]);
 check(($r['ok'] ?? false), 'update uploaded and analysed: ' . ($r['message'] ?? ''));
 [$s, $b] = http('GET', '/admin?p=update');
-check(str_contains($b, '3.1.0') && str_contains($b, '3.1.1') && str_contains($b, 'OBDeep'), 'update report shows versions and project');
+check(str_contains($b, '3.1.2') && str_contains($b, '3.1.1') && str_contains($b, 'OBDeep'), 'update report shows versions and project');
 $pending = preg_match('/name="upload_id" value="([a-f0-9]+)"/', $b, $mm) ? $mm[1] : '';
 $r = act('update_apply', ['upload_id' => $pending, 'confirm_password' => 'Eski-Panel-Sifre-2024'], 'main', 'update');
-check(($r['ok'] ?? false) && str_contains((string)$r['message'], '3.1.1'), 'update applied: ' . mb_substr((string)($r['message'] ?? ''), 0, 300));
+check(($r['ok'] ?? false) && str_contains((string)$r['message'], '3.1.2'), 'update applied: ' . mb_substr((string)($r['message'] ?? ''), 0, 300));
 [$s, $b] = http('GET', '/health');
-check((json_decode($b, true)['version'] ?? '') === '3.1.1', 'new version live');
+check((json_decode($b, true)['version'] ?? '') === '3.1.2', 'new version live');
 check(is_file("$site/storage/hub/backups/" . (scandir("$site/storage/hub/backups")[2] ?? 'x')), 'code backup kept');
 
 // PHP'nin kendi başlangıç uyarıları (ör. CI'daki JIT/kapsama eklentisi: "in Unknown on line 0") koddan değil.

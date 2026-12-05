@@ -6,7 +6,7 @@ namespace OBDeep;
 /** Front controller: JSON in, JSON out, no cookies, no CORS, HTTPS only. */
 final class App
 {
-    public const VERSION = '3.1.0';
+    public const VERSION = '3.1.1';
     private const MAX_BODY = 16384;
 
     private ?Db $db = null;
