@@ -4,16 +4,24 @@ import SwiftUI
 struct OBDeepApp: App {
     @StateObject private var app = Session()
     @Environment(\.scenePhase) private var phase
+    @State private var showSplash = true
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                MainView(app: app).toolbar(.hidden, for: .navigationBar)
+            ZStack {
+                NavigationStack {
+                    MainView(app: app).toolbar(.hidden, for: .navigationBar)
+                }
+                if showSplash { SplashView().transition(.opacity).zIndex(1) }
             }
                 .preferredColorScheme(scheme)
                 .environment(\.locale, Locale(identifier: app.garage.preferences.language ?? "tr"))
                 .onChange(of: phase) { app.active($0 == .active) }
                 .task { app.connectOnLaunch() }
+                .task {
+                    try? await Task.sleep(nanoseconds: 1_700_000_000)
+                    withAnimation(.easeOut(duration: 0.45)) { showSplash = false }
+                }
         }
     }
 
@@ -22,6 +30,27 @@ struct OBDeepApp: App {
         case "light": return .light
         case "dark": return .dark
         default: return nil
+        }
+    }
+}
+
+/// Launch splash: the brand image edge to edge with a gentle breathing glow, shown briefly at startup.
+struct SplashView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var breathe = false
+    var body: some View {
+        ZStack {
+            Color.black
+            Image("SplashLogo")
+                .resizable()
+                .scaledToFill()
+                .opacity(breathe ? 1 : 0.82)
+                .scaleEffect(breathe ? 1.02 : 1.0)
+        }
+        .ignoresSafeArea()
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { breathe = true }
         }
     }
 }

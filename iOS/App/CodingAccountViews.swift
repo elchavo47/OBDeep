@@ -81,24 +81,7 @@ struct AccountCard: View {
     var body: some View {
         let theme = Palette(night: scheme == .dark)
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                avatar(theme)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: account.name.isEmpty ? "—" : account.name)
-                        .font(.headline).lineLimit(1)
-                    badge(theme)
-                }
-                Spacer(minLength: 8)
-                Menu {
-                    Button(role: .destructive) { confirmLogout = true } label: {
-                        Label("Çıkış yap", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(theme.muted)
-                        .frame(width: 36, height: 36).background(theme.raised, in: Circle())
-                }
-                .accessibilityLabel(Text("Hesap seçenekleri"))
-            }
+            header(theme)
 
             HStack(spacing: 10) {
                 membershipStat(theme)
@@ -138,6 +121,56 @@ struct AccountCard: View {
             Button("Çıkış yap", role: .destructive) { Task { await account.logout() } }
             Button("Vazgeç", role: .cancel) {}
         }
+    }
+
+    /// Premium members get a VIP gradient banner with a gold badge; standard members keep the plain header.
+    @ViewBuilder private func header(_ theme: Palette) -> some View {
+        if account.premium {
+            HStack(spacing: 14) {
+                avatar(theme)
+                    .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(.white.opacity(0.4), lineWidth: 1.5))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: account.name.isEmpty ? "—" : account.name)
+                        .font(.headline).lineLimit(1).foregroundStyle(.white)
+                    HStack(spacing: 4) {
+                        Image(systemName: "crown.fill").font(.system(size: 9, weight: .bold))
+                        Text(verbatim: "PREMIUM ÜYE").font(.caption2.weight(.heavy)).tracking(0.5)
+                    }
+                    .foregroundStyle(theme.hex(0x3A2800))
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(LinearGradient(colors: [theme.hex(0xFCD34D), theme.hex(0xF59E0B)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                }
+                Spacer(minLength: 8)
+                menuButton(theme, onHero: true)
+            }
+            .padding(14)
+            .background(theme.hero, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(theme.amber.opacity(0.55), lineWidth: 1))
+        } else {
+            HStack(spacing: 14) {
+                avatar(theme)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: account.name.isEmpty ? "—" : account.name).font(.headline).lineLimit(1)
+                    badge(theme)
+                }
+                Spacer(minLength: 8)
+                menuButton(theme, onHero: false)
+            }
+        }
+    }
+
+    private func menuButton(_ theme: Palette, onHero: Bool) -> some View {
+        Menu {
+            Button(role: .destructive) { confirmLogout = true } label: {
+                Label("Çıkış yap", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+        } label: {
+            Image(systemName: "ellipsis").font(.body.weight(.bold))
+                .foregroundStyle(onHero ? Color.white : theme.muted)
+                .frame(width: 36, height: 36)
+                .background(onHero ? Color.white.opacity(0.18) : theme.raised, in: Circle())
+        }
+        .accessibilityLabel(Text("Hesap seçenekleri"))
     }
 
     private var initials: String {
