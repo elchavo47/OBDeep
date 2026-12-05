@@ -437,3 +437,5 @@
 "Doğrulanmış" = "Verified";
 "Başka modül sürümü" = "Other module version";
 "Doğrulanmamış" = "Unverified";
+"Modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir." = "The module's security access is opened with this code. The known code is prefilled; change it if the car wants a different one.";
+"Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al." = "This setting is not verified for your module version. Check the car after writing; undo it if needed.";

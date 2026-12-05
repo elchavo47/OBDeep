@@ -437,3 +437,5 @@
 "Doğrulanmış" = "Doğrulanmış";
 "Başka modül sürümü" = "Başka modül sürümü";
 "Doğrulanmamış" = "Doğrulanmamış";
+"Modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir." = "Modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir.";
+"Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al." = "Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al.";

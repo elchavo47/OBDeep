@@ -742,15 +742,22 @@ final class Session: ObservableObject {
     func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil) async throws -> [UInt8] {
         try await codingSession(module: module) {
             var loginOffered = true
-            if let login { loginOffered = try await self.securityLogin(code: login) }
-            // Some modules reject a coding write (7F 2E 24, requestSequenceError) unless the block was read in the
-            // same diagnostic session first; re-read it here (the value itself already went to the server).
-            _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
-            let reply = try await self.sendCodingWrite(command)
-            // Only an adapter-side error (ERR/BUFFER FULL/?) on both the firmware and by-hand paths means the adapter
-            // couldn't send the long write; an ECU reply (6E or 7F 2E xx) is handled below, never blamed on the adapter.
-            let up = reply.uppercased()
-            if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
+            var reply = ""
+            // A multi-frame write can draw 7F 2E 24 (requestSequenceError) transiently; the module also wants the
+            // block read in-session before the write. So: security, re-read the block, write — and on a sequence
+            // error retry once from a fresh extended session.
+            for attempt in 0..<2 {
+                if attempt > 0 { _ = try? await self.adapter.command("10 03", seconds: 3) }
+                if let login { loginOffered = try await self.securityLogin(code: login) }
+                _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
+                reply = try await self.sendCodingWrite(command)
+                // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
+                // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
+                let up = reply.uppercased()
+                if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
+                if UDS.negative(reply, service: 0x2E) == 0x24, attempt == 0 { continue }
+                break
+            }
             if UDS.negative(reply, service: 0x2E) == 0x33 {
                 guard login != nil else { throw CodingAccessError.denied }
                 throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd

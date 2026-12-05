@@ -74,8 +74,10 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   adapter errors (`ERR75`/`?`/`BUFFER FULL`/no reply → `ecuAnswered` false) does `sendManualMultiFrame` frame it
   itself (`ATCAF0`, consecutive frames back to back with `ATR0`). An adapter-side error on both paths → surfaced as
   `CodingAccessError.slowAdapter`; an ECU reply (6E / 7F 2E xx) is never blamed on the adapter. `codingWrite` re-reads
-  the block in-session before the 2E (some modules answer `7F 2E 24` without it). All UDS NRCs have Turkish text in
-  `UDS.reason`.
+  the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often transient on multi-frame),
+  retries once from a fresh extended session — the pattern CarCoding uses (`writeDidRetry`). All UDS NRCs have Turkish
+  text in `UDS.reason`. Not yet ported from CarCoding (future): periodic TesterPresent (`02 3E 00`) keepalive on long
+  ops, BMW E-series XOR coding checksum, STN `STPX`/`STCSEGT1` fast segmentation, adapter-quirk table, SA2 seed/key.
 - **One coding session at a time.** `codingSession` serialises on `codingActive` (the screen can run identity, read
   and write tasks together; overlapping adapter commands throw busy). The write sheet derives the current label and
   the default choice from the feature's own options, never from `valueOn/valueOff` when an options list is present

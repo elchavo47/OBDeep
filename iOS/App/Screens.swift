@@ -920,25 +920,33 @@ struct FeatureWriteSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(verbatim: feature.label).font(.headline)
-                    if let detail = feature.detail, !detail.isEmpty { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: feature.label).font(.title3.weight(.semibold))
+                        if let detail = feature.detail, !detail.isEmpty {
+                            Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        FitBadge(fit: feature.fit)
+                    }
+                    .padding(.vertical, 4)
                 }
                 switch phase {
                 case .reading:
-                    Section { HStack { ProgressView(); Text("Araçtan mevcut değer okunuyor…").foregroundStyle(.secondary) } }
+                    statusRow("Araçtan mevcut değer okunuyor…", spinning: true)
                 case .ready:
-                    Section("Değer") {
-                        LabeledContent("Şu an", value: currentText)
+                    Section {
+                        valueCompareRow
                         if options.isEmpty {
                             Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
+                        } else if options.count <= 3 {
+                            Picker("", selection: $choice) {
+                                ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
+                            }.pickerStyle(.segmented).labelsHidden()
                         } else {
                             Picker("Yeni", selection: $choice) {
-                                ForEach(options, id: \.value) { option in
-                                    Text(verbatim: option.label ?? option.value).tag(option.value)
-                                }
+                                ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
                             }.pickerStyle(.menu)
                         }
-                    }
+                    } header: { Text("Değer") }
                     if needsLogin {
                         Section {
                             HStack(spacing: 10) {
@@ -951,32 +959,41 @@ struct FeatureWriteSheet: View {
                                         if digits != value { loginCode = digits }
                                     }
                             }
-                        } header: {
-                            Text("Login kodu")
-                        } footer: {
-                            Text("Yazmadan önce modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir. Art arda yanlış kod modülü bir süre kilitler.")
+                        } header: { Text("Login kodu") } footer: {
+                            Text("Modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir.")
                         }
                     }
                     Section {
-                        Button("Araca yaz") { Task { await write() } }
-                            .disabled(choice.isEmpty || !loginValid)
-                        Text("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if feature.fit == "unknown" || feature.fit == nil {
-                            Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse \"Eski değere geri dön\" ile geri al.", systemImage: "exclamationmark.triangle")
-                                .font(.caption).foregroundStyle(.orange)
+                        Button { Task { await write() } } label: {
+                            Label("Araca yaz", systemImage: "square.and.arrow.down.on.square.fill")
+                                .fontWeight(.semibold).frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(choice.isEmpty || !loginValid)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "arrow.uturn.backward")
+                            if feature.fit == "unknown" || feature.fit == nil {
+                                Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al.", systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                            }
+                        }.font(.caption)
                     }
                 case .working:
-                    Section { HStack { ProgressView(); Text("Yazılıyor ve doğrulanıyor…").foregroundStyle(.secondary) } }
+                    statusRow("Yazılıyor ve doğrulanıyor…", spinning: true)
                 case .done:
-                    Section { Label(message ?? "Yazıldı ve doğrulandı.", systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
+                    resultRow(message ?? "Yazıldı ve doğrulandı.", icon: "checkmark.seal.fill", tint: .green)
                     if lastOperation != nil {
                         Section { Button("Eski değere geri dön") { Task { await restore() } } }
                     }
                 case .failed:
-                    Section { Label(message ?? "İşlem başarısız.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-                    Section { Button("Tekrar dene") { Task { await start() } } }
+                    resultRow(message ?? "İşlem başarısız.", icon: "exclamationmark.triangle.fill", tint: .orange)
+                    Section {
+                        Button { Task { await start() } } label: {
+                            Label("Tekrar dene", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                        }.buttonStyle(.bordered).controlSize(.large)
+                    }
                 }
                 if let logStart { CodingLogSection(adapter: app.adapter, from: logStart) }
             }
@@ -984,6 +1001,47 @@ struct FeatureWriteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
             .task { await start() }
+        }
+    }
+
+    /// A premium "now → new" comparison: the current setting on the left, the selected new one on the right, updating
+    /// live as the picker changes.
+    private var valueCompareRow: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Şu an").font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: currentText).font(.headline)
+            }
+            Spacer(minLength: 12)
+            Image(systemName: "arrow.right").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary)
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("Yeni").font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: newLabel).font(.headline).foregroundStyle(.tint)
+            }
+        }.padding(.vertical, 2)
+    }
+
+    private var newLabel: String {
+        guard !choice.isEmpty else { return "—" }
+        return options.first(where: { $0.value == choice })?.label ?? choice
+    }
+
+    private func statusRow(_ text: LocalizedStringKey, spinning: Bool) -> some View {
+        Section {
+            HStack(spacing: 12) {
+                if spinning { ProgressView() }
+                Text(text).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 10)
+        }
+    }
+
+    private func resultRow(_ text: String, icon: String, tint: Color) -> some View {
+        Section {
+            VStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 46)).foregroundStyle(tint)
+                Text(verbatim: text).multilineTextAlignment(.center).font(.callout)
+            }.frame(maxWidth: .infinity).padding(.vertical, 10)
         }
     }
 
