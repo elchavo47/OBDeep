@@ -31,6 +31,8 @@ final class Session: ObservableObject {
     /// Demo trouble codes, seeded on startDemo and cleared on exit. Never saved to real scan history.
     private var demoCodes: [DiagnosticCode] = []
     let adapter = Adapter()
+    /// Coding modules whose identification was already logged on this connection.
+    private var identified = Set<Int>()
     let codingAccount = CodingAccount()
     private let store: URL
     private var poller: Task<Void, Never>?
@@ -250,6 +252,7 @@ final class Session: ObservableObject {
     }
 
     func disconnect() {
+        identified.removeAll()
         if demo {
             adapterName = ""
             demoCodes = []
@@ -725,6 +728,18 @@ final class Session: ObservableObject {
         // Many ECUs accept WriteDataByIdentifier only after an extended diagnostic session (UDS 0x10 0x03).
         // Best-effort: a module that is happy in the default session may reject this, which is fine.
         _ = try? await adapter.command("10 03", seconds: 3)
+        // Once per module and connection: log what the module is (part number, software, ASAM dataset), so a
+        // feature the module refuses can be matched against the right module variant.
+        if !identified.contains(module.id) {
+            identified.insert(module.id)
+            for (did, label) in [("F187", "Parça no"), ("F189", "Yazılım"), ("F191", "Donanım"), ("F19E", "ASAM veri seti"), ("F1A2", "ASAM sürümü")] {
+                guard let raw = try? await adapter.command(UDS.read(did: did), seconds: 3) else { continue }
+                if let data = try? UDS.payload(raw, service: 0x62, did: did) {
+                    let text = String(decoding: data.filter { (32...126).contains($0) }, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+                    adapter.note("ℹ︎ \(label) (\(did)): \(text.isEmpty ? UDS.hex(data) : text)")
+                }
+            }
+        }
         let result: T
         do { result = try await work() }
         catch {
