@@ -103,6 +103,10 @@ struct Preferences: Codable {
     var language: String?
     var protocolOverride: String?
     var autoConnect: Bool?
+    /// Last BLE adapter that reached the ECU; the app reconnects to it at launch unless turned off.
+    var lastAdapter: String?
+    var lastAdapterName: String?
+    var autoConnectAdapter: Bool?
     var speed = "km/h"
     var temperature = "°C"
     var pressure = "kPa"

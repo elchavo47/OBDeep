@@ -353,7 +353,10 @@
 "Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi." = "Bu modül SFD (araç teşhis koruması) ile kilitli. 2020 sonrası VAG araçlarda bu kilit yalnızca üreticinin çevrimiçi onayıyla açılır; OBDeep bunu açamaz. Değer değiştirilmedi.";
 "Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi." = "Modül, login koduna rağmen yazmayı reddetti. Bu ayar farklı bir kod istiyor olabilir ya da modül SFD korumalıdır. Değer değiştirilmedi.";
 "Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi." = "Modül yazmayı güvenlik nedeniyle reddetti. Değer değiştirilmedi.";
-"Bağlantı günlüğü" = "Bağlantı günlüğü";
 "Paylaş" = "Paylaş";
-"Bağlanmayı dene; uygulama ile adaptörün konuşması burada görünür." = "Bağlanmayı dene; uygulama ile adaptörün konuşması burada görünür.";
 "OBD adaptörü" = "OBD adaptörü";
+"Açılışta son adaptöre bağlan" = "Açılışta son adaptöre bağlan";
+"Kodlama günlüğü" = "Kodlama günlüğü";
+"Modül bu özelliğin verisini (DID %@) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir." = "Modül bu özelliğin verisini (DID %@) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir.";
+"Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir." = "Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir.";
+"Modül bu okuma isteğini desteklemiyor." = "Modül bu okuma isteğini desteklemiyor.";

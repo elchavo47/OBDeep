@@ -33,6 +33,8 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     /// Connection log (scan, GATT, channel probe, every ELM command and reply) shown on the adapter screen,
     /// so a failing adapter can be diagnosed from the phone.
     @Published private(set) var log: [String] = []
+    /// ELM traffic is logged only while this is on (the coding flow turns it on), so live polling stays out.
+    var recording = false
     private lazy var central = CBCentralManager(delegate: self, queue: .main)
     private var discoveryRequested = false
     private var found: [UUID: CBPeripheral] = [:]
@@ -107,16 +109,6 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }.joined()
     }
 
-    private static func props(_ c: CBCharacteristic) -> String {
-        var list: [String] = []
-        if c.properties.contains(.read) { list.append("R") }
-        if c.properties.contains(.write) { list.append("W") }
-        if c.properties.contains(.writeWithoutResponse) { list.append("WnR") }
-        if c.properties.contains(.notify) { list.append("N") }
-        if c.properties.contains(.indicate) { list.append("I") }
-        return list.joined(separator: ",")
-    }
-
     /// Standard GATT services that never carry the serial link.
     private static let standard = Set(["1800", "1801", "180A", "180F", "1805", "180D"].map { CBUUID(string: $0) })
 
@@ -138,7 +130,6 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             found[device.identifier] = device
             let name = device.name?.trimmingCharacters(in: .whitespacesAndNewlines)
             choices.append(.init(id: device.identifier, name: (name?.isEmpty == false ? name : nil) ?? "OBD-II BLE", advertisedName: true, obd: true, rssi: nil))
-            note("iOS'a zaten bağlı: \(device.name ?? "-") | \(device.identifier.uuidString.prefix(8))")
         }
         sortChoices()
     }
@@ -186,7 +177,6 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         }
         // Nameless devices are skipped (as in otosinyal) unless they advertise a known ELM serial service.
         guard let name else { return }
-        note("Bulundu: \(name) | GAP=\(device ?? "-") ADV=\(local ?? "-") | servis=\(advertised.map(\.uuidString).joined(separator: ",")) | \(RSSI) dBm | \(peripheral.identifier.uuidString.prefix(8))")
         found[peripheral.identifier] = peripheral
         choices.append(.init(id: peripheral.identifier, name: name, advertisedName: device?.isEmpty == false, obd: knownService, rssi: strength))
         sortChoices()
@@ -209,6 +199,10 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     }
 
     func openBLE(_ id: UUID) async throws {
+        // At launch (auto-connect) CoreBluetooth needs a moment to power on.
+        for _ in 0..<40 where central.state != .poweredOn && central.state != .poweredOff && central.state != .unauthorized {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
         guard central.state == .poweredOn else { throw OBDError.unsupported }
         // A device iOS already knows can be reconnected even if this scan hasn't seen it.
         guard let device = found[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else { throw OBDError.unsupported }
@@ -218,7 +212,6 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         for attempt in 1...3 {
             close()
             if attempt > 1 { try await Task.sleep(nanoseconds: 2_000_000_000) }
-            note("Bağlanılıyor (\(attempt)/3): \(device.name ?? "-") | \(device.identifier.uuidString.prefix(8))")
             do {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     opening = continuation
@@ -230,7 +223,6 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
                 return
             } catch {
                 lastError = error
-                note("Bağlantı denemesi başarısız: \(error.localizedDescription)")
                 // A cancelled connect (user tapped "Kes", or a new target) must not be retried.
                 if error is CancellationError || Task.isCancelled { throw error }
             }
@@ -241,23 +233,21 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard self.peripheral === peripheral else { return }
-        note("GATT bağlandı, servisler aranıyor")
         // Discover everything: clones use many different service UUIDs and some hide the serial service
         // behind a second one, so a filtered discovery misses them.
         peripheral.discoverServices(nil)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        if self.peripheral === peripheral { note("GATT bağlanamadı: \(error?.localizedDescription ?? "-")"); close(error ?? OBDError.disconnected) }
+        if self.peripheral === peripheral { close(error ?? OBDError.disconnected) }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        if self.peripheral === peripheral { note("GATT koptu: \(error?.localizedDescription ?? "-")"); close(error ?? OBDError.disconnected) }
+        if self.peripheral === peripheral { close(error ?? OBDError.disconnected) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard self.peripheral === peripheral else { return }
-        note("Servisler: " + (peripheral.services ?? []).map(\.uuid.uuidString).joined(separator: ", ") + (error.map { " hata: \($0.localizedDescription)" } ?? ""))
         let services = (peripheral.services ?? []).filter { !Self.standard.contains($0.uuid) }
         guard error == nil, !services.isEmpty else {
             close(error ?? OBDError.unsupported)
@@ -269,11 +259,9 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard self.peripheral === peripheral, tx == nil else { return }
-        note("  \(service.uuid.uuidString): " + (service.characteristics ?? []).map { "\($0.uuid.uuidString)[\(Self.props($0))]" }.joined(separator: " "))
         servicesLeft -= 1
         guard servicesLeft <= 0 else { return }
         let candidates = Self.candidates(peripheral.services ?? [])
-        note("Aday kanal: " + candidates.map { "\($0.write.uuid.uuidString)→\($0.notify.uuid.uuidString)" }.joined(separator: "  "))
         guard !candidates.isEmpty else {
             close(OBDError.unsupported)
             return
@@ -328,16 +316,13 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             if candidate.write.properties.contains(.writeWithoutResponse) { types.append(.withoutResponse) }
             for type in types where tried.insert("\(ObjectIdentifier(candidate.write).hashValue)-\(type.rawValue)").inserted {
                 guard self.peripheral === device, opening != nil else { return }
-                note("ATI deneniyor: \(candidate.write.uuid.uuidString) \(type == .withResponse ? "W" : "WnR")")
                 if let answered = await probe(device, write: candidate.write, type: type) {
-                    note("Kanal bulundu: yaz \(candidate.write.uuid.uuidString), dinle \(answered.uuid.uuidString)")
                     use(device, write: candidate.write, notify: answered, type: type)
                     return
                 }
             }
         }
         guard self.peripheral === device, opening != nil, let first = candidates.first else { return }
-        note("ATI'ye cevap yok; ilk aday kullanılıyor: \(first.write.uuid.uuidString)→\(first.notify.uuid.uuidString)")
         use(device, write: first.write, notify: first.notify, type: first.write.properties.contains(.write) ? .withResponse : .withoutResponse)
     }
 
@@ -378,7 +363,6 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard self.peripheral === peripheral, error == nil, let bytes = characteristic.value else { return }
         if probeWaiter != nil {
-            note("  ← \(characteristic.uuid.uuidString): \(Self.visible(bytes))")
             var buffer = probeBuffer[characteristic.uuid] ?? Data()
             buffer.append(bytes)
             probeBuffer[characteristic.uuid] = buffer
@@ -389,10 +373,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             }
             return
         }
-        guard characteristic === rx else {
-            note("  (başka karakteristikten veri) \(characteristic.uuid.uuidString): \(Self.visible(bytes))")
-            return
-        }
+        guard characteristic === rx else { return }
         accept(bytes)
     }
 
@@ -489,7 +470,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             response.removeAll(keepingCapacity: true)
             armCommandTimeout(seconds: seconds)
             let data = Data((request + "\r").utf8)
-            note("→ \(request)")
+            if recording { note("→ \(request)") }
             if let tcp {
                 tcp.send(content: data, completion: .contentProcessed { [weak self, weak tcp] error in
                     guard let error else { return }
@@ -514,7 +495,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard let prompt = response.firstIndex(of: 62) else { return }
         pending = nil
         timeout?.cancel()
-        note("← \(Self.visible(response))")
+        if recording { note("← \(Self.visible(response))") }
         continuation.resume(returning: String(decoding: response[..<prompt], as: UTF8.self))
     }
 
@@ -540,7 +521,7 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         guard let continuation = pending else { return }
         pending = nil
         let partial = String(decoding: response, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        note("⏱ zaman aşımı, gelen: \(partial.isEmpty ? "(hiç)" : Self.visible(response))")
+        if recording { note("⏱ zaman aşımı, gelen: \(partial.isEmpty ? "(hiç)" : Self.visible(response))") }
         response.removeAll(keepingCapacity: true)
         if partial.isEmpty { continuation.resume(throwing: OBDError.timeout) }
         else { continuation.resume(returning: partial) }

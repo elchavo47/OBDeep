@@ -101,7 +101,12 @@ final class Session: ObservableObject {
     func connectOnLaunch() {
         guard !didCheckLaunchConnection else { return }
         didCheckLaunchConnection = true
-        if garage.preferences.autoConnect == true, !working, !connected { connectTCP() }
+        guard !working, !connected else { return }
+        if garage.preferences.autoConnectAdapter != false, let saved = garage.preferences.lastAdapter, let id = UUID(uuidString: saved) {
+            begin(.ble(id, garage.preferences.lastAdapterName ?? "OBD-II BLE"))
+        } else if garage.preferences.autoConnect == true {
+            connectTCP()
+        }
     }
 
     func resetPreferences() {
@@ -158,6 +163,10 @@ final class Session: ObservableObject {
                 protocolID = ELM.rows(protocolResponse, request: "ATDPN").first ?? ""
                 connected = true
                 working = false
+                if case .ble(let id, let name) = destination {
+                    garage.preferences.lastAdapter = id.uuidString
+                    garage.preferences.lastAdapterName = name
+                }
                 startPolling(token)
             } catch {
                 guard epoch == token else { return }
@@ -598,9 +607,13 @@ final class Session: ObservableObject {
     }
 
     enum CodingAccessError: LocalizedError {
-        case wrongCode, lockedOut, wait, sfd, notEnough, denied
+        case wrongCode, lockedOut, wait, sfd, notEnough, denied, noModule, noService
+        case unknownData(String)
         var errorDescription: String? {
             switch self {
+            case .unknownData(let did): return String(localized: "Modül bu özelliğin verisini (DID \(did)) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir.")
+            case .noModule: return String(localized: "Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir.")
+            case .noService: return String(localized: "Modül bu okuma isteğini desteklemiyor.")
             case .wrongCode: return String(localized: "Login kodu kabul edilmedi. Kodu kontrol et; birkaç yanlış denemeden sonra modül bir süre kilitlenir.")
             case .lockedOut: return String(localized: "Çok fazla yanlış kod denendi. Modül şu an yeni deneme kabul etmiyor; kontağı kapatıp açtıktan sonra 10 dakika bekle.")
             case .wait: return String(localized: "Modül yeni deneme için bekleme süresinde. Birkaç dakika sonra tekrar dene.")
@@ -635,7 +648,15 @@ final class Session: ObservableObject {
     /// Reads one data identifier from a module. Pauses live polling, sets the module header, restores it after.
     func codingRead(module: CodingModule, read: String, did: String) async throws -> [UInt8] {
         try await codingSession(module: module) {
+            self.adapter.note("Oku: DID \(did) (\(read))")
             let raw = try await self.adapter.command(read, seconds: 6)
+            switch UDS.negative(raw, service: 0x22) {
+            case 0x31?: throw CodingAccessError.unknownData(did)
+            case 0x33?: throw CodingAccessError.denied
+            case 0x11?, 0x7F?: throw CodingAccessError.noService
+            default: break
+            }
+            if ELM.rows(raw, request: read).contains(where: { $0.contains("NODATA") }) { throw CodingAccessError.noModule }
             return try UDS.payload(raw, service: 0x62, did: did)
         }
     }
@@ -691,7 +712,12 @@ final class Session: ObservableObject {
         let address = (module.address ?? "").filter(\.isHexDigit)
         guard address.count == 3 else { throw OBDError.unsupported } // 11-bit ISO 15765-4; 29-bit needs on-car work
         poller?.cancel()
-        defer { if foreground, connected { startPolling(epoch) } }
+        adapter.recording = true
+        adapter.note("— Modül \(module.name) · adres \(address)→\(module.response ?? "?")")
+        defer {
+            adapter.recording = false
+            if foreground, connected { startPolling(epoch) }
+        }
         _ = try await adapter.command("ATSH " + address, seconds: 3)
         if let response = module.response?.filter(\.isHexDigit), response.count == 3 {
             _ = try await adapter.command("ATCRA " + response, seconds: 3)
@@ -702,6 +728,7 @@ final class Session: ObservableObject {
         let result: T
         do { result = try await work() }
         catch {
+            adapter.note("✗ \(error.localizedDescription)")
             _ = try? await adapter.command("ATCRA", seconds: 3)
             _ = try? await adapter.command("ATSH 7DF", seconds: 3)
             throw error

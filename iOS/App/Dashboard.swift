@@ -29,6 +29,8 @@ struct Dashboard: View {
                         Text("Simüle edilmiş veriler, araç bağlı değil").font(.caption).foregroundStyle(theme.muted)
                     } else if app.connected {
                         Text("Protokol \(app.protocolID) · \(app.lastLatency) ms").font(.caption).foregroundStyle(theme.muted)
+                    } else if app.working {
+                        Text(verbatim: app.adapterName.isEmpty ? "" : app.adapterName).font(.caption).foregroundStyle(theme.muted)
                     } else {
                         Text("Canlı veriler için adaptör seç").font(.caption).foregroundStyle(theme.muted)
                     }

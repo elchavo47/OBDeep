@@ -52,7 +52,6 @@ struct AdapterScreen: View {
                     wifi
                     protocolCard
                     demo
-                    logCard
                 }
                 .padding(18).frame(maxWidth: 700).frame(maxWidth: .infinity)
             }
@@ -64,33 +63,6 @@ struct AdapterScreen: View {
         .tint(theme.accent)
         .onAppear { adapter.scan() }
         .onDisappear { adapter.stopScan() }
-    }
-
-    /// What the app and the adapter said to each other: scan, GATT services, channel probe, every ELM command.
-    private var logCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionHeader(title: "Bağlantı günlüğü", symbol: "doc.text.magnifyingglass", color: theme.muted)
-                Spacer()
-                if !adapter.log.isEmpty {
-                    ShareLink(item: adapter.log.joined(separator: "\n")) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel(Text("Paylaş"))
-                    Button { adapter.clearLog() } label: { Image(systemName: "trash") }
-                        .accessibilityLabel(Text("Temizle"))
-                }
-            }
-            if adapter.log.isEmpty {
-                Text("Bağlanmayı dene; uygulama ile adaptörün konuşması burada görünür.").font(.caption).foregroundStyle(theme.muted)
-            } else {
-                ScrollView {
-                    Text(verbatim: adapter.log.suffix(150).joined(separator: "\n"))
-                        .font(.system(size: 11, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: 280)
-            }
-        }.panel()
     }
 
     private var status: some View {
@@ -265,6 +237,10 @@ struct SettingsScreen: View {
                 Button { pairing = true } label: { ChevronRow(title: "Adaptör ayarları") }.buttonStyle(.plain)
                 Divider()
                 Toggle("Otomatik yeniden bağlan", isOn: $app.garage.preferences.reconnect)
+                Toggle("Açılışta son adaptöre bağlan", isOn: Binding(
+                    get: { app.garage.preferences.autoConnectAdapter ?? true },
+                    set: { app.garage.preferences.autoConnectAdapter = $0 }
+                ))
                 Toggle("Açılışta son Wi-Fi adaptörüne bağlan", isOn: Binding(
                     get: { app.garage.preferences.autoConnect ?? false },
                     set: { app.garage.preferences.autoConnect = $0 }
@@ -811,6 +787,7 @@ struct FeatureWriteSheet: View {
     @State private var lastOperation: String?
     @State private var message: String?
     @State private var loginCode = ""
+    @State private var logStart: Int?
     var theme: Palette { Palette(night: scheme == .dark) }
 
     enum Phase { case reading, ready, working, done, failed }
@@ -894,6 +871,7 @@ struct FeatureWriteSheet: View {
                     Section { Label(message ?? "İşlem başarısız.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                     Section { Button("Tekrar dene") { Task { await start() } } }
                 }
+                if let logStart { CodingLogSection(adapter: app.adapter, from: logStart) }
             }
             .navigationTitle("Kodlama")
             .navigationBarTitleDisplayMode(.inline)
@@ -910,6 +888,7 @@ struct FeatureWriteSheet: View {
     }
 
     private func start() async {
+        if logStart == nil { logStart = app.adapter.log.count }
         phase = .reading
         message = nil
         if loginCode.isEmpty, let known = module.login { loginCode = known }
@@ -956,5 +935,31 @@ struct FeatureWriteSheet: View {
     private func fail(_ text: String?) {
         phase = .failed
         message = text
+    }
+}
+
+/// What the app and the module said during this coding sheet (every command, reply and refusal), shareable,
+/// so a failing feature can be diagnosed.
+private struct CodingLogSection: View {
+    @ObservedObject var adapter: Adapter
+    let from: Int
+
+    private var lines: [String] { from < adapter.log.count ? Array(adapter.log[from...]) : [] }
+
+    var body: some View {
+        if !lines.isEmpty {
+            Section {
+                Text(verbatim: lines.suffix(120).joined(separator: "\n"))
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+            } header: {
+                HStack {
+                    Text("Kodlama günlüğü")
+                    Spacer()
+                    ShareLink(item: lines.joined(separator: "\n")) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel(Text("Paylaş"))
+                }
+            }
+        }
     }
 }
