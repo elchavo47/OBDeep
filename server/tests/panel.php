@@ -344,7 +344,8 @@ check(($r['ok'] ?? false) && str_contains((string)$r['message'], '3.0.1'), 'upda
 check((json_decode($b, true)['version'] ?? '') === '3.0.1', 'new version live');
 check(is_file("$site/storage/hub/backups/" . (scandir("$site/storage/hub/backups")[2] ?? 'x')), 'code backup kept');
 
-$serverLog = (string)@file_get_contents($log);
+// PHP'nin kendi başlangıç uyarıları (ör. CI'daki JIT/kapsama eklentisi: "in Unknown on line 0") koddan değil.
+$serverLog = (string)preg_replace('/^.*in Unknown on line 0.*$/m', '', (string)@file_get_contents($log));
 check(!preg_match('/PHP (Fatal|Warning|Parse)/', $serverLog), 'no PHP warnings in the server log' . (preg_match('/PHP (Fatal|Warning|Parse)[^\n]*/', $serverLog, $wm) ? ': ' . $wm[0] : ''));
 $errs = pdo()->query("SELECT level, message, file, line FROM error_groups WHERE level <> 'Test'")->fetchAll();
 check(!$errs, 'no server errors recorded' . ($errs ? ': ' . json_encode(array_slice($errs, 0, 3), JSON_UNESCAPED_UNICODE) : ''));
