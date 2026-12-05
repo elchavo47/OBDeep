@@ -6,7 +6,7 @@ import Network
 struct AdapterChoice: Identifiable {
     let id: UUID
     var name: String
-    /// True when the name came from the adapter's own advertisement (not a placeholder or iOS's cached name).
+    /// True when the name is the device's own GAP name rather than an advertised alias or a placeholder.
     var advertisedName = false
     /// Last advertised signal strength in dBm; nil when CoreBluetooth reports it as unavailable (127).
     var rssi: Int?
@@ -107,16 +107,17 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let advertised = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         let local = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cached = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true
+        let device = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
         let knownService = advertised.contains { uuid in Self.known.contains { $0.service == uuid } }
+        // Same order as otosinyal (flutter_blue_plus platformName first): the device's own GAP name ("IOS-Vlink")
+        // is what users know the adapter by; some adapters advertise another name ("Pocket Link …") alongside.
+        let name = [device, local].compactMap { $0 }.first { !$0.isEmpty } ?? (knownService ? "OBD-II BLE" : nil)
         let strength = RSSI.intValue == 127 ? nil : RSSI.intValue
 
         if let index = choices.firstIndex(where: { $0.id == peripheral.identifier }) {
-            // The first packet often lacks the name (it arrives in the scan response): take the adapter's own
-            // advertised name as soon as it shows up, so the list never sticks to iOS's stale cached name.
-            if let local, !local.isEmpty, local != choices[index].name {
-                choices[index].name = local
+            // The GAP name can arrive after the first packet: switch to it once it is known.
+            if let device, !device.isEmpty, device != choices[index].name {
+                choices[index].name = device
                 choices[index].advertisedName = true
                 sortChoices()
                 return
@@ -128,29 +129,18 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
             choices[index].seen = Date()
             return
         }
-
-        let name: String
-        let fromAdvert: Bool
-        if let local, !local.isEmpty { name = local; fromAdvert = true }
-        else if let cached, !cached.isEmpty { name = cached; fromAdvert = false }
-        else if knownService { name = "OBD-II BLE"; fromAdvert = false }
-        else if connectable {
-            // Unnamed clones are still listed (last), so an adapter that hides its name can be picked.
-            name = String(localized: "Adsız BLE cihazı") + " · " + String(peripheral.identifier.uuidString.suffix(4))
-            fromAdvert = false
-        } else { return }
+        // Nameless devices are skipped (as in otosinyal) unless they advertise a known ELM serial service.
+        guard let name else { return }
         found[peripheral.identifier] = peripheral
-        choices.append(.init(id: peripheral.identifier, name: name, advertisedName: fromAdvert, rssi: strength))
+        choices.append(.init(id: peripheral.identifier, name: name, advertisedName: device?.isEmpty == false, rssi: strength))
         sortChoices()
     }
 
-    /// Likely OBD adapters first, then named devices, then by signal.
+    /// Likely OBD adapters first, then by signal.
     private func sortChoices() {
         choices.sort { lhs, rhs in
             let a = Self.looksOBD(lhs.name), b = Self.looksOBD(rhs.name)
             if a != b { return a }
-            let an = !lhs.name.hasPrefix(String(localized: "Adsız BLE cihazı")), bn = !rhs.name.hasPrefix(String(localized: "Adsız BLE cihazı"))
-            if an != bn { return an }
             return (lhs.rssi ?? -127) > (rhs.rssi ?? -127)
         }
     }
@@ -158,22 +148,36 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     private static func looksOBD(_ name: String) -> Bool {
         let n = name.uppercased()
         return ["OBD", "ELM", "VLINK", "V-LINK", "VGATE", "ICAR", "KONNWEI", "KW9", "VEEPEAK", "CARISTA", "IOS-VLINK", "ANDROID-VLINK",
-                "STN", "LINK", "KIWI", "BAFX", "THINKCAR", "ANCEL", "TOPDON", "AUTEL", "LAUNCH", "SCAN", "CAR", "DIAG"].contains { n.contains($0) }
+                "STN", "LINK", "POCKET", "KIWI", "BAFX", "THINKCAR", "ANCEL", "TOPDON", "AUTEL", "LAUNCH", "SCAN", "CAR", "DIAG"].contains { n.contains($0) }
     }
 
     func openBLE(_ id: UUID) async throws {
         guard central.state == .poweredOn else { throw OBDError.unsupported }
         // A device iOS already knows can be reconnected even if this scan hasn't seen it.
         guard let device = found[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first else { throw OBDError.unsupported }
-        close()
         stopScan()
-        try await withCheckedThrowingContinuation { continuation in
-            opening = continuation
-            peripheral = device
-            device.delegate = self
-            central.connect(device)
-            armTimeout(seconds: 35) // connect + discovery + probing up to a few candidate channels
+        // Like otosinyal: clones often drop the first GATT attempt, so try up to three times, 2 s apart.
+        var lastError: Error = OBDError.disconnected
+        for attempt in 1...3 {
+            close()
+            if attempt > 1 { try await Task.sleep(nanoseconds: 2_000_000_000) }
+            do {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    opening = continuation
+                    peripheral = device
+                    device.delegate = self
+                    central.connect(device)
+                    armTimeout(seconds: 35) // connect + discovery + probing up to a few candidate channels
+                }
+                return
+            } catch {
+                lastError = error
+                // A cancelled connect (user tapped "Kes", or a new target) must not be retried.
+                if error is CancellationError || Task.isCancelled { throw error }
+            }
         }
+        close()
+        throw lastError
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
