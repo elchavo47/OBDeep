@@ -123,8 +123,10 @@ extension Session {
         guard bytes.count > 7 else { return try await adapter.command(command, seconds: 8) }
         let want = Array(bytes.dropFirst(3)) // data after 2E + 2-byte DID, for read-back verification
         let ok = "6E " + String(format: "%02X %02X", bytes[1], bytes[2]) // synthetic positive when read-back confirms
-        // 1) STPX — only when STN is proven (STI) and the firmware hasn't already rejected STPX this connection.
-        if isSTN && !stpxUnsupported {
+        adapter.note("adaptör: STI=\(stiReply.isEmpty ? "yanıt yok" : stiReply) · STN=\(isSTN)")
+        // 1) STPX — tried on any adapter until its firmware rejects it ("?"). STI naming varies between clones, so the
+        // STPX reply itself is the real capability check, not the STI string.
+        if !stpxUnsupported {
             adapter.note("yazma yolu: STPX (STN donanım segmentasyonu)")
             let hex = bytes.map { String(format: "%02X", $0) }.joined()
             // STPX runs under the session's standard config (it segments in firmware); we do not force ATCAF0/ATFCSM0.

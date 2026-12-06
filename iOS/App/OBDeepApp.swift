@@ -43,7 +43,7 @@ struct SplashView: View {
             Color.black
             Image("SplashLogo")
                 .resizable()
-                .scaledToFill()
+                .scaledToFit()
                 .opacity(breathe ? 1 : 0.82)
                 .scaleEffect(breathe ? 1.02 : 1.0)
         }

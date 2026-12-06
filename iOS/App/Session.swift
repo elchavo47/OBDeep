@@ -50,7 +50,8 @@ final class Session: ObservableObject {
     var foreground = true
     var didCheckLaunchConnection = false
     var isSTN = false // adapter answers STI → STN-based, can segment long ISO-TP writes in hardware (STPX)
-    var stpxUnsupported = false // set when an STN adapter's firmware rejects STPX ("?"), so we stop trying it
+    var stpxUnsupported = false // set when an adapter's firmware rejects STPX ("?"), so we stop trying it
+    var stiReply = "" // raw STI reply, kept for the coding log so the adapter type is visible in the field
     enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
 
     init() {
@@ -213,6 +214,7 @@ final class Session: ObservableObject {
         // STN-based adapters (OBDLink and many Vgate units) answer STI with a firmware version; plain ELM clones
         // reply "?". STN can segment a long ISO-TP write in hardware (STPX) where ELM firmware returns ERR75.
         let sti = (try? await adapter.command("STI", seconds: 3)) ?? ""
+        stiReply = sti.trimmingCharacters(in: .whitespacesAndNewlines)
         isSTN = !sti.contains("?") && sti.uppercased().contains("STN")
         stpxUnsupported = false // re-probed per connection; STPX capability is confirmed on first use, not assumed
         try check(token)
