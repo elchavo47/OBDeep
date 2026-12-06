@@ -19,6 +19,11 @@ First Frame before returning `ERR75`; immediately starting a manual transfer can
 the ECU's abandoned request. The sequence-error retry now goes `10 01` → `10 03` to clear that state, unlocks again,
 and skips the known-broken native path so the retry's first `2E` is the manual ISO-TP transfer.
 
+The write sheet also has three explicit on-car diagnostic buttons in addition to the unchanged automatic button:
+native ELM with read-before-login, manual ISO-TP with read-before-login, and manual ISO-TP from a clean session with
+no DID read between session entry and security/write. They call `codingWriteTest`, never alter the automatic route,
+and stamp the selected mode into the coding log so field results can be compared without guessing.
+
 `codingWrite` re-reads the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often
 transient on multi-frame), retries once from a fresh extended session — the pattern CarCoding uses
 (`writeDidRetry`). All UDS NRCs have Turkish text in `UDS.reason`.

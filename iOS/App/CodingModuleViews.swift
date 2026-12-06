@@ -209,6 +209,25 @@ struct FeatureWriteSheet: View {
                             }
                         }.font(.caption)
                     }
+                    Section {
+                        Button { Task { await writeTest(.nativeReadFirst) } } label: {
+                            Label("Native ELM ile yaz", systemImage: "cpu")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Button { Task { await writeTest(.manualReadFirst) } } label: {
+                            Label("Manuel ISO-TP · Okuma önce", systemImage: "point.3.connected.trianglepath.dotted")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Button { Task { await writeTest(.manualDirect) } } label: {
+                            Label("Manuel ISO-TP · Temiz direkt", systemImage: "bolt.horizontal.fill")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } header: {
+                        Text("Test yazma modları")
+                    } footer: {
+                        Text("Bunlar otomatik yöntemi değiştirmez. Her düğme sabit bir oturum ve taşıma sırası dener; sonucu Kodlama günlüğünden karşılaştırabilirsin.")
+                    }
+                    .disabled(choice.isEmpty || !loginValid)
                 case .working:
                     statusRow("Yazılıyor ve doğrulanıyor…", spinning: true)
                 case .done:
@@ -321,6 +340,36 @@ struct FeatureWriteSheet: View {
             if state == "verified" { phase = .done; message = "Yazıldı ve doğrulandı." }
             else { phase = .failed; message = "Yazma doğrulanamadı (durum: \(state)). Değer beklenen gibi değil." }
         } catch { fail(error.localizedDescription) }
+    }
+
+    /// Diagnostic buttons use their own fixed route. The normal `write()` method above remains the production
+    /// automatic path; keeping the two separate makes the on-car comparison honest and easy to remove later.
+    private func writeTest(_ mode: Session.CodingWriteTestMode) async {
+        guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
+        guard let did = feature.did else { fail("Tanım eksik."); return }
+        phase = .working
+        app.adapter.note("SEÇİLEN TEST: \(mode.logName)")
+        do {
+            let id = await app.codingIdentity(module: module)
+            let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
+                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
+                                                      part: id?.part, dataset: id?.dataset)
+            let observed = try await app.codingWriteTest(module: module, command: plan.command, did: did,
+                                                         login: loginValue, mode: mode)
+            let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            lastOperation = plan.operation
+            current = observed
+            if state == "verified" {
+                phase = .done
+                message = "\(mode.logName) ile yazıldı ve doğrulandı."
+            } else {
+                phase = .failed
+                message = "\(mode.logName) sonucu doğrulanamadı (durum: \(state))."
+            }
+        } catch {
+            app.adapter.note("TEST SONUCU: başarısız · \(error.localizedDescription)")
+            fail(error.localizedDescription)
+        }
     }
 
     private func restore() async {

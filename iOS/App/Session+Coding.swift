@@ -5,6 +5,22 @@ import UIKit
 extension Session {
     // MARK: Coding write (car side)
 
+    /// Explicit transport/session combinations exposed only by the coding test buttons. The normal write button
+    /// keeps using `codingWrite` and its automatic recovery path unchanged.
+    enum CodingWriteTestMode: String {
+        case nativeReadFirst
+        case manualReadFirst
+        case manualDirect
+
+        var logName: String {
+            switch self {
+            case .nativeReadFirst: return "Native ELM · okuma → login → 2E"
+            case .manualReadFirst: return "Manuel ISO-TP · okuma → login → 2E"
+            case .manualDirect: return "Manuel ISO-TP · temiz oturum → login → 2E"
+            }
+        }
+    }
+
     struct CodingConditions {
         let speed: Int
         let rpm: Int
@@ -115,6 +131,49 @@ extension Session {
                 throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
             }
             _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected(reason)
+            let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
+            return try UDS.payload(back, service: 0x62, did: did)
+        }
+    }
+
+    /// Runs one deliberately fixed write route so an adapter/ECU combination can be diagnosed on the car. This is
+    /// separate from `codingWrite`: the normal automatic button and its fallback/retry behaviour stay untouched.
+    /// Every test starts from default session, enters extended session and then follows exactly the selected order.
+    func codingWriteTest(module: CodingModule, command: String, did: String, login: UInt32? = nil,
+                         mode: CodingWriteTestMode) async throws -> [UInt8] {
+        try await codingSession(module: module) {
+            self.adapter.note("TEST YAZMA MODU: \(mode.logName)")
+            _ = try? await self.adapter.command("10 01", seconds: 3)
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            _ = try? await self.adapter.command("10 03", seconds: 3)
+
+            switch mode {
+            case .nativeReadFirst, .manualReadFirst:
+                self.adapter.note("Test sırası: DID oku → güvenlik → yaz")
+                _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
+            case .manualDirect:
+                self.adapter.note("Test sırası: güvenlik → doğrudan yaz (arada DID okuma yok)")
+            }
+
+            if let login { _ = try await self.securityLogin(code: login) }
+
+            let reply: String
+            switch mode {
+            case .nativeReadFirst:
+                self.adapter.note("TEST taşıma: yalnız Native ELM firmware")
+                reply = try await self.adapter.command(command, seconds: 10)
+            case .manualReadFirst, .manualDirect:
+                let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
+                self.adapter.note("TEST taşıma: yalnız Manuel ISO-TP")
+                reply = try await self.sendManualMultiFrame(bytes)
+            }
+
+            let up = reply.uppercased()
+            if reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || up.contains("ERR") ||
+                up.contains("BUFFER") || up.contains("?") {
+                throw CodingAccessError.slowAdapter
+            }
+            _ = try UDS.payload(reply, service: 0x6E, did: did)
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
         }
