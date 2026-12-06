@@ -158,19 +158,10 @@ struct AccountCard: View {
 
     private func avatar(_ theme: Palette) -> some View {
         Text(verbatim: initials)
-            .font(.system(size: 19, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: 52, height: 52)
-            .background(theme.hero, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .overlay(alignment: .bottomTrailing) {
-                if account.premium {
-                    Image(systemName: "crown.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 20, height: 20).background(theme.amber, in: Circle())
-                        .overlay(Circle().strokeBorder(theme.panel, lineWidth: 2))
-                        .offset(x: 5, y: 5)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
+            .font(.system(size: 18, weight: .semibold, design: .rounded))
+            .foregroundStyle(theme.accent)
+            .frame(width: 48, height: 48)
+            .background(theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -233,12 +224,14 @@ struct AccountCard: View {
                 if let limit = account.maxDevices, limit > 0 {
                     Text(verbatim: "\(account.devicesUsed) / \(limit)").font(.subheadline.weight(.semibold)).monospacedDigit()
                         .contentTransition(.numericText())
-                    HStack(spacing: 4) {
-                        ForEach(0..<min(limit, 10), id: \.self) { index in
-                            Capsule().fill(index < account.devicesUsed ? (account.devicesUsed >= limit ? theme.amber : theme.accent) : theme.border)
-                                .frame(height: 5)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(theme.border)
+                        GeometryReader { geo in
+                            Capsule().fill(account.devicesUsed >= limit ? theme.amber : theme.accent)
+                                .frame(width: max(5, geo.size.width * min(1, Double(account.devicesUsed) / Double(limit))))
                         }
                     }
+                    .frame(height: 5)
                 } else {
                     Text(verbatim: "—").font(.subheadline.weight(.semibold))
                 }
