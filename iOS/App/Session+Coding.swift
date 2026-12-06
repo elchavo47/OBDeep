@@ -88,7 +88,14 @@ extension Session {
             // first service the ECU sees after SecurityAccess. On a sequence error retry once, but only after
             // confirming the value didn't already land.
             for attempt in 0..<2 {
-                if attempt > 0 { _ = try? await self.adapter.command("10 03", seconds: 3) }
+                if attempt > 0 {
+                    // Re-sending 10 03 while already in extended session does not necessarily clear an aborted
+                    // multi-frame request. Go through default session so the ECU drops the old transport/security
+                    // state, then unlock again below. This makes the retry genuinely fresh.
+                    _ = try? await self.adapter.command("10 01", seconds: 3)
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    _ = try? await self.adapter.command("10 03", seconds: 3)
+                }
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
                 if let login { loginOffered = try await self.securityLogin(code: login) }
                 reply = try await self.sendCodingWrite(command, did: did)
@@ -147,15 +154,27 @@ extension Session {
                 adapter.note("STPX yanıtı belirsiz, değer yazılmamış → Native ELM deneniyor")
             }
         }
-        // 2) Native ELM firmware segmentation.
-        adapter.note("yazma yolu: Native ELM firmware")
-        let native = ((try? await adapter.command(command, seconds: 10)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        adapter.note("Native yanıt: \(native.isEmpty ? "yanıt yok" : native)")
-        if Self.ecuAnswered(native) { return native }
-        // Only read back when native was genuinely ambiguous; on a clear adapter failure (ERR/BUFFER/?/silence) the
-        // ECU never saw it, so skip the read and go straight to manual — that keeps the 2E first after the unlock.
-        let nativeFailed = native.isEmpty || native.uppercased().contains("ERR") || native.uppercased().contains("BUFFER") || native.contains("?")
-        if !nativeFailed, await writeLanded(did: did, want: want) { adapter.note("Native belirsiz ama read-back eşleşti → yazıldı"); return ok }
+        // 2) Native ELM firmware segmentation. Once this connection returns a clear firmware failure for a long
+        // request, do not poison every retry with the same partial transfer. The first manual attempt may still
+        // receive 7F 2E 24 from that abandoned transfer; codingWrite then starts a genuinely fresh session and,
+        // because this flag is now set, retries directly through manual ISO-TP.
+        if !nativeLongWriteUnsupported {
+            adapter.note("yazma yolu: Native ELM firmware")
+            let native = ((try? await adapter.command(command, seconds: 10)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            adapter.note("Native yanıt: \(native.isEmpty ? "yanıt yok" : native)")
+            if Self.ecuAnswered(native) { return native }
+            let up = native.uppercased()
+            let nativeFailed = native.isEmpty || up.contains("ERR") || up.contains("BUFFER") || native.contains("?")
+            if nativeFailed {
+                nativeLongWriteUnsupported = true
+                adapter.note("Native uzun yazma bu bağlantıda devre dışı; sonraki deneme doğrudan Manuel ISO-TP")
+            } else if await writeLanded(did: did, want: want) {
+                adapter.note("Native belirsiz ama read-back eşleşti → yazıldı")
+                return ok
+            }
+        } else {
+            adapter.note("yazma yolu: Native ELM atlandı (bu bağlantıda daha önce başarısız)")
+        }
         // 3) By-hand ISO-TP.
         adapter.note("yazma yolu: Manuel ISO-TP")
         return try await sendManualMultiFrame(bytes)

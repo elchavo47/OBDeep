@@ -14,6 +14,11 @@ it itself (`ATCAF0`+`ATFCSM0`, consecutive frames back to back with `ATR0` so th
 inter-frame window, honouring the flow control's CTS/BS/overflow). An adapter-side error on both paths →
 `CodingAccessError.slowAdapter`; an ECU reply (6E / 7F 2E xx) is never blamed on the adapter.
 
+A clear native long-write firmware failure is cached for the current adapter connection. Some ELM clones send the
+First Frame before returning `ERR75`; immediately starting a manual transfer can therefore receive `7F 2E 24` from
+the ECU's abandoned request. The sequence-error retry now goes `10 01` → `10 03` to clear that state, unlocks again,
+and skips the known-broken native path so the retry's first `2E` is the manual ISO-TP transfer.
+
 `codingWrite` re-reads the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often
 transient on multi-frame), retries once from a fresh extended session — the pattern CarCoding uses
 (`writeDidRetry`). All UDS NRCs have Turkish text in `UDS.reason`.

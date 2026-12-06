@@ -51,6 +51,10 @@ final class Session: ObservableObject {
     var didCheckLaunchConnection = false
     var isSTN = false // adapter answers STI → STN-based, can segment long ISO-TP writes in hardware (STPX)
     var stpxUnsupported = false // set when an adapter's firmware rejects STPX ("?"), so we stop trying it
+    /// Set after the adapter returns a clear firmware error (ERRxx/BUFFER/?) for a long request. Retrying the
+    /// same native path can leave another incomplete ISO-TP transfer in the ECU and make the manual fallback end
+    /// in 7F 2E 24. Keep the capability result for this adapter connection and go straight to manual ISO-TP.
+    var nativeLongWriteUnsupported = false
     var stiReply = "" // raw STI reply, kept for the coding log so the adapter type is visible in the field
     enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
 
@@ -201,6 +205,7 @@ final class Session: ObservableObject {
     /// protocols one by one for clones whose ATSP0 search is broken. Headers stay off (ATH0): our decoder reads
     /// header-less replies.
     func handshake(_ token: UUID) async throws {
+        nativeLongWriteUnsupported = false
         let reset = (try? await adapter.command("ATZ", seconds: 7)) ?? ""
         try check(token)
         guard !reset.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !reset.contains("?") else { throw OBDError.timeout }
@@ -295,6 +300,7 @@ final class Session: ObservableObject {
         voltage = nil
         report = nil
         protocolID = ""
+        nativeLongWriteUnsupported = false
         target = nil
     }
 
