@@ -371,7 +371,16 @@ extension Session {
         }
         codingActive = true
         defer { codingActive = false }
-        poller?.cancel()
+        // Cancelling the polling Task does not instantly cancel an Adapter.command that is already waiting for
+        // the ELM prompt. Starting ATSH/ATCRA before that command has drained produces the intermittent
+        // "adaptör şu an başka bir işlem yapıyor" error. Claim the poller, cancel it, and wait until its pending
+        // command has returned (normally a few milliseconds; at worst its command timeout) before touching ELM.
+        let previousPoller = poller
+        poller = nil
+        previousPoller?.cancel()
+        await previousPoller?.value
+        try Task.checkCancellation()
+        guard connected else { throw OBDError.disconnected }
         adapter.recording = true
         adapter.note("— Modül \(module.name) · adres \(address)→\(module.response ?? "?")")
         defer {

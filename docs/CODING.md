@@ -24,6 +24,16 @@ native ELM with read-before-login, manual ISO-TP with read-before-login, and man
 no DID read between session entry and security/write. They call `codingWriteTest`, never alter the automatic route,
 and stamp the selected mode into the coding log so field results can be compared without guessing.
 
+Before any coding session, the app now cancels **and awaits** the live PID poller. Task cancellation alone does not
+release an `Adapter.command` that is already waiting for the ELM prompt; racing the first `ATSH` against that pending
+command caused the intermittent "adapter is busy" failure. The write actions also reject a second Task created by a
+fast double tap while the ready form is transitioning to its progress state.
+
+Each coding sheet clears the shared transcript and starts a dedicated debug session at index zero. The adapter keeps
+2,000 lines so a long identity/security/ISO-TP attempt cannot rotate underneath the viewer. A full-screen live log
+provides horizontal and vertical scrolling, colour-coded TX/RX/errors, tail following, text selection, copy-all and
+share; the compact form row and navigation-bar button keep it reachable in ready, working, success and error states.
+
 `codingWrite` re-reads the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often
 transient on multi-frame), retries once from a fresh extended session — the pattern CarCoding uses
 (`writeDidRetry`). All UDS NRCs have Turkish text in `UDS.reason`.

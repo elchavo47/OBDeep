@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Feature list of one module. Writable features open a sheet that reads the current value from the car,
 /// sends the server-computed write, verifies the re-read, and can restore the original.
@@ -122,6 +123,7 @@ struct FeatureWriteSheet: View {
     @State private var message: String?
     @State private var loginCode = ""
     @State private var logStart: Int?
+    @State private var showLog = false
     var theme: Palette { Palette(night: scheme == .dark) }
 
     enum Phase { case reading, ready, working, done, failed }
@@ -243,12 +245,23 @@ struct FeatureWriteSheet: View {
                         }.buttonStyle(.bordered).controlSize(.large)
                     }
                 }
-                if let logStart { CodingLogSection(adapter: app.adapter, from: logStart) }
+                if let logStart {
+                    CodingLogSection(adapter: app.adapter, from: logStart) { showLog = true }
+                }
             }
             .navigationTitle("Kodlama")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showLog = true } label: { Image(systemName: "doc.text.magnifyingglass") }
+                        .accessibilityLabel(Text("Debug günlüğünü aç"))
+                }
+            }
             .task { await start() }
+        }
+        .fullScreenCover(isPresented: $showLog) {
+            CodingLogViewer(adapter: app.adapter, from: logStart ?? 0, module: module.name, feature: feature.label)
         }
     }
 
@@ -305,7 +318,13 @@ struct FeatureWriteSheet: View {
     }
 
     private func start() async {
-        if logStart == nil { logStart = app.adapter.log.count }
+        if logStart == nil {
+            // The shared adapter log is capped. Starting at its old count after it rotated meant the coding sheet
+            // could point past the end forever and display nothing. A coding sheet owns a fresh, stable transcript.
+            app.adapter.clearLog()
+            logStart = 0
+            app.adapter.note("DEBUG BAŞLADI · modül=\(module.name) · özellik=\(feature.label)")
+        }
         phase = .reading
         message = nil
         if loginCode.isEmpty, let known = module.login { loginCode = known }
@@ -325,6 +344,9 @@ struct FeatureWriteSheet: View {
     }
 
     private func write() async {
+        // A fast double tap can enqueue two Tasks before SwiftUI replaces the ready form with the progress row.
+        // Only the first one may claim the adapter/coding operation.
+        guard case .ready = phase else { return }
         guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
         guard let did = feature.did else { fail("Tanım eksik."); return }
         phase = .working
@@ -345,6 +367,7 @@ struct FeatureWriteSheet: View {
     /// Diagnostic buttons use their own fixed route. The normal `write()` method above remains the production
     /// automatic path; keeping the two separate makes the on-car comparison honest and easy to remove later.
     private func writeTest(_ mode: Session.CodingWriteTestMode) async {
+        guard case .ready = phase else { return }
         guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
         guard let did = feature.did else { fail("Tanım eksik."); return }
         phase = .working
@@ -397,23 +420,139 @@ struct FeatureWriteSheet: View {
 private struct CodingLogSection: View {
     @ObservedObject var adapter: Adapter
     let from: Int
+    let open: () -> Void
 
     private var lines: [String] { from < adapter.log.count ? Array(adapter.log[from...]) : [] }
 
     var body: some View {
-        if !lines.isEmpty {
-            Section {
-                Text(verbatim: lines.suffix(120).joined(separator: "\n"))
-                    .font(.system(size: 11, design: .monospaced))
-                    .textSelection(.enabled)
-            } header: {
-                HStack {
-                    Text("Kodlama günlüğü")
+        Section {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.blue.opacity(0.14))
+                        Image(systemName: "terminal.fill").foregroundStyle(.blue)
+                    }
+                    .frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text("Debug günlüğünü aç").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            Circle().fill(.green).frame(width: 7, height: 7)
+                        }
+                        Text(lines.last ?? "Günlük hazırlanıyor…")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(verbatim: "\(lines.count)").font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+        } header: {
+            Text("Canlı teşhis")
+        } footer: {
+            Text("Tam ekran günlük canlı güncellenir; satırları seçebilir, tamamını kopyalayabilir veya paylaşabilirsin.")
+        }
+    }
+}
+
+/// Full-screen, live coding transcript. Keeping one line per row makes long ELM replies readable and selectable;
+/// horizontal scrolling preserves every byte instead of wrapping a frame into an ambiguous block.
+private struct CodingLogViewer: View {
+    @ObservedObject var adapter: Adapter
+    let from: Int
+    let module: String
+    let feature: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var followTail = true
+    @State private var copied = false
+
+    private var lines: [String] { from < adapter.log.count ? Array(adapter.log[from...]) : [] }
+    private var exportText: String {
+        (["OBDeep kodlama debug", "Modül: \(module)", "Özellik: \(feature)", "Satır: \(lines.count)", ""] + lines)
+            .joined(separator: "\n")
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Circle().fill(.green).frame(width: 8, height: 8)
+                    Text("Canlı").font(.caption.weight(.semibold))
+                    Text(verbatim: "\(lines.count) satır").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     Spacer()
-                    ShareLink(item: lines.joined(separator: "\n")) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel(Text("Paylaş"))
+                    Button { followTail.toggle() } label: {
+                        Label(followTail ? "Otomatik kaydırma açık" : "Otomatik kaydırma kapalı",
+                              systemImage: followTail ? "arrow.down.to.line.compact" : "pause.fill")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color(.secondarySystemBackground))
+
+                ScrollViewReader { proxy in
+                    ScrollView([.horizontal, .vertical]) {
+                        LazyVStack(alignment: .leading, spacing: 5) {
+                            if lines.isEmpty {
+                                Text("Günlük satırı bekleniyor…").foregroundStyle(.secondary)
+                            }
+                            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                Text(verbatim: line)
+                                    .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                    .foregroundStyle(tint(for: line))
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .id(index)
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .background(Color(.systemBackground))
+                    .onAppear { scrollToTail(proxy) }
+                    .onChange(of: lines.count) { _ in scrollToTail(proxy) }
+                }
+            }
+            .navigationTitle("Kodlama Debug")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        UIPasteboard.general.string = exportText
+                        copied = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_200_000_000)
+                            copied = false
+                        }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .accessibilityLabel(Text(copied ? "Kopyalandı" : "Tümünü kopyala"))
+                    ShareLink(item: exportText) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel(Text("Günlüğü paylaş"))
                 }
             }
         }
+    }
+
+    private func scrollToTail(_ proxy: ScrollViewProxy) {
+        guard followTail, let last = lines.indices.last else { return }
+        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last, anchor: .bottomLeading) }
+    }
+
+    private func tint(for line: String) -> Color {
+        let upper = line.uppercased()
+        if line.contains("✗") || upper.contains("ERR") || upper.contains("BAŞARISIZ") { return .red }
+        if upper.contains("7F") || upper.contains("UYARI") || upper.contains("ATLANDI") { return .orange }
+        if line.contains("→") { return .blue }
+        if line.contains("←") { return .green }
+        if upper.contains("TEST") || upper.contains("YAZMA YOLU") { return .purple }
+        return .primary
     }
 }

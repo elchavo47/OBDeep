@@ -86,7 +86,9 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     func note(_ line: String) {
         let stamp = Self.clock.string(from: Date())
         log.append(stamp + "  " + line)
-        if log.count > 400 { log.removeFirst(log.count - 400) }
+        // A full coding attempt (identity + session + security + multi-frame fallback) can be several hundred
+        // lines. Keep enough history for the dedicated debug viewer instead of rotating underneath its cursor.
+        if log.count > 2_000 { log.removeFirst(log.count - 2_000) }
     }
 
     func clearLog() { log.removeAll() }
