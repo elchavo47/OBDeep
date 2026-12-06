@@ -19,9 +19,12 @@ struct CodingScreen: View {
     @State private var searching = false
     private var theme: Palette { Palette(night: scheme == .dark) }
 
-    init(app: Session) {
+    let openSettings: () -> Void
+
+    init(app: Session, openSettings: @escaping () -> Void = {}) {
         self.app = app
         self.account = app.codingAccount
+        self.openSettings = openSettings
     }
 
     private var generation: String? { app.vehicle?.catalogID }
@@ -83,7 +86,6 @@ struct CodingScreen: View {
                 hero
                 if account.service == .offline { offlineNote }
                 if account.signedIn {
-                    AccountCard(account: account)
                     if !account.premium {
                         LockedCard(support: account.support)
                     } else if generation == nil {
@@ -92,7 +94,7 @@ struct CodingScreen: View {
                         moduleSection
                     }
                 } else {
-                    AuthCard(account: account)
+                    signInPrompt
                 }
             }
             .transition(.opacity)
@@ -167,6 +169,29 @@ struct CodingScreen: View {
                 Text("Aracını seç").font(.headline)
                 Text("Ayarlar → Araç Profili’nden aracını düzenleyip kasasını seç.").font(.subheadline).foregroundStyle(theme.muted)
             }
+        }.panel()
+    }
+
+    private var signInPrompt: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                IconTile(symbol: "person.crop.circle.badge.exclamationmark", color: theme.accent, size: 38)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Kodlama için giriş gerekli").font(.headline)
+                    Text("Hesabına Ayarlar sekmesinden giriş yap; girişten sonra kodlamaya buradan devam edebilirsin.")
+                        .font(.subheadline).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button(action: openSettings) {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape.fill")
+                    Text("Ayarlar’a git")
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, 13)
+                .background(theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }.panel()
     }
 

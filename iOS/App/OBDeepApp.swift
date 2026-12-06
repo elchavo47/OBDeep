@@ -172,7 +172,7 @@ struct MainView: View {
                         switch page {
                         case .home: Dashboard(app: app, pairing: $pairing)
                         case .diagnostics: DiagnosticsScreen(app: app)
-                        case .coding: CodingScreen(app: app)
+                        case .coding: CodingScreen(app: app, openSettings: { forward = true; withAnimation(motion ? .spring(response: 0.38, dampingFraction: 0.86) : nil) { page = .settings } })
                         case .settings: SettingsScreen(app: app, pairing: $pairing)
                         }
                     }

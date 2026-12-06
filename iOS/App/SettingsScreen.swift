@@ -13,17 +13,26 @@ private struct ChevronRow: View {
 
 struct SettingsScreen: View {
     @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
     @Binding var pairing: Bool
     @Environment(\.colorScheme) private var scheme
-    @State private var editor: Vehicle?
-    @State private var pendingDelete: Vehicle?
+    @Environment(\.scenePhase) private var phase
+    @State private var editor: Vehicle? = nil
+    @State private var pendingDelete: Vehicle? = nil
     @State private var filter = ""
     @State private var reset = false
     var theme: Palette { Palette(night: scheme == .dark) }
 
+    init(app: Session, pairing: Binding<Bool>) {
+        self.app = app
+        self._pairing = pairing
+        self.account = app.codingAccount
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Ayarlar").font(.largeTitle.bold()).tracking(-1)
+            accountSection
             profiles
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Bağlantı", symbol: "link", color: theme.cyan)
@@ -99,6 +108,20 @@ struct SettingsScreen: View {
         .confirmationDialog("Araç ve tarama geçmişi silinsin mi?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible, presenting: pendingDelete) { vehicle in
             Button("Aracı sil", role: .destructive) { app.deleteVehicle(vehicle); pendingDelete = nil }
         }
+    }
+
+    @ViewBuilder private var accountSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Hesap", symbol: "person.crop.circle", color: theme.accent)
+            if account.signedIn {
+                AccountCard(account: account)
+                if !account.premium { LockedCard(support: account.support) }
+            } else {
+                AuthCard(account: account)
+            }
+        }
+        .task { account.load(); await account.sync(force: true) }
+        .onChange(of: phase) { if $0 == .active { Task { await account.sync(force: true) } } }
     }
 
     private var profiles: some View {
