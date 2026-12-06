@@ -212,8 +212,12 @@ struct FeatureWriteSheet: View {
                         }.font(.caption)
                     }
                     Section {
-                        Button { Task { await writeTest(.nativeReadFirst) } } label: {
-                            Label("Native ELM ile yaz", systemImage: "cpu")
+                        Button { Task { await writeTest(.vagFingerprintSecure) } } label: {
+                            Label("VAG hazırlık · Login + F198/F199", systemImage: "wrench.and.screwdriver.fill")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Button { Task { await writeTest(.vagFingerprintNoLogin) } } label: {
+                            Label("VAG hazırlık · Loginsiz F199/F198", systemImage: "calendar.badge.clock")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         Button { Task { await writeTest(.manualReadFirst) } } label: {
@@ -227,7 +231,7 @@ struct FeatureWriteSheet: View {
                     } header: {
                         Text("Test yazma modları")
                     } footer: {
-                        Text("Bunlar otomatik yöntemi değiştirmez. Her düğme sabit bir oturum ve taşıma sırası dener; sonucu Kodlama günlüğünden karşılaştırabilirsin.")
+                        Text("Native ELM bu adaptörde ERR75 verdiği için gizlendi. VAG hazırlık modları hedef yazıdan önce tester kimliği (F198) ve tarih (F199) gönderir. Otomatik yöntem değişmedi.")
                     }
                     .disabled(choice.isEmpty || !loginValid)
                 case .working:

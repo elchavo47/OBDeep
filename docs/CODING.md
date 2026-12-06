@@ -34,6 +34,12 @@ Each coding sheet clears the shared transcript and starts a dedicated debug sess
 provides horizontal and vertical scrolling, colour-coded TX/RX/errors, tail following, text selection, copy-all and
 share; the compact form row and navigation-bar button keep it reachable in ready, working, success and error states.
 
+For MQB modules that return `7F 2E 24` after a correctly reassembled manual long-coding request, two explicit VAG
+fingerprint tests are available. One follows the protected engineering order `27` → `F198` tester ID → `F199` UTC
+BCD date → target `2E`; the other follows captured OBDeleven traffic `F199` → `F198` → target `2E` without a login.
+The tester ID is the stable six-byte ASCII value `OBDEEP`. Native ELM is hidden from the test UI after the field
+adapter proved it always returns `ERR75`; the unchanged automatic route still retains its capability detection.
+
 `codingWrite` re-reads the block in-session before the 2E and, on `7F 2E 24` (requestSequenceError, often
 transient on multi-frame), retries once from a fresh extended session — the pattern CarCoding uses
 (`writeDidRetry`). All UDS NRCs have Turkish text in `UDS.reason`.

@@ -7,16 +7,20 @@ extension Session {
 
     /// Explicit transport/session combinations exposed only by the coding test buttons. The normal write button
     /// keeps using `codingWrite` and its automatic recovery path unchanged.
-    enum CodingWriteTestMode: String {
+    enum CodingWriteTestMode: String, Equatable {
         case nativeReadFirst
         case manualReadFirst
         case manualDirect
+        case vagFingerprintSecure
+        case vagFingerprintNoLogin
 
         var logName: String {
             switch self {
             case .nativeReadFirst: return "Native ELM · okuma → login → 2E"
             case .manualReadFirst: return "Manuel ISO-TP · okuma → login → 2E"
             case .manualDirect: return "Manuel ISO-TP · temiz oturum → login → 2E"
+            case .vagFingerprintSecure: return "VAG hazırlık · login → F198 → F199 → 2E"
+            case .vagFingerprintNoLogin: return "VAG hazırlık · F199 → F198 → 2E (loginsiz)"
             }
         }
     }
@@ -153,16 +157,35 @@ extension Session {
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
             case .manualDirect:
                 self.adapter.note("Test sırası: güvenlik → doğrudan yaz (arada DID okuma yok)")
+            case .vagFingerprintSecure:
+                self.adapter.note("Test sırası: güvenlik → F198 tester kimliği → F199 tarih → yaz")
+            case .vagFingerprintNoLogin:
+                self.adapter.note("Test sırası: F199 tarih → F198 tester kimliği → yaz (27 güvenlik yok)")
             }
 
-            if let login { _ = try await self.securityLogin(code: login) }
+            if mode == .vagFingerprintNoLogin {
+                self.adapter.note("TEST güvenlik: 27 servisi atlandı")
+            } else if let login {
+                _ = try await self.securityLogin(code: login)
+            }
+
+            switch mode {
+            case .vagFingerprintSecure:
+                // ODIS engineering traces: unlock, then tester ID and date before the protected write.
+                try await self.sendVagCodingFingerprint(dateFirst: false)
+            case .vagFingerprintNoLogin:
+                // OBDeleven traffic on MQB modules: date, then tester ID, then the target coding/adaptation DID.
+                try await self.sendVagCodingFingerprint(dateFirst: true)
+            default:
+                break
+            }
 
             let reply: String
             switch mode {
             case .nativeReadFirst:
                 self.adapter.note("TEST taşıma: yalnız Native ELM firmware")
                 reply = try await self.adapter.command(command, seconds: 10)
-            case .manualReadFirst, .manualDirect:
+            case .manualReadFirst, .manualDirect, .vagFingerprintSecure, .vagFingerprintNoLogin:
                 let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
                 self.adapter.note("TEST taşıma: yalnız Manuel ISO-TP")
                 reply = try await self.sendManualMultiFrame(bytes)
@@ -176,6 +199,34 @@ extension Session {
             _ = try UDS.payload(reply, service: 0x6E, did: did)
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
+        }
+    }
+
+    /// VAG workshop fingerprint written before coding/adaptation by factory-style testers. F198 is the six-byte
+    /// tester identity and F199 is the UTC programming date (BCD YY MM DD). Both observed orders exist in field
+    /// traces, so the diagnostic buttons exercise them separately instead of guessing inside the automatic route.
+    private func sendVagCodingFingerprint(dateFirst: Bool) async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let parts = calendar.dateComponents([.year, .month, .day], from: Date())
+        func bcd(_ value: Int) -> UInt8 { UInt8(((value / 10) << 4) | (value % 10)) }
+        let date = [bcd((parts.year ?? 2000) % 100), bcd(parts.month ?? 1), bcd(parts.day ?? 1)]
+        let tester = Array("OBDEEP".utf8) // exactly six bytes, stable and identifiable in ECU history
+        let writes: [(did: String, bytes: [UInt8])] = dateFirst
+            ? [("F199", [0x2E, 0xF1, 0x99] + date), ("F198", [0x2E, 0xF1, 0x98] + tester)]
+            : [("F198", [0x2E, 0xF1, 0x98] + tester), ("F199", [0x2E, 0xF1, 0x99] + date)]
+
+        let order = writes.map(\.did).joined(separator: " → ")
+        self.adapter.note("VAG parmak izi: \(order) · tester=OBDEEP · tarih=\(UDS.hex(date))")
+        for write in writes {
+            let response: String
+            if write.bytes.count > 7 {
+                response = try await self.sendManualMultiFrame(write.bytes)
+            } else {
+                response = try await self.adapter.command(UDS.request(write.bytes), seconds: 8)
+            }
+            _ = try UDS.payload(response, service: 0x6E, did: write.did)
+            self.adapter.note("VAG parmak izi \(write.did): kabul edildi")
         }
     }
 
