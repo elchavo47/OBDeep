@@ -387,7 +387,7 @@ struct CodingScreen: View {
 
 
 /// Signed in without premium.
-private struct LockedCard: View {
+struct LockedCard: View {
     let support: String
     @Environment(\.colorScheme) private var scheme
 
