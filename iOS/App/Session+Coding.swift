@@ -83,13 +83,14 @@ extension Session {
             var loginOffered = true
             var reply = ""
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
-            // A multi-frame write can draw 7F 2E 24 (requestSequenceError) transiently; the module also wants the
-            // block read in-session before the write. So: security, re-read the block, write — and on a sequence
-            // error retry once from a fresh extended session, but only after confirming the value didn't already land.
+            // The module wants the block read in-session, but the read must come BEFORE unlocking: a read between
+            // 27 04 and the 2E can draw 7F 2E 24 (requestSequenceError). So: read, security, write — the 2E is the
+            // first service the ECU sees after SecurityAccess. On a sequence error retry once, but only after
+            // confirming the value didn't already land.
             for attempt in 0..<2 {
                 if attempt > 0 { _ = try? await self.adapter.command("10 03", seconds: 3) }
-                if let login { loginOffered = try await self.securityLogin(code: login) }
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
+                if let login { loginOffered = try await self.securityLogin(code: login) }
                 reply = try await self.sendCodingWrite(command, did: did)
                 // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
                 // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
@@ -151,7 +152,10 @@ extension Session {
         let native = ((try? await adapter.command(command, seconds: 10)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         adapter.note("Native yanıt: \(native.isEmpty ? "yanıt yok" : native)")
         if Self.ecuAnswered(native) { return native }
-        if await writeLanded(did: did, want: want) { adapter.note("Native belirsiz ama read-back eşleşti → yazıldı"); return ok }
+        // Only read back when native was genuinely ambiguous; on a clear adapter failure (ERR/BUFFER/?/silence) the
+        // ECU never saw it, so skip the read and go straight to manual — that keeps the 2E first after the unlock.
+        let nativeFailed = native.isEmpty || native.uppercased().contains("ERR") || native.uppercased().contains("BUFFER") || native.contains("?")
+        if !nativeFailed, await writeLanded(did: did, want: want) { adapter.note("Native belirsiz ama read-back eşleşti → yazıldı"); return ok }
         // 3) By-hand ISO-TP.
         adapter.note("yazma yolu: Manuel ISO-TP")
         return try await sendManualMultiFrame(bytes)

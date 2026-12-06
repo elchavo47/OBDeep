@@ -216,7 +216,7 @@ final class Session: ObservableObject {
         let sti = (try? await adapter.command("STI", seconds: 3)) ?? ""
         stiReply = sti.trimmingCharacters(in: .whitespacesAndNewlines)
         isSTN = !sti.contains("?") && sti.uppercased().contains("STN")
-        stpxUnsupported = false // re-probed per connection; STPX capability is confirmed on first use, not assumed
+        stpxUnsupported = sti.contains("?") || stiReply.isEmpty // a "?" to STI means a plain ELM clone: never try STPX
         try check(token)
         // A protocol chosen in settings is tried first, but never the only one: a wrong choice (e.g. J1850 on a
         // CAN car) must not make a working adapter look broken.
