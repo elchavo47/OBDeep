@@ -138,6 +138,7 @@ enum Page: String, CaseIterable, Identifiable {
 
 struct MainView: View {
     @ObservedObject var app: Session
+    @ObservedObject private var codingAccount: CodingAccount
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = Page.home
@@ -147,6 +148,11 @@ struct MainView: View {
     @Namespace private var tabs
     var theme: Palette { Palette(night: scheme == .dark) }
     private var motion: Bool { !reduceMotion && app.garage.preferences.animations }
+
+    init(app: Session) {
+        self.app = app
+        self._codingAccount = ObservedObject(wrappedValue: app.codingAccount)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -233,8 +239,23 @@ struct MainView: View {
                     .transition(.opacity).accessibilityHidden(true)
             }
         }
+        .alert("Güvenlik uyarısı", isPresented: Binding(
+            get: { codingAccount.notice == .securityLogout },
+            set: { presented in if !presented { showSecurityLogin() } }
+        )) {
+            Button("Tamam") { showSecurityLogin() }
+        } message: {
+            Text("Güvenlik nedeniyle hesabınızdan çıkış yapıldı")
+        }
         .task {
             withAnimation(reduceMotion || !app.garage.preferences.animations ? nil : .easeOut(duration: 0.3)) { revealed = true }
         }
+    }
+
+    private func showSecurityLogin() {
+        codingAccount.notice = nil
+        guard page != .settings else { return }
+        forward = true
+        withAnimation(motion ? .spring(response: 0.38, dampingFraction: 0.86) : nil) { page = .settings }
     }
 }

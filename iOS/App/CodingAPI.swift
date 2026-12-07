@@ -16,7 +16,7 @@ enum Server {
 
 enum ClientError: LocalizedError, Equatable {
     case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
-    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, deviceRevoked
+    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, securityLogout, deviceRevoked
     case registrationClosed, nameTaken, weakPassword, invalidName, rateLimited, upgradeRequired
     case invalidValue, unchanged, lengthMismatch, unverifiedProfile, notWritable, definitionInvalid
     case safetyModule, preconditions, codingConflict
@@ -36,6 +36,7 @@ enum ClientError: LocalizedError, Equatable {
         case .codingDisabled: return String(localized: "Kodlama şu an geçici olarak kapalı.")
         case .invalidCredentials: return String(localized: "Kullanıcı adı veya parola hatalı.")
         case .sessionEnded: return String(localized: "Oturumun sonlandırıldı. Lütfen tekrar giriş yap.")
+        case .securityLogout: return String(localized: "Güvenlik nedeniyle hesabınızdan çıkış yapıldı")
         case .deviceRevoked: return String(localized: "Bu cihazın hesaba erişimi kaldırıldı.")
         case .registrationClosed: return String(localized: "Yeni hesap oluşturma şu an kapalı.")
         case .nameTaken: return String(localized: "Bu kullanıcı adı alınmış. Başka bir ad dene.")
@@ -66,7 +67,7 @@ enum ClientError: LocalizedError, Equatable {
     /// Errors after which this device is no longer signed in.
     var endsSession: Bool {
         switch self {
-        case .credentials, .sessionEnded, .suspended, .deviceLimit, .deviceRevoked: return true
+        case .credentials, .sessionEnded, .securityLogout, .suspended, .deviceLimit, .deviceRevoked: return true
         default: return false
         }
     }
@@ -165,6 +166,14 @@ struct CodingAPI {
         guard let http = response as? HTTPURLResponse, data.count <= 4_000_000 else { throw ClientError.response }
         guard http.statusCode == 200 else {
             let reply = try? JSONDecoder().decode(ServerError.self, from: data)
+            let errorCode = reply?.error.lowercased() ?? ""
+            let serverMessage = reply?.message?.lowercased() ?? ""
+            let refreshReuseCodes: Set<String> = ["refresh_reuse", "refresh_token_reused", "refresh_reused", "token_reuse"]
+            if http.statusCode == 401,
+               refreshReuseCodes.contains(errorCode) || serverMessage.contains("ikinci kez kullan") ||
+               (serverMessage.contains("refresh") && serverMessage.contains("reuse")) {
+                throw ClientError.securityLogout
+            }
             switch (http.statusCode, reply?.error) {
             case (401, "invalid_credentials"): throw ClientError.invalidCredentials
             case (401, "session_revoked"): throw ClientError.sessionEnded
@@ -277,7 +286,7 @@ enum CodingService: Equatable {
 
 /// Why the app signed this device out; shown once on the sign-in card.
 enum AccountNotice: Equatable {
-    case deviceLimit, deviceRevoked, suspended, sessionEnded
+    case deviceLimit, deviceRevoked, suspended, sessionEnded, securityLogout
 
     var title: LocalizedStringKey {
         switch self {
@@ -285,6 +294,7 @@ enum AccountNotice: Equatable {
         case .deviceRevoked: return "Cihaz erişimi kaldırıldı"
         case .suspended: return "Hesap askıya alındı"
         case .sessionEnded: return "Oturum sonlandırıldı"
+        case .securityLogout: return "Güvenlik uyarısı"
         }
     }
 
@@ -294,6 +304,7 @@ enum AccountNotice: Equatable {
         case .deviceRevoked: return "Bu cihazın hesaba erişimi yönetici tarafından kaldırıldı."
         case .suspended: return "Hesabın şu an kullanılamıyor. Ayrıntılar için destekle iletişime geç."
         case .sessionEnded: return "Güvenliğin için oturumun kapatıldı. Devam etmek için tekrar giriş yap."
+        case .securityLogout: return "Güvenlik nedeniyle hesabınızdan çıkış yapıldı"
         }
     }
 
@@ -303,6 +314,7 @@ enum AccountNotice: Equatable {
         case .deviceRevoked: return "iphone.slash"
         case .suspended: return "hand.raised.fill"
         case .sessionEnded: return "lock.rotation"
+        case .securityLogout: return "exclamationmark.shield.fill"
         }
     }
 
@@ -312,6 +324,7 @@ enum AccountNotice: Equatable {
         case .deviceRevoked: self = .deviceRevoked
         case .suspended: self = .suspended
         case .sessionEnded: self = .sessionEnded
+        case .securityLogout: self = .securityLogout
         default: return nil
         }
     }

@@ -120,6 +120,9 @@ struct FeatureWriteSheet: View {
     @State private var current: [UInt8] = []
     @State private var choice = ""
     @State private var lastOperation: String?
+    @State private var localBackup: [UInt8]?
+    @State private var progressLabels: [String] = []
+    @State private var progressStep = 0
     @State private var message: String?
     @State private var loginCode = ""
     @State private var logStart: Int?
@@ -235,15 +238,21 @@ struct FeatureWriteSheet: View {
                     }
                     .disabled(choice.isEmpty || !loginValid)
                 case .working:
-                    statusRow("Yazılıyor ve doğrulanıyor…", spinning: true)
+                    codingProgress
                 case .done:
                     resultRow(message ?? "Yazıldı ve doğrulandı.", icon: "checkmark.seal.fill", tint: .green)
-                    if lastOperation != nil {
+                    if lastOperation != nil || localBackup != nil {
                         Section { Button("Eski değere geri dön") { Task { await restore() } } }
                     }
                 case .failed:
                     resultRow(message ?? "İşlem başarısız.", icon: "exclamationmark.triangle.fill", tint: .orange)
                     Section {
+                        if localBackup != nil {
+                            Button(role: .destructive) { Task { await restore() } } label: {
+                                Label("Test öncesi değeri geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
                         Button { Task { await start() } } label: {
                             Label("Tekrar dene", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                         }.buttonStyle(.bordered).controlSize(.large)
@@ -310,6 +319,26 @@ struct FeatureWriteSheet: View {
         }
     }
 
+    private var codingProgress: some View {
+        Section("İşlem adımları") {
+            ForEach(Array(progressLabels.enumerated()), id: \.offset) { index, label in
+                HStack(spacing: 12) {
+                    Group {
+                        if index < progressStep {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if index == progressStep {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "circle").foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 22)
+                    Text(verbatim: label).font(.subheadline)
+                }
+            }
+        }
+    }
+
     /// The current setting in plain words (the matching option's label), never the raw data block — the hex stays in
     /// the coding log for anyone who wants it.
     private var currentText: String {
@@ -337,6 +366,7 @@ struct FeatureWriteSheet: View {
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
         do {
             current = try await app.codingRead(module: module, read: read, did: did)
+            restoreLocalBackupState(did: did)
             if choice.isEmpty {
                 // Default to a value that is actually one of the offered options, so the picker shows a real
                 // selection and the server never rejects it. Only an on/off toggle can be seeded from the reading.
@@ -353,14 +383,22 @@ struct FeatureWriteSheet: View {
         guard case .ready = phase else { return }
         guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
         guard let did = feature.did else { fail("Tanım eksik."); return }
+        rememberLocalBackup(did: did)
+        beginProgress([
+            "Yazma planı güvenli sunucudan hazırlanıyor.",
+            "Modülün güvenlik oturumu açılıyor ve değer yazılıyor.",
+            "Yazılan değer araçtan doğrulanıyor."
+        ])
         phase = .working
         do {
             let id = await app.codingIdentity(module: module)
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
                                                       part: id?.part, dataset: id?.dataset)
+            advanceProgress(to: 1)
             let observed = try await app.codingWrite(module: module, command: plan.command, did: did,
                                                      login: loginValue, profile: plan.profile)
+            advanceProgress(to: 2)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             lastOperation = plan.operation
             current = observed
@@ -375,6 +413,12 @@ struct FeatureWriteSheet: View {
         guard case .ready = phase else { return }
         guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
         guard let did = feature.did else { fail("Tanım eksik."); return }
+        rememberLocalBackup(did: did)
+        beginProgress([
+            "Test yazma planı güvenli sunucudan hazırlanıyor.",
+            "Modülün güvenlik oturumu açılıyor ve değer yazılıyor.",
+            "Yazılan değer araçtan doğrulanıyor."
+        ])
         phase = .working
         app.adapter.note("SEÇİLEN TEST: \(mode.logName)")
         do {
@@ -382,8 +426,10 @@ struct FeatureWriteSheet: View {
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
                                                       part: id?.part, dataset: id?.dataset)
+            advanceProgress(to: 1)
             let observed = try await app.codingWriteTest(module: module, command: plan.command, did: did,
                                                          login: loginValue, mode: mode)
+            advanceProgress(to: 2)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             lastOperation = plan.operation
             current = observed
@@ -401,18 +447,89 @@ struct FeatureWriteSheet: View {
     }
 
     private func restore() async {
-        guard case .ok(let c) = app.codingReadiness(), let operation = lastOperation, let did = feature.did else { return }
+        guard case .ok(let c) = app.codingReadiness(), let did = feature.did else { return }
+        beginProgress([
+            "Yedek değer hazırlanıyor.",
+            "Modülün güvenlik oturumu açılıyor ve eski değer yazılıyor.",
+            "Geri yüklenen değer araçtan doğrulanıyor."
+        ])
         phase = .working
         do {
-            let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
-            let observed = try await app.codingWrite(module: module, command: plan.command, did: did,
+            let observed: [UInt8]
+            if let operation = lastOperation {
+                let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin,
+                                                            speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+                advanceProgress(to: 1)
+                observed = try await app.codingWrite(module: module, command: plan.command, did: did,
                                                      login: loginValue, profile: plan.profile)
-            _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+                advanceProgress(to: 2)
+                _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            } else if let backup = localBackup, let identifier = ELM.hex(did), identifier.count == 2 {
+                let request = UDS.request([0x2E] + identifier + backup)
+                app.adapter.note("YEREL GERİ YÜKLEME: DID \(did) · hedef=\(UDS.hex(backup))")
+                advanceProgress(to: 1)
+                observed = try await app.codingWriteTest(module: module, command: request, did: did,
+                                                         login: loginValue, mode: .vagFingerprintSecure)
+                advanceProgress(to: 2)
+                guard observed == backup else { throw OBDError.rejected("Geri okunan değer yedekle uyuşmuyor") }
+            } else {
+                throw OBDError.noData
+            }
             current = observed
             lastOperation = nil
+            clearLocalBackup(did: did)
             phase = .done
             message = "Eski değere dönüldü."
         } catch { fail(error.localizedDescription) }
+    }
+
+    /// Test routes used to lose their server operation when an older build mis-parsed a landed write as failure.
+    /// Keep the raw DID locally before every test so rollback never depends on the option list containing "Kapalı".
+    private func rememberLocalBackup(did: String) {
+        guard localBackup == nil, !current.isEmpty else { return }
+        localBackup = current
+        UserDefaults.standard.set(Data(current), forKey: localBackupKey(did: did))
+        app.adapter.note("YEREL YEDEK: DID \(did) · \(UDS.hex(current))")
+    }
+
+    private func restoreLocalBackupState(did: String) {
+        let key = localBackupKey(did: did)
+        if let data = UserDefaults.standard.data(forKey: key), !data.isEmpty {
+            let saved = [UInt8](data)
+            if saved == current { UserDefaults.standard.removeObject(forKey: key); localBackup = nil }
+            else { localBackup = saved }
+        }
+
+        // One-time recovery for the field write made by builds that did not persist test backups. It is deliberately
+        // gated by module, DID and the exact observed before/after blocks, so it cannot touch another BCM revision.
+        let changed = "2A29002C180F640000000000004C0000"
+        let original = "2A29002C180F64000000000000000000"
+        if localBackup == nil, module.name == "CENTRAL_ELECTRONICS_09", did.uppercased() == "0566",
+           UDS.hex(current) == changed, let bytes = ELM.hex(original) {
+            localBackup = bytes
+            UserDefaults.standard.set(Data(bytes), forKey: key)
+            app.adapter.note("YEREL YEDEK KURTARILDI: DID 0566 · saha günlüğündeki özgün değer")
+        }
+    }
+
+    private func clearLocalBackup(did: String) {
+        localBackup = nil
+        UserDefaults.standard.removeObject(forKey: localBackupKey(did: did))
+    }
+
+    private func localBackupKey(did: String) -> String {
+        "coding.backup.\(vin).\(module.id).\(did.uppercased())"
+    }
+
+    private func beginProgress(_ labels: [String]) {
+        progressLabels = labels
+        progressStep = 0
+        if let first = labels.first { app.adapter.note("İŞLEM • \(first)") }
+    }
+
+    private func advanceProgress(to step: Int) {
+        progressStep = min(max(step, 0), max(progressLabels.count - 1, 0))
+        if progressLabels.indices.contains(progressStep) { app.adapter.note("İŞLEM • \(progressLabels[progressStep])") }
     }
 
     private func fail(_ text: String?) {
