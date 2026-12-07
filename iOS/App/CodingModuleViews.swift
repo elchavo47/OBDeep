@@ -401,11 +401,13 @@ struct FeatureWriteSheet: View {
             "Yazılan değer araçtan doğrulanıyor."
         ])
         phase = .working
+        var operationID: String?
         do {
             let id = await app.codingIdentity(module: module)
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
                                                       part: id?.part, dataset: id?.dataset)
+            operationID = plan.operation
             advanceProgress(to: 1)
             let observed = try await app.codingWrite(module: module, command: plan.command, did: did,
                                                      login: loginValue, profile: plan.profile)
@@ -415,7 +417,12 @@ struct FeatureWriteSheet: View {
             current = observed
             if state == "verified" { phase = .done; message = "Yazıldı ve doğrulandı." }
             else { phase = .failed; message = "Yazma doğrulanamadı (durum: \(state)). Değer beklenen gibi değil." }
-        } catch { fail(error.localizedDescription) }
+        } catch {
+            // Report the outcome even on failure so the operation doesn't linger on the server as "prepared"
+            // (shown as "Bekliyor"); an unreported result is exactly why every code looked pending.
+            if let operationID { _ = try? await account.confirmWrite(operation: operationID, observed: nil) }
+            fail(error.localizedDescription)
+        }
     }
 
     /// Diagnostic buttons use their own fixed route. The normal `write()` method above remains the production
@@ -432,11 +439,13 @@ struct FeatureWriteSheet: View {
         ])
         phase = .working
         app.adapter.note("SEÇİLEN TEST: \(mode.logName)")
+        var operationID: String?
         do {
             let id = await app.codingIdentity(module: module)
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
                                                       part: id?.part, dataset: id?.dataset)
+            operationID = plan.operation
             advanceProgress(to: 1)
             let observed = try await app.codingWriteTest(module: module, command: plan.command, did: did,
                                                          login: loginValue, mode: mode)
@@ -452,6 +461,7 @@ struct FeatureWriteSheet: View {
                 message = "\(mode.logName) sonucu doğrulanamadı (durum: \(state))."
             }
         } catch {
+            if let operationID { _ = try? await account.confirmWrite(operation: operationID, observed: nil) }
             app.adapter.note("TEST SONUCU: başarısız · \(error.localizedDescription)")
             fail(error.localizedDescription)
         }
