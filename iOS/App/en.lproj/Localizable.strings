@@ -8,6 +8,8 @@
 "Kapat" = "Close";
 "Güvenlik uyarısı" = "Security alert";
 "Güvenlik nedeniyle hesabınızdan çıkış yapıldı" = "You were signed out for security reasons.";
+"Telefondaki yedeği geri yükle" = "Restore backup from this phone";
+"Bu VIN, ECU ve DID için yazmadan önce telefona kaydedilen ham değer geri yazılır ve araçtan yeniden okunarak doğrulanır." = "The raw value saved on this phone before writing is restored for this VIN, ECU and DID, then verified by reading it back from the vehicle.";
 "Canlı araç verileri" = "Live vehicle data";
 "OBD-II bağlantısı yok" = "OBD-II disconnected";
 "Adaptör hazırlanıyor" = "Initializing adapter";

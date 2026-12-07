@@ -8,6 +8,8 @@
 "Kapat" = "Kapat";
 "Güvenlik uyarısı" = "Güvenlik uyarısı";
 "Güvenlik nedeniyle hesabınızdan çıkış yapıldı" = "Güvenlik nedeniyle hesabınızdan çıkış yapıldı";
+"Telefondaki yedeği geri yükle" = "Telefondaki yedeği geri yükle";
+"Bu VIN, ECU ve DID için yazmadan önce telefona kaydedilen ham değer geri yazılır ve araçtan yeniden okunarak doğrulanır." = "Bu VIN, ECU ve DID için yazmadan önce telefona kaydedilen ham değer geri yazılır ve araçtan yeniden okunarak doğrulanır.";
 "Canlı araç verileri" = "Canlı araç verileri";
 "OBD-II bağlantısı yok" = "OBD-II bağlantısı yok";
 "Adaptör hazırlanıyor" = "Adaptör hazırlanıyor";

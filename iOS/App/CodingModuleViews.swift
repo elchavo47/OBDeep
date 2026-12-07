@@ -214,6 +214,17 @@ struct FeatureWriteSheet: View {
                             }
                         }.font(.caption)
                     }
+                    if localBackup != nil {
+                        Section {
+                            Button(role: .destructive) { Task { await restore() } } label: {
+                                Label("Telefondaki yedeği geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
+                                    .fontWeight(.semibold).frame(maxWidth: .infinity)
+                            }
+                            .disabled(!loginValid)
+                        } footer: {
+                            Text("Bu VIN, ECU ve DID için yazmadan önce telefona kaydedilen ham değer geri yazılır ve araçtan yeniden okunarak doğrulanır.")
+                        }
+                    }
                     Section {
                         Button { Task { await writeTest(.vagFingerprintSecure) } } label: {
                             Label("VAG hazırlık · Login + F198/F199", systemImage: "wrench.and.screwdriver.fill")
