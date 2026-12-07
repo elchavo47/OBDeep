@@ -364,6 +364,21 @@ enum UDS {
         return nil
     }
 
+    /// True when the reply holds a "response pending" frame (7F <service> 78): the ECU received the request and is
+    /// still working on it, so the real answer (6E or a different 7F) is still to come.
+    static func pending(_ raw: String, service: UInt8) -> Bool {
+        messages(raw).contains { $0.count >= 3 && $0[0] == 0x7F && $0[1] == service && $0[2] == 0x78 }
+    }
+
+    /// P2*_server_max in milliseconds from a positive extended-session reply (50 03 P2hi P2lo P2*hi P2*lo); the last
+    /// two bytes are in 10 ms units (e.g. 01 F4 → 500 → 5000 ms). Falls back to 5000 ms when the reply lacks it.
+    static func p2Star(_ raw: String) -> Int {
+        for bytes in messages(raw) where bytes.count >= 6 && bytes[0] == 0x50 {
+            return (Int(bytes[4]) << 8 | Int(bytes[5])) * 10
+        }
+        return 5000
+    }
+
     /// Data of a positive SecurityAccess (0x27) reply for `level`: the seed after "67 <level>", empty for a send-key reply.
     static func security(_ raw: String, level: UInt8) -> [UInt8]? {
         for bytes in messages(raw) where bytes.count >= 2 && bytes[0] == 0x67 && bytes[1] == level {

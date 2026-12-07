@@ -106,6 +106,7 @@ extension Session {
             }
             var loginOffered = true
             var reply = ""
+            var needsFingerprint = false
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
             // The module wants the block read in-session, but the read must come BEFORE unlocking: a read between
             // 27 04 and the 2E can draw 7F 2E 24 (requestSequenceError). So: read, security, write — the 2E is the
@@ -122,18 +123,24 @@ extension Session {
                 }
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
                 if let login { loginOffered = try await self.securityLogin(code: login) }
+                // Safety net for modules (e.g. VAG Continental BCM) that reject the write with 0x24 until the
+                // workshop fingerprint is present: on the retry, send tester ID (F198) + date (F199) before the 2E.
+                if needsFingerprint, login != nil { try? await self.sendVagCodingFingerprint(dateFirst: false) }
                 reply = try await self.sendCodingWrite(command, did: did)
                 // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
                 // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
                 let up = reply.uppercased()
                 if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
                 if UDS.negative(reply, service: 0x2E) == 0x24, attempt == 0 {
-                    // Don't blindly rewrite on a sequence error: if the block already holds the value, stop here.
+                    // Don't blindly rewrite on a sequence error: if the block already holds the value, stop here;
+                    // otherwise retry with the workshop fingerprint, which this module may be demanding.
                     if await self.writeLanded(did: did, want: want) { reply = "6E " + String(did.prefix(2)) + " " + String(did.suffix(2)); break }
+                    needsFingerprint = true
                     continue
                 }
                 break
             }
+            reply = try await self.resolvePendingWrite(reply, did: did, want: want)
             if UDS.negative(reply, service: 0x2E) == 0x33 {
                 guard login != nil else { throw CodingAccessError.denied }
                 throw loginOffered ? CodingAccessError.notEnough : CodingAccessError.sfd
@@ -161,6 +168,7 @@ extension Session {
         let session = try validatedProfileCommand(profile.sessionCommand ?? "10 03", allowedServices: [0x10])
         adapter.note("YAZMA PROFİLİ: \(profile.name ?? "özel ECU") · oturum=\(UDS.request(session)) · taşıma=\(profile.transport.rawValue)")
         var lastReply = ""
+        var needsFingerprint = false
         for attempt in 0...profile.retries {
             if attempt > 0 { adapter.note("Profil yeniden deneme \(attempt + 1)/\(profile.retries + 1) · temiz oturum") }
             _ = try? await adapter.command("10 01", seconds: 3)
@@ -182,15 +190,19 @@ extension Session {
                 _ = try await securityLogin(code: login)
             }
             try await executeProfileSteps(profile.preWrite, phase: "yazma öncesi")
+            // Safety net: a module still answering 0x24 is usually missing the workshop fingerprint; add it on retry.
+            if needsFingerprint { try? await sendVagCodingFingerprint(dateFirst: false) }
 
             lastReply = try await sendProfiledWrite(target, did: did, transport: profile.transport)
             if UDS.negative(lastReply, service: 0x2E) == 0x24, attempt < profile.retries {
                 if await writeLanded(did: did, want: Array(target.dropFirst(3))) { break }
+                needsFingerprint = true
                 continue
             }
             break
         }
 
+        lastReply = await resolvePendingWrite(lastReply, did: did, want: Array(target.dropFirst(3)))
         if UDS.negative(lastReply, service: 0x2E) == 0x33 { throw CodingAccessError.notEnough }
         _ = try UDS.payload(lastReply, service: 0x6E, did: did)
         try await executeProfileSteps(profile.postWrite, phase: "yazma sonrası")
@@ -363,7 +375,24 @@ extension Session {
         }
     }
 
-    /// VAG workshop fingerprint written before coding/adaptation by factory-style testers. F198 is the six-byte
+    /// RCR-RP (0x78): the ECU accepted the request and is still applying it; the positive 6E arrives within P2*. A
+    /// single read may hold only the 0x78, which would otherwise surface as "ECU veri döndürmedi". Wait it out and
+    /// confirm the write by reading the block back. Real NRCs (0x24/0x33/…) are not 0x78 and are left for the caller.
+    private func resolvePendingWrite(_ reply: String, did: String, want: [UInt8]) async -> String {
+        guard UDS.pending(reply, service: 0x2E), (try? UDS.payload(reply, service: 0x6E, did: did)) == nil else { return reply }
+        adapter.note("0x78 (yanıt bekleniyor) alındı — ECU işliyor, bekleniyor (P2*=\(p2StarMillis) ms)")
+        let deadline = Date().addingTimeInterval(Double(p2StarMillis) / 1000)
+        while Date() < deadline {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if await writeLanded(did: did, want: want) {
+                adapter.note("değer başarıyla yazıldı (read-back doğrulandı)")
+                return "6E " + String(did.prefix(2)) + " " + String(did.suffix(2))
+            }
+        }
+        return reply
+    }
+
+    /// VAG workshop fingerprint written before coding/adaptation by factory-style testers. F198 is the ten-byte
     /// tester identity and F199 is the UTC programming date (BCD YY MM DD). Both observed orders exist in field
     /// traces, so the diagnostic buttons exercise them separately instead of guessing inside the automatic route.
     private func sendVagCodingFingerprint(dateFirst: Bool) async throws {
@@ -372,7 +401,7 @@ extension Session {
         let parts = calendar.dateComponents([.year, .month, .day], from: Date())
         func bcd(_ value: Int) -> UInt8 { UInt8(((value / 10) << 4) | (value % 10)) }
         let date = [bcd((parts.year ?? 2000) % 100), bcd(parts.month ?? 1), bcd(parts.day ?? 1)]
-        let tester = Array("OBDEEP".utf8) // exactly six bytes, stable and identifiable in ECU history
+        let tester = Array("OBDEEP".utf8) + [0, 0, 0, 0] // VAG F198 is a 10-byte tester ID (ASCII, zero-padded)
         let writes: [(did: String, bytes: [UInt8])] = dateFirst
             ? [("F199", [0x2E, 0xF1, 0x99] + date), ("F198", [0x2E, 0xF1, 0x98] + tester)]
             : [("F198", [0x2E, 0xF1, 0x98] + tester), ("F199", [0x2E, 0xF1, 0x99] + date)]
@@ -622,8 +651,10 @@ extension Session {
             _ = try? await adapter.command(setting, seconds: 3)
         }
         // Many ECUs accept WriteDataByIdentifier only after an extended diagnostic session (UDS 0x10 0x03).
-        // Best-effort: a module that is happy in the default session may reject this, which is fine.
-        _ = try? await adapter.command("10 03", seconds: 3)
+        // Best-effort: a module that is happy in the default session may reject this, which is fine. The reply also
+        // carries P2*_server_max — how long the module may take to answer a write after a 0x78 "response pending".
+        let session103 = (try? await adapter.command("10 03", seconds: 3)) ?? ""
+        p2StarMillis = UDS.p2Star(session103)
         // Once per module and connection: log what the module is (part number, software, ASAM dataset), so a
         // feature the module refuses can be matched against the right module variant.
         if !identified.contains(module.id) {

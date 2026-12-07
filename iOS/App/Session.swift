@@ -56,6 +56,7 @@ final class Session: ObservableObject {
     /// in 7F 2E 24. Keep the capability result for this adapter connection and go straight to manual ISO-TP.
     var nativeLongWriteUnsupported = false
     var stiReply = "" // raw STI reply, kept for the coding log so the adapter type is visible in the field
+    var p2StarMillis = 5000 // P2*_server_max from the extended-session (10 03) reply; how long to wait out a 0x78
     enum Target { case tcp(String, UInt16), ble(UUID, String), accessory(AccessoryChoice) }
 
     init() {

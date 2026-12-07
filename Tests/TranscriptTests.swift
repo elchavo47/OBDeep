@@ -250,6 +250,19 @@ final class UDSTests: XCTestCase {
         XCTAssertEqual(UDS.stMinNanos(0x80), 127_000_000)      // reserved → conservative ISO-TP fallback
     }
 
+    func testResponsePending() {
+        XCTAssertTrue(UDS.pending("7F 2E 78\r>", service: 0x2E))   // RCR-RP: ECU still applying the write
+        XCTAssertFalse(UDS.pending("7F 2E 24\r>", service: 0x2E))  // a real NRC is not pending
+        XCTAssertFalse(UDS.pending("6E 05 66\r>", service: 0x2E))  // positive is not pending
+        XCTAssertNil(UDS.negative("7F 2E 78\r>", service: 0x2E))   // 0x78 is skipped as a negative
+    }
+
+    func testP2Star() {
+        XCTAssertEqual(UDS.p2Star("5003003201F4\r\r>"), 5000)      // 01F4 (500) * 10 ms
+        XCTAssertEqual(UDS.p2Star("5003003200C8\r\r>"), 2000)      // 00C8 (200) * 10 ms
+        XCTAssertEqual(UDS.p2Star("7F 10 11\r>"), 5000)           // no positive session reply → fallback
+    }
+
     func testSingleFrameStripsPciAndPadding() {
         // The write reply arrives raw with auto-formatting off: "03 6E 06 00" + padding -> [6E,06,00].
         XCTAssertEqual(UDS.singleFrame("03 6E 06 00 AA AA AA AA\r>"), [0x6E, 0x06, 0x00])
