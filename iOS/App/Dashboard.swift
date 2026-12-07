@@ -19,31 +19,7 @@ struct Dashboard: View {
                 Text(app.vehicle?.title ?? "Gösterge paneli").font(.system(.largeTitle, design: .default).weight(.bold)).tracking(-1.25)
                 Text(app.vehicle?.subtitle ?? "Canlı araç verileri").font(.subheadline).foregroundStyle(theme.muted)
             }
-            HStack(spacing: 12) {
-                IconTile(symbol: app.connected ? "dot.radiowaves.left.and.right" : (app.demo ? "play.circle.fill" : "cable.connector"),
-                         color: app.connected ? theme.green : (app.demo ? theme.amber : theme.muted), size: 38)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.demo ? "Demo modu" : (app.connected ? app.adapterName : (app.working ? "Adaptör hazırlanıyor" : "OBD-II bağlantısı yok")))
-                        .font(.subheadline.bold())
-                    if app.demo {
-                        Text("Simüle edilmiş veriler, araç bağlı değil").font(.caption).foregroundStyle(theme.muted)
-                    } else if app.connected {
-                        Text("Protokol \(app.protocolID) · \(app.lastLatency) ms").font(.caption).foregroundStyle(theme.muted)
-                    } else if app.working {
-                        Text(verbatim: app.adapterName.isEmpty ? "" : app.adapterName).font(.caption).foregroundStyle(theme.muted)
-                    } else {
-                        Text("Canlı veriler için adaptör seç").font(.caption).foregroundStyle(theme.muted)
-                    }
-                }
-                Spacer()
-                if app.demo {
-                    Button("Demodan çık") { app.disconnect() }.buttonStyle(.bordered)
-                } else {
-                    Button(app.connected || app.working ? "Kes" : "Bağlan") {
-                        if app.connected || app.working { app.disconnect() } else { pairing = true }
-                    }.buttonStyle(.borderedProminent)
-                }
-            }.panel()
+            connectionCard
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 speed; rpm; coolant; oil
             }
@@ -75,6 +51,52 @@ struct Dashboard: View {
         guard let sample = app.samples[pid], Date().timeIntervalSince(sample.date) < 12 else { return nil }
         return sample.value
     }
+    /// Premium gradient status hero: green when connected, amber in demo, deep slate when offline.
+    private var connectionCard: some View {
+        let connecting = app.connected || app.working
+        let grad: LinearGradient = app.connected
+            ? LinearGradient(colors: [Color(red: 0.03, green: 0.20, blue: 0.14), Color(red: 0.05, green: 0.38, blue: 0.26), theme.green.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            : app.demo
+                ? LinearGradient(colors: [Color(red: 0.24, green: 0.16, blue: 0.02), Color(red: 0.42, green: 0.29, blue: 0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                : LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.17), Color(red: 0.18, green: 0.21, blue: 0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        return HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(.white.opacity(0.16))
+                Image(systemName: app.connected ? "dot.radiowaves.left.and.right" : (app.demo ? "play.fill" : "cable.connector"))
+                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+            }
+            .frame(width: 50, height: 50)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.demo ? "Demo modu" : (app.connected ? app.adapterName : (app.working ? "Adaptör hazırlanıyor" : "Bağlı değil")))
+                    .font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                Group {
+                    if app.demo { Text("Simüle veriler · araç bağlı değil") }
+                    else if app.connected { Text(verbatim: "Protokol \(app.protocolID) · \(app.lastLatency) ms") }
+                    else if app.working { Text(verbatim: app.adapterName.isEmpty ? "Hazırlanıyor…" : app.adapterName) }
+                    else { Text("Canlı veriler için adaptör seç") }
+                }
+                .font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button {
+                if app.demo || connecting { app.disconnect() } else { pairing = true }
+            } label: {
+                Text(app.demo ? "Çık" : (connecting ? "Kes" : "Bağlan"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(app.demo || connecting ? Color.white : Color(red: 0.06, green: 0.12, blue: 0.26))
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .background(app.demo || connecting ? AnyShapeStyle(Color.white.opacity(0.18)) : AnyShapeStyle(Color.white), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(grad)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 14, x: 0, y: 8)
+    }
+
     private var animate: Bool { !reduced && app.garage.preferences.animations }
     private var speed: some View {
         let speed = app.garage.preferences.speed

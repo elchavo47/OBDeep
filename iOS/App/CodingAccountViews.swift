@@ -78,16 +78,95 @@ struct AccountCard: View {
     @State private var confirmLogout = false
     @State private var appeared = false
 
+    private static let gold = Color(red: 0.85, green: 0.69, blue: 0.36)
+
     var body: some View {
         let theme = Palette(night: scheme == .dark)
+        VStack(spacing: 0) {
+            hero(theme)
+            footer(theme)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(theme.border.opacity(0.5), lineWidth: 0.5))
+        .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 18, x: 0, y: 10)
+        .opacity(appeared || reduceMotion ? 1 : 0)
+        .offset(y: appeared || reduceMotion ? 0 : 10)
+        .onAppear { withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.85)) { appeared = true } }
+        .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.86), value: showDevices)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: account.devices)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: account.premiumUntil)
+        .confirmationDialog(Text("Çıkış yapılsın mı?"), isPresented: $confirmLogout, titleVisibility: .visible) {
+            Button("Çıkış yap", role: .destructive) { Task { await account.logout() } }
+            Button("Vazgeç", role: .cancel) {}
+        }
+    }
+
+    // MARK: Hero — a rich gradient header: avatar with ring, name, premium badge, membership status.
+
+    private func heroGradient() -> LinearGradient {
+        account.premium
+            ? LinearGradient(colors: [Color(red: 0.06, green: 0.09, blue: 0.19), Color(red: 0.12, green: 0.18, blue: 0.38),
+                                      Color(red: 0.20, green: 0.30, blue: 0.58)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            : LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.21), Color(red: 0.21, green: 0.24, blue: 0.31)],
+                             startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private func hero(_ theme: Palette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            header(theme)
-
-            HStack(spacing: 10) {
-                membershipStat(theme)
-                devicesStat(theme)
+            HStack(spacing: 14) {
+                avatar()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: account.name.isEmpty ? "—" : account.name)
+                        .font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    badge()
+                }
+                Spacer(minLength: 8)
+                menuButton(theme, onHero: true)
             }
+            membershipLine()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(heroGradient())
+        .overlay(alignment: .topTrailing) {
+            if account.premium {
+                Image(systemName: "crown.fill").font(.system(size: 54)).foregroundStyle(.white.opacity(0.06))
+                    .rotationEffect(.degrees(12)).offset(x: 10, y: -6).accessibilityHidden(true)
+            }
+        }
+        .clipped()
+    }
 
+    /// Prominent membership status on the hero: unlimited, days left, or a prompt to go premium.
+    private func membershipLine() -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: account.premium ? "infinity.circle.fill" : "lock.circle.fill")
+                .font(.system(size: 22)).foregroundStyle(account.premium ? Self.gold : .white.opacity(0.75))
+            VStack(alignment: .leading, spacing: 1) {
+                if unlimited {
+                    Text("Sınırsız üyelik").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    Text("Süresiz premium").font(.caption).foregroundStyle(.white.opacity(0.65))
+                } else if let until = account.premiumUntil, account.premium {
+                    Text(verbatim: (daysLeft.map { "\($0) gün kaldı" } ?? "Premium"))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white).contentTransition(.numericText())
+                    Text(until, format: .dateTime.day().month(.abbreviated).year())
+                        .font(.caption).foregroundStyle(.white.opacity(0.65))
+                } else {
+                    Text("Premium yok").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    Text("Kodlama için gerekli").font(.caption).foregroundStyle(.white.opacity(0.65))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+    }
+
+    private func footer(_ theme: Palette) -> some View {
+        VStack(spacing: 12) {
+            devicesStat(theme)
             if showDevices, !account.devices.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(account.devices) { device in
@@ -110,30 +189,9 @@ struct AccountCard: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .panel()
-        .opacity(appeared || reduceMotion ? 1 : 0)
-        .offset(y: appeared || reduceMotion ? 0 : 8)
-        .onAppear { withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.85)) { appeared = true } }
-        .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.86), value: showDevices)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: account.devices)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: account.premiumUntil)
-        .confirmationDialog(Text("Çıkış yapılsın mı?"), isPresented: $confirmLogout, titleVisibility: .visible) {
-            Button("Çıkış yap", role: .destructive) { Task { await account.logout() } }
-            Button("Vazgeç", role: .cancel) {}
-        }
-    }
-
-    /// Clean, restrained header: avatar, name, a small membership badge, overflow menu. No coloured banner.
-    private func header(_ theme: Palette) -> some View {
-        HStack(spacing: 14) {
-            avatar(theme)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(verbatim: account.name.isEmpty ? "—" : account.name).font(.headline).lineLimit(1)
-                badge(theme)
-            }
-            Spacer(minLength: 8)
-            menuButton(theme, onHero: false)
-        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(theme.panel)
     }
 
     private func menuButton(_ theme: Palette, onHero: Bool) -> some View {
@@ -156,37 +214,32 @@ struct AccountCard: View {
         return text.isEmpty ? "?" : text
     }
 
-    /// Concept A: a solid accent tile with white initials and, for a premium member, a small crown chip tucked into
-    /// the corner — refined, not a loud banner.
-    private func avatar(_ theme: Palette) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            Text(verbatim: initials)
-                .font(.system(size: 19, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
-                .background(theme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            if account.premium {
-                ZStack {
-                    Circle().fill(theme.panel)
-                    Circle().fill(theme.accent.opacity(0.16))
-                    Image(systemName: "crown.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(theme.accent)
-                }
-                .frame(width: 20, height: 20)
-                .offset(x: 6, y: 6)
-            }
-        }
-        .accessibilityHidden(true)
+    /// Big circular avatar on the gradient, with a gold ring for premium members.
+    private func avatar() -> some View {
+        Text(verbatim: initials)
+            .font(.system(size: 22, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .frame(width: 58, height: 58)
+            .background(.white.opacity(0.16), in: Circle())
+            .overlay(
+                Circle().strokeBorder(
+                    account.premium
+                        ? AnyShapeStyle(LinearGradient(colors: [Self.gold, Self.gold.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                        : AnyShapeStyle(Color.white.opacity(0.3)),
+                    lineWidth: 2)
+            )
+            .accessibilityHidden(true)
     }
 
-    private func badge(_ theme: Palette) -> some View {
-        let tint = account.premium ? theme.accent : theme.muted
-        return HStack(spacing: 4) {
-            Image(systemName: account.premium ? "crown.fill" : "person.fill").font(.system(size: 9, weight: .bold))
-            Text(LocalizedStringKey(account.premium ? "Premium üye" : "Standart üye")).font(.caption.weight(.semibold))
+    private func badge() -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: account.premium ? "crown.fill" : "person.fill").font(.system(size: 10, weight: .bold))
+            Text(LocalizedStringKey(account.premium ? "PREMIUM" : "STANDART")).font(.caption2.weight(.bold)).tracking(0.5)
         }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 9).padding(.vertical, 3)
-        .background(tint.opacity(0.14), in: Capsule())
+        .foregroundStyle(account.premium ? Self.gold : .white.opacity(0.9))
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background((account.premium ? Self.gold : Color.white).opacity(account.premium ? 0.16 : 0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder((account.premium ? Self.gold : Color.white).opacity(0.3), lineWidth: 0.5))
     }
 
     private var daysLeft: Int? {
@@ -201,27 +254,6 @@ struct AccountCard: View {
         return until.timeIntervalSinceNow > 50 * 365.25 * 86400
     }
 
-    private func membershipStat(_ theme: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Üyelik", systemImage: "calendar").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
-            if unlimited {
-                Text("Sınırsız").font(.subheadline.weight(.semibold))
-                Text("Süresiz üyelik").font(.caption).foregroundStyle(theme.muted)
-            } else if let until = account.premiumUntil, account.premium {
-                Text(until, format: .dateTime.day().month(.abbreviated).year()).font(.subheadline.weight(.semibold))
-                if let daysLeft {
-                    Text("\(daysLeft) gün kaldı").font(.caption).foregroundStyle(daysLeft <= 7 ? theme.amber : theme.muted)
-                        .contentTransition(.numericText())
-                }
-            } else {
-                Text("Premium yok").font(.subheadline.weight(.semibold))
-                Text("Kodlama için gerekli").font(.caption).foregroundStyle(theme.muted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(theme.raised.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
 
     private func devicesStat(_ theme: Palette) -> some View {
         Button { if !account.devices.isEmpty { showDevices.toggle() } } label: {
