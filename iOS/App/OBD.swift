@@ -255,7 +255,8 @@ enum UDS {
 
     /// Every UDS message in an ELM reply, with multi-frame ISO-TP answers reassembled. With CAN auto-formatting
     /// and headers off, a long answer (e.g. 62 06 00 + long coding) arrives as a length line ("01B") followed by
-    /// numbered frames ("0:620600…", "1:…"); single-frame answers are plain hex lines.
+    /// numbered frames ("0:620600…", "1:…"). With auto-formatting disabled a short answer retains its ISO-TP
+    /// single-frame PCI (`03 6E 05 64 ...`), which is stripped here before UDS validation.
     static func messages(_ raw: String) -> [[UInt8]] {
         var output: [[UInt8]] = []
         var assembled: [UInt8] = []
@@ -277,7 +278,16 @@ enum UDS {
                 assembled = []
                 continue
             }
-            if let bytes = ELM.hex(line) { output.append(bytes) }
+            if let bytes = ELM.hex(line) {
+                if bytes.count >= 2, bytes[0] >> 4 == 0 {
+                    let length = Int(bytes[0] & 0x0F)
+                    if length > 0, bytes.count >= length + 1 {
+                        output.append(Array(bytes[1...length]))
+                        continue
+                    }
+                }
+                output.append(bytes)
+            }
         }
         if !assembled.isEmpty { output.append(assembled) } // truncated answer: keep what arrived
         return output

@@ -85,4 +85,11 @@ final class ELMTests: XCTestCase {
         XCTAssertEqual(UDS.stMinNanos(0x80), 127_000_000)
         XCTAssertEqual(UDS.stMinNanos(0xFA), 127_000_000)
     }
+
+    func testManualSingleFramePendingThenPositiveWrite() throws {
+        let raw = "037F2E78AAAAAAAA\r036E0564AAAAAAAA\r>"
+        XCTAssertEqual(UDS.messages(raw), [[0x7F, 0x2E, 0x78], [0x6E, 0x05, 0x64]])
+        XCTAssertEqual(try UDS.payload(raw, service: 0x6E, did: "0564"), [])
+        XCTAssertNil(UDS.negative(raw, service: 0x2E))
+    }
 }
