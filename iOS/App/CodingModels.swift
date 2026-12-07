@@ -39,6 +39,13 @@ struct CodingModule: Decodable, Identifiable, Hashable {
         writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
         login = try? c.decodeIfPresent(String.self, forKey: .login)
     }
+
+    /// Memberwise init so a module carrying CAN addresses + login (which now arrive only from module(), on open)
+    /// can be built from a fetched page before the write sheet is shown.
+    init(id: Int, name: String, address: String?, response: String?, features: Int, categories: [String: CodingCategory], writable: Bool, login: String?) {
+        self.id = id; self.name = name; self.address = address; self.response = response
+        self.features = features; self.categories = categories; self.writable = writable; self.login = login
+    }
 }
 
 struct CodingOption: Decodable, Hashable {
@@ -193,8 +200,13 @@ struct CodingModulePage: Decodable {
     let pages: Int
     let categories: [String: CodingCategory]
     let features: [CodingFeature]
+    // CAN addresses + login arrive here, on open — the list and search no longer carry them.
+    let address: String?
+    let response: String?
+    let writable: Bool
+    let login: String?
 
-    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features }
+    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features, address, response, writable, login }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -204,6 +216,15 @@ struct CodingModulePage: Decodable {
         pages = try c.decode(Int.self, forKey: .pages)
         categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
         features = try c.decode([CodingFeature].self, forKey: .features)
+        address = try? c.decodeIfPresent(String.self, forKey: .address)
+        response = try? c.decodeIfPresent(String.self, forKey: .response)
+        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
+        login = try? c.decodeIfPresent(String.self, forKey: .login)
+    }
+
+    /// The module (with CAN addresses + login) this page describes, for handing to the write sheet.
+    func moduleInfo(features featureCount: Int) -> CodingModule {
+        CodingModule(id: module, name: name, address: address, response: response, features: featureCount, categories: categories, writable: writable, login: login)
     }
 }
 

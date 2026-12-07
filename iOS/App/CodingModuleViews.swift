@@ -7,6 +7,8 @@ struct ModuleFeaturesView: View {
     @ObservedObject var app: Session
     @ObservedObject var account: CodingAccount
     let module: CodingModule
+    /// When arriving from a global search hit: open this feature's write sheet once the module's data has loaded.
+    var autoOpenFeatureId: String? = nil
     @State private var features: [CodingFeature] = []
     @State private var categories: [String: CodingCategory] = [:]
     @State private var page = 0
@@ -17,6 +19,8 @@ struct ModuleFeaturesView: View {
     @State private var editing: CodingFeature?
     @State private var identity: (part: String?, dataset: String?)?
     @State private var identifying = false
+    /// The module with CAN addresses + login, resolved from the first fetched page (the list no longer carries them).
+    @State private var resolved: CodingModule?
 
     var body: some View {
         List {
@@ -59,13 +63,23 @@ struct ModuleFeaturesView: View {
         .toolbar(.visible, for: .navigationBar)
         .task {
             guard features.isEmpty else { return }
-            identifying = true
-            identity = await app.codingIdentity(module: module)
-            identifying = false
+            // Fetch page 0 first: module() carries the CAN addresses + login the list no longer does. The identity
+            // read needs that CAN header, so it runs after, then we refetch so the car's own variant sorts first.
             await load(0)
+            identifying = true
+            identity = await app.codingIdentity(module: resolved ?? module)
+            identifying = false
+            if identity?.part != nil {
+                features = []; page = 0; pages = 1
+                await load(0)
+            }
+            // Opened from a search hit: jump straight into that feature's write sheet, now that CAN + recipe are loaded.
+            if let fid = autoOpenFeatureId, let match = features.first(where: { $0.id == fid }), match.writable {
+                editing = match
+            }
         }
         .sheet(item: $editing) { feature in
-            FeatureWriteSheet(app: app, account: account, module: module, feature: feature)
+            FeatureWriteSheet(app: app, account: account, module: resolved ?? module, feature: feature)
         }
     }
 
@@ -97,6 +111,7 @@ struct ModuleFeaturesView: View {
         defer { loading = false }
         do {
             let result = try await account.features(module: module.id, page: next, part: identity?.part, dataset: identity?.dataset)
+            if next == 0 { resolved = result.moduleInfo(features: module.features) } // carries CAN + login for the write sheet
             features.append(contentsOf: result.features)
             categories.merge(result.categories) { current, _ in current }
             page = result.page

@@ -15,7 +15,6 @@ struct CodingScreen: View {
     @State private var problem: String?
     @State private var query = ""
     @State private var hits: [CodingSearchHit] = []
-    @State private var openHit: CodingSearchHit?
     @State private var searching = false
     private var theme: Palette { Palette(night: scheme == .dark) }
 
@@ -68,9 +67,6 @@ struct CodingScreen: View {
         }
         .task(id: loadKey) { await loadModules() }
         .task(id: query) { await runSearch() }
-        .sheet(item: $openHit) { hit in
-            FeatureWriteSheet(app: app, account: account, module: hit.module, feature: hit.feature)
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -272,7 +268,9 @@ struct CodingScreen: View {
                 Text("Aramana uyan özellik yok.").font(.subheadline).foregroundStyle(theme.muted)
             }
             ForEach(hits) { hit in
-                Button { openHit = hit } label: { featureHitRow(hit) }
+                NavigationLink {
+                    ModuleFeaturesView(app: app, account: account, module: hit.module, autoOpenFeatureId: hit.feature.id)
+                } label: { featureHitRow(hit) }
                     .buttonStyle(.plain)
             }
         }
