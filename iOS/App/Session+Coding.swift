@@ -106,7 +106,9 @@ extension Session {
             }
             var loginOffered = true
             var reply = ""
-            var needsFingerprint = false
+            // "Araca yaz" is the single production path and uses the proven VAG prep sequence: when there is a VAG
+            // login, send the workshop fingerprint (F198 tester ID + F199 date) before the 2E from the first attempt.
+            var needsFingerprint = (login != nil)
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
             // The module wants the block read in-session, but the read must come BEFORE unlocking: a read between
             // 27 04 and the 2E can draw 7F 2E 24 (requestSequenceError). So: read, security, write — the 2E is the

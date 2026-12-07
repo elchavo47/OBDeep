@@ -225,29 +225,6 @@ struct FeatureWriteSheet: View {
                             Text("Bu VIN, ECU ve DID için yazmadan önce telefona kaydedilen ham değer geri yazılır ve araçtan yeniden okunarak doğrulanır.")
                         }
                     }
-                    Section {
-                        Button { Task { await writeTest(.vagFingerprintSecure) } } label: {
-                            Label("VAG hazırlık · Login + F198/F199", systemImage: "wrench.and.screwdriver.fill")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Button { Task { await writeTest(.vagFingerprintNoLogin) } } label: {
-                            Label("VAG hazırlık · Loginsiz F199/F198", systemImage: "calendar.badge.clock")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Button { Task { await writeTest(.manualReadFirst) } } label: {
-                            Label("Manuel ISO-TP · Okuma önce", systemImage: "point.3.connected.trianglepath.dotted")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Button { Task { await writeTest(.manualDirect) } } label: {
-                            Label("Manuel ISO-TP · Temiz direkt", systemImage: "bolt.horizontal.fill")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    } header: {
-                        Text("Test yazma modları")
-                    } footer: {
-                        Text("Native ELM bu adaptörde ERR75 verdiği için gizlendi. VAG hazırlık modları hedef yazıdan önce tester kimliği (F198) ve tarih (F199) gönderir. Otomatik yöntem değişmedi.")
-                    }
-                    .disabled(choice.isEmpty || !loginValid)
                 case .working:
                     codingProgress
                 case .done:
