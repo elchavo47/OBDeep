@@ -19,7 +19,7 @@ extension Session {
             case .nativeReadFirst: return "Native ELM · okuma → login → 2E"
             case .manualReadFirst: return "Manuel ISO-TP · okuma → login → 2E"
             case .manualDirect: return "Manuel ISO-TP · temiz oturum → login → 2E"
-            case .vagFingerprintSecure: return "VAG hazırlık · login → F198 → F199 → 2E"
+            case .vagFingerprintSecure: return "VAG hazırlık · login → F199 → F198 → 2E"
             case .vagFingerprintNoLogin: return "VAG hazırlık · F199 → F198 → 2E (loginsiz)"
             }
         }
@@ -107,7 +107,7 @@ extension Session {
             var loginOffered = true
             var reply = ""
             // "Araca yaz" is the single production path and uses the proven VAG prep sequence: when there is a VAG
-            // login, send the workshop fingerprint (F198 tester ID + F199 date) before the 2E from the first attempt.
+            // login, send the workshop fingerprint (F199 date then F198 tester ID) before the 2E from the first attempt.
             var needsFingerprint = (login != nil)
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
             // The module wants the block read in-session, but the read must come BEFORE unlocking: a read between
@@ -126,8 +126,8 @@ extension Session {
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
                 if let login { loginOffered = try await self.securityLogin(code: login) }
                 // Safety net for modules (e.g. VAG Continental BCM) that reject the write with 0x24 until the
-                // workshop fingerprint is present: on the retry, send tester ID (F198) + date (F199) before the 2E.
-                if needsFingerprint, login != nil { try? await self.sendVagCodingFingerprint(dateFirst: false) }
+                // workshop fingerprint is present: send the date (F199) then tester ID (F198) before the 2E.
+                if needsFingerprint, login != nil { try? await self.sendVagCodingFingerprint() }
                 reply = try await self.sendCodingWrite(command, did: did)
                 // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
                 // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
@@ -193,7 +193,7 @@ extension Session {
             }
             try await executeProfileSteps(profile.preWrite, phase: "yazma öncesi")
             // Safety net: a module still answering 0x24 is usually missing the workshop fingerprint; add it on retry.
-            if needsFingerprint { try? await sendVagCodingFingerprint(dateFirst: false) }
+            if needsFingerprint { try? await sendVagCodingFingerprint() }
 
             lastReply = try await sendProfiledWrite(target, did: did, transport: profile.transport)
             if UDS.negative(lastReply, service: 0x2E) == 0x24, attempt < profile.retries {
@@ -333,7 +333,7 @@ extension Session {
             case .manualDirect:
                 self.adapter.note("Test sırası: güvenlik → doğrudan yaz (arada DID okuma yok)")
             case .vagFingerprintSecure:
-                self.adapter.note("Test sırası: güvenlik → F198 tester kimliği → F199 tarih → yaz")
+                self.adapter.note("Test sırası: güvenlik → F199 tarih → F198 tester kimliği → yaz")
             case .vagFingerprintNoLogin:
                 self.adapter.note("Test sırası: F199 tarih → F198 tester kimliği → yaz (27 güvenlik yok)")
             }
@@ -346,11 +346,11 @@ extension Session {
 
             switch mode {
             case .vagFingerprintSecure:
-                // ODIS engineering traces: unlock, then tester ID and date before the protected write.
-                try await self.sendVagCodingFingerprint(dateFirst: false)
+                // ODIS engineering traces: unlock, then date and tester ID before the protected write.
+                try await self.sendVagCodingFingerprint()
             case .vagFingerprintNoLogin:
                 // OBDeleven traffic on MQB modules: date, then tester ID, then the target coding/adaptation DID.
-                try await self.sendVagCodingFingerprint(dateFirst: true)
+                try await self.sendVagCodingFingerprint()
             default:
                 break
             }
@@ -394,32 +394,62 @@ extension Session {
         return reply
     }
 
-    /// VAG workshop fingerprint written before coding/adaptation by factory-style testers. F198 is the ten-byte
-    /// tester identity and F199 is the UTC programming date (BCD YY MM DD). Both observed orders exist in field
-    /// traces, so the diagnostic buttons exercise them separately instead of guessing inside the automatic route.
-    private func sendVagCodingFingerprint(dateFirst: Bool) async throws {
+    /// VAG workshop fingerprint written before coding/adaptation by factory-style testers. The module records who and
+    /// when it was programmed: F199 is the 3-byte BCD programming date (YY MM DD) and F198 is the tester identity,
+    /// whose accepted length is module-specific. The reference app proved the robust recipe: read the module's own
+    /// F198 to learn that length, write the date first, then try tester-ID candidates sized to the module until one
+    /// is accepted. A fixed-length F198 draws 7F 2E 13 (incorrectLength) on modules that expect another width, and a
+    /// module that never receives F199 answers the coding 2E with 7F 2E 24 (requestSequenceError). F199 is the step
+    /// that clears 0x24, so it is written first and is the only part allowed to fail the whole prep; F198 is
+    /// best-effort — a module that accepted F199 will take the 2E even if it rejects every tester-ID candidate.
+    private func sendVagCodingFingerprint() async throws {
+        // Read the module's current F198 so tester-ID candidates can match the width it actually accepts. A read here
+        // sits before the fingerprint writes (not immediately before the target 2E), so it does not provoke 0x24.
+        let currentF198 = (try? UDS.payload(await self.adapter.command(UDS.read(did: "F198"), seconds: 6),
+                                            service: 0x62, did: "F198")) ?? []
+
+        // F199 — today's programming date (UTC), 3 bytes BCD. This is the prerequisite most VAG modules check.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         let parts = calendar.dateComponents([.year, .month, .day], from: Date())
         func bcd(_ value: Int) -> UInt8 { UInt8(((value / 10) << 4) | (value % 10)) }
         let date = [bcd((parts.year ?? 2000) % 100), bcd(parts.month ?? 1), bcd(parts.day ?? 1)]
-        let tester = Array("OBDEEP".utf8) + [0, 0, 0, 0] // VAG F198 is a 10-byte tester ID (ASCII, zero-padded)
-        let writes: [(did: String, bytes: [UInt8])] = dateFirst
-            ? [("F199", [0x2E, 0xF1, 0x99] + date), ("F198", [0x2E, 0xF1, 0x98] + tester)]
-            : [("F198", [0x2E, 0xF1, 0x98] + tester), ("F199", [0x2E, 0xF1, 0x99] + date)]
 
-        let order = writes.map(\.did).joined(separator: " → ")
-        self.adapter.note("VAG parmak izi: \(order) · tester=OBDEEP · tarih=\(UDS.hex(date))")
-        for write in writes {
-            let response: String
-            if write.bytes.count > 7 {
-                response = try await self.sendManualMultiFrame(write.bytes)
-            } else {
-                response = try await self.adapter.command(UDS.request(write.bytes), seconds: 8)
-            }
-            _ = try UDS.payload(response, service: 0x6E, did: write.did)
-            self.adapter.note("VAG parmak izi \(write.did): kabul edildi")
+        // F198 candidates, best first: our tester ID sized to the module's own F198 width, the module's existing F198
+        // verbatim (always the right width), then the legacy 10-byte ID when F198 could not be read.
+        let obdeep = Array("OBDEEP".utf8)
+        func sized(_ base: [UInt8], _ width: Int) -> [UInt8] {
+            width <= 0 ? base : Array((base + Array(repeating: 0, count: width)).prefix(width))
         }
+        var candidates: [[UInt8]] = []
+        if !currentF198.isEmpty {
+            candidates.append(sized(obdeep, currentF198.count))
+            candidates.append(currentF198)
+        }
+        candidates.append(obdeep + [0, 0, 0, 0]) // legacy 10-byte tester ID
+        var seen = Set<[UInt8]>()
+        candidates = candidates.filter { seen.insert($0).inserted }
+
+        self.adapter.note("VAG parmak izi: F199 → F198 · tarih=\(UDS.hex(date)) · F198 uzunluk=\(currentF198.isEmpty ? "okunamadı" : "\(currentF198.count) bayt")")
+
+        // 1) F199 first — a single frame (6 bytes). Critical: if the module refuses the date, the prep is pointless;
+        //    surface it (the caller wraps this in try? and still attempts the 2E).
+        let f199 = try await self.adapter.command(UDS.request([0x2E, 0xF1, 0x99] + date), seconds: 8)
+        _ = try UDS.payload(f199, service: 0x6E, did: "F199")
+        self.adapter.note("VAG parmak izi F199: kabul edildi")
+
+        // 2) F198 — try each candidate until one is accepted. Never fatal.
+        for (index, tester) in candidates.enumerated() {
+            let bytes = [0x2E, 0xF1, 0x98] + tester
+            let response = bytes.count > 7 ? try await self.sendManualMultiFrame(bytes)
+                                           : try await self.adapter.command(UDS.request(bytes), seconds: 8)
+            if (try? UDS.payload(response, service: 0x6E, did: "F198")) != nil {
+                self.adapter.note("VAG parmak izi F198: kabul edildi (aday \(index + 1)/\(candidates.count), \(tester.count) bayt)")
+                return
+            }
+            self.adapter.note("VAG parmak izi F198 aday \(index + 1)/\(candidates.count) (\(tester.count) bayt) reddedildi")
+        }
+        self.adapter.note("VAG parmak izi F198: hiçbir aday kabul edilmedi — F199 yazıldı, yazmaya devam ediliyor")
     }
 
     /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. For a long write there are three
