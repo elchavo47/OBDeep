@@ -156,24 +156,37 @@ struct AccountCard: View {
         return text.isEmpty ? "?" : text
     }
 
+    /// Concept A: a solid accent tile with white initials and, for a premium member, a small crown chip tucked into
+    /// the corner — refined, not a loud banner.
     private func avatar(_ theme: Palette) -> some View {
-        Text(verbatim: initials)
-            .font(.system(size: 18, weight: .semibold, design: .rounded))
-            .foregroundStyle(theme.accent)
-            .frame(width: 48, height: 48)
-            .background(theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .accessibilityHidden(true)
+        ZStack(alignment: .bottomTrailing) {
+            Text(verbatim: initials)
+                .font(.system(size: 19, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(theme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            if account.premium {
+                ZStack {
+                    Circle().fill(theme.panel)
+                    Circle().fill(theme.accent.opacity(0.16))
+                    Image(systemName: "crown.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(theme.accent)
+                }
+                .frame(width: 20, height: 20)
+                .offset(x: 6, y: 6)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     private func badge(_ theme: Palette) -> some View {
-        let tint = account.premium ? theme.amber : theme.muted
+        let tint = account.premium ? theme.accent : theme.muted
         return HStack(spacing: 4) {
             Image(systemName: account.premium ? "crown.fill" : "person.fill").font(.system(size: 9, weight: .bold))
             Text(LocalizedStringKey(account.premium ? "Premium üye" : "Standart üye")).font(.caption.weight(.semibold))
         }
         .foregroundStyle(tint)
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(tint.opacity(0.13), in: Capsule())
+        .padding(.horizontal, 9).padding(.vertical, 3)
+        .background(tint.opacity(0.14), in: Capsule())
     }
 
     private var daysLeft: Int? {
