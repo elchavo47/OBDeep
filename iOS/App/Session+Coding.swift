@@ -535,7 +535,7 @@ extension Session {
     func sendManualMultiFrame(_ bytes: [UInt8]) async throws -> String {
         guard let frames = UDS.isotpFrames(bytes) else { return try await adapter.command(UDS.request(bytes), seconds: 8) }
         _ = try? await adapter.command("ATCAF0", seconds: 3)
-        _ = try? await adapter.command("ATFCSM0", seconds: 3) // by-hand TX manages flow control itself (as CarCoding does)
+        _ = try? await adapter.command("ATFCSM0", seconds: 3) // by-hand TX manages flow control itself
         func restore() async {
             _ = try? await adapter.command("ATR1", seconds: 3)
             _ = try? await adapter.command("ATFCSM 1", seconds: 3)
