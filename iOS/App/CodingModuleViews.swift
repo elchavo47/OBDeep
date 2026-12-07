@@ -436,6 +436,9 @@ struct FeatureWriteSheet: View {
         phase = .reading
         message = nil
         if loginCode.isEmpty, let known = module.login { loginCode = known }
+        // Surface any persisted pre-write backup immediately, before the live read: it must stay visible after the
+        // user leaves and re-enters the module even with no adapter connected or when the read below fails.
+        if let did = feature.did { loadLocalBackup(did: did) }
         if case .blocked(let reason) = app.codingReadiness() { fail(reason); return }
         guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
@@ -533,6 +536,16 @@ struct FeatureWriteSheet: View {
         localBackup = current
         UserDefaults.standard.set(Data(current), forKey: localBackupKey(did: did))
         app.adapter.note("YEREL YEDEK: DID \(did) · \(UDS.hex(current))")
+    }
+
+    /// Loads a persisted pre-write backup without a live read, so the "restore" affordance survives leaving and
+    /// re-entering a module (and shows even offline). The read-time `restoreLocalBackupState` then reconciles it
+    /// against the current value.
+    private func loadLocalBackup(did: String) {
+        guard localBackup == nil else { return }
+        if let data = UserDefaults.standard.data(forKey: localBackupKey(did: did)), !data.isEmpty {
+            localBackup = [UInt8](data)
+        }
     }
 
     private func restoreLocalBackupState(did: String) {
