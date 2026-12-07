@@ -34,81 +34,15 @@ struct SettingsScreen: View {
             Text("Ayarlar").font(.largeTitle.bold()).tracking(-1)
             accountSection
             profiles
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Bağlantı", symbol: "link", color: theme.cyan)
-                Button { pairing = true } label: { ChevronRow(title: "Adaptör ayarları") }.buttonStyle(.plain)
-                Divider()
-                Toggle("Otomatik yeniden bağlan", isOn: $app.garage.preferences.reconnect)
-                Toggle("Açılışta son adaptöre bağlan", isOn: Binding(
-                    get: { app.garage.preferences.autoConnectAdapter ?? true },
-                    set: { app.garage.preferences.autoConnectAdapter = $0 }
-                ))
-                Toggle("Açılışta son Wi-Fi adaptörüne bağlan", isOn: Binding(
-                    get: { app.garage.preferences.autoConnect ?? false },
-                    set: { app.garage.preferences.autoConnect = $0 }
-                ))
-            }.panel()
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Görünüm", symbol: "circle.lefthalf.filled", color: theme.violet)
-                Picker("Tema", selection: $app.garage.preferences.theme) {
-                    Text("Gündüz").tag("light")
-                    Text("Gece").tag("dark")
-                    Text("Sistem").tag("system")
-                }.pickerStyle(.segmented)
-                Picker("Dil", selection: Binding(
-                    get: { app.garage.preferences.language ?? "tr" },
-                    set: { app.garage.preferences.language = $0 }
-                )) {
-                    Text("Türkçe").tag("tr")
-                    Text("English").tag("en")
-                }
-                Toggle("Animasyonlar", isOn: $app.garage.preferences.animations)
-                Toggle("Dokunsal geri bildirim", isOn: $app.garage.preferences.haptics)
-            }.panel()
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Ölçü birimleri", symbol: "ruler", color: theme.amber)
-                Picker("Hız", selection: $app.garage.preferences.speed) {
-                    Text("km/h").tag("km/h"); Text("mph").tag("mph")
-                }.pickerStyle(.segmented)
-                Picker("Sıcaklık", selection: $app.garage.preferences.temperature) {
-                    Text("°C").tag("°C"); Text("°F").tag("°F")
-                }.pickerStyle(.segmented)
-                Picker("Basınç", selection: $app.garage.preferences.pressure) {
-                    ForEach(["kPa", "bar", "PSI"], id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.segmented)
-            }.panel()
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Yerel veriler", symbol: "lock.shield", color: theme.green)
-                Text("Araç profilleri ve DTC geçmişi cihazda saklanır.").font(.subheadline).foregroundStyle(theme.muted)
-                Menu {
-                    Button("Aktif profilin tarama geçmişini sil", role: .destructive) { app.clearHistory() }
-                } label: { ChevronRow(title: "Tarama geçmişini yönet") }
-            }.panel()
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Uygulama", symbol: "info.circle", color: theme.muted)
-                let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-                Text(verbatim: "OBDeep \(appVersion)").font(.subheadline).foregroundStyle(theme.muted)
-                NavigationLink {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar.")
-                            Text("VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır.")
-                            Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-                    }.navigationTitle("Gizlilik").toolbar(.visible, for: .navigationBar)
-                } label: { ChevronRow(title: "Gizlilik") }.buttonStyle(.plain)
-                Divider()
-                Button("Ayarları sıfırla", role: .destructive) { reset = true }
-            }.panel()
+            preferences
         }
-        .confirmationDialog("Ayarlar sıfırlansın mı?", isPresented: $reset, titleVisibility: .visible) {
-            Button("Ayarları sıfırla", role: .destructive) { app.resetPreferences() }
-        } message: { Text("Araç profilleri ve tarama geçmişi saklanır.") }
         .sheet(item: $editor) { vehicle in VehicleEditor(vehicle: vehicle, app: app, save: app.saveVehicle) }
         .confirmationDialog("Araç ve tarama geçmişi silinsin mi?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible, presenting: pendingDelete) { vehicle in
             Button("Aracı sil", role: .destructive) { app.deleteVehicle(vehicle); pendingDelete = nil }
         }
     }
+
+    // MARK: Account
 
     @ViewBuilder private var accountSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -123,6 +57,8 @@ struct SettingsScreen: View {
         .task { account.load(); await account.sync(force: true) }
         .onChange(of: phase) { if $0 == .active { Task { await account.sync(force: true) } } }
     }
+
+    // MARK: Vehicle profiles
 
     private var profiles: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -170,5 +106,170 @@ struct SettingsScreen: View {
                 .background(active ? theme.accent.opacity(0.1) : theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }.panel()
+    }
+
+    // MARK: Preferences — tidy category rows that open focused sub-screens
+
+    private var preferences: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Tercihler", symbol: "slider.horizontal.3", color: theme.accent)
+            VStack(spacing: 0) {
+                NavigationLink { connectionSettings } label: {
+                    categoryRow("Bağlantı", "Adaptör, otomatik bağlanma", "link", theme.cyan)
+                }.buttonStyle(.plain)
+                rowDivider
+                NavigationLink { appearanceSettings } label: {
+                    categoryRow("Görünüm", "Tema · Dil · Animasyon", "circle.lefthalf.filled", theme.violet)
+                }.buttonStyle(.plain)
+                rowDivider
+                NavigationLink { unitsSettings } label: {
+                    categoryRow("Ölçü birimleri", unitsSubtitle, "ruler", theme.amber)
+                }.buttonStyle(.plain)
+                rowDivider
+                NavigationLink { dataSettings } label: {
+                    categoryRow("Veri ve gizlilik", "Yerel veriler, tarama geçmişi", "lock.shield", theme.green)
+                }.buttonStyle(.plain)
+                rowDivider
+                NavigationLink { appSettings } label: {
+                    categoryRow("Uygulama", "OBDeep \(appVersion)", "info.circle", theme.muted)
+                }.buttonStyle(.plain)
+            }
+        }.panel()
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    private var unitsSubtitle: String {
+        let p = app.garage.preferences
+        return "\(p.speed) · \(p.temperature) · \(p.pressure)"
+    }
+
+    private var rowDivider: some View {
+        Divider().padding(.leading, 47)
+    }
+
+    private func categoryRow(_ title: LocalizedStringKey, _ subtitle: String, _ symbol: String, _ color: Color) -> some View {
+        HStack(spacing: 13) {
+            IconTile(symbol: symbol, color: color, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body)
+                Text(verbatim: subtitle).font(.caption).foregroundStyle(theme.muted)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+        }
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Sub-screens
+
+    private var connectionSettings: some View {
+        SettingsPage(title: "Bağlantı") {
+            VStack(alignment: .leading, spacing: 12) {
+                Button { pairing = true } label: { ChevronRow(title: "Adaptör ayarları") }.buttonStyle(.plain)
+                Divider()
+                Toggle("Otomatik yeniden bağlan", isOn: $app.garage.preferences.reconnect)
+                Toggle("Açılışta son adaptöre bağlan", isOn: Binding(
+                    get: { app.garage.preferences.autoConnectAdapter ?? true },
+                    set: { app.garage.preferences.autoConnectAdapter = $0 }
+                ))
+                Toggle("Açılışta son Wi-Fi adaptörüne bağlan", isOn: Binding(
+                    get: { app.garage.preferences.autoConnect ?? false },
+                    set: { app.garage.preferences.autoConnect = $0 }
+                ))
+            }.panel()
+        }
+    }
+
+    private var appearanceSettings: some View {
+        SettingsPage(title: "Görünüm") {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Tema", selection: $app.garage.preferences.theme) {
+                    Text("Gündüz").tag("light")
+                    Text("Gece").tag("dark")
+                    Text("Sistem").tag("system")
+                }.pickerStyle(.segmented)
+                Picker("Dil", selection: Binding(
+                    get: { app.garage.preferences.language ?? "tr" },
+                    set: { app.garage.preferences.language = $0 }
+                )) {
+                    Text("Türkçe").tag("tr")
+                    Text("English").tag("en")
+                }
+                Toggle("Animasyonlar", isOn: $app.garage.preferences.animations)
+                Toggle("Dokunsal geri bildirim", isOn: $app.garage.preferences.haptics)
+            }.panel()
+        }
+    }
+
+    private var unitsSettings: some View {
+        SettingsPage(title: "Ölçü birimleri") {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Hız", selection: $app.garage.preferences.speed) {
+                    Text("km/h").tag("km/h"); Text("mph").tag("mph")
+                }.pickerStyle(.segmented)
+                Picker("Sıcaklık", selection: $app.garage.preferences.temperature) {
+                    Text("°C").tag("°C"); Text("°F").tag("°F")
+                }.pickerStyle(.segmented)
+                Picker("Basınç", selection: $app.garage.preferences.pressure) {
+                    ForEach(["kPa", "bar", "PSI"], id: \.self) { Text($0).tag($0) }
+                }.pickerStyle(.segmented)
+            }.panel()
+        }
+    }
+
+    private var dataSettings: some View {
+        SettingsPage(title: "Veri ve gizlilik") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Araç profilleri ve DTC geçmişi yalnızca cihazda saklanır.").font(.subheadline).foregroundStyle(theme.muted)
+                Menu {
+                    Button("Aktif profilin tarama geçmişini sil", role: .destructive) { app.clearHistory() }
+                } label: { ChevronRow(title: "Tarama geçmişini yönet") }
+            }.panel()
+        }
+    }
+
+    private var appSettings: some View {
+        SettingsPage(title: "Uygulama") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(verbatim: "OBDeep \(appVersion)").font(.subheadline).foregroundStyle(theme.muted)
+                NavigationLink {
+                    SettingsPage(title: "Gizlilik") {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar.")
+                            Text("VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır.")
+                            Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } label: { ChevronRow(title: "Gizlilik") }.buttonStyle(.plain)
+                Divider()
+                Button("Ayarları sıfırla", role: .destructive) { reset = true }
+            }.panel()
+        }
+        .confirmationDialog("Ayarlar sıfırlansın mı?", isPresented: $reset, titleVisibility: .visible) {
+            Button("Ayarları sıfırla", role: .destructive) { app.resetPreferences() }
+        } message: { Text("Araç profilleri ve tarama geçmişi saklanır.") }
+    }
+}
+
+/// A focused settings sub-screen: the app's panel look, scrolled, with a navigation title.
+private struct SettingsPage<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder var content: Content
+    @Environment(\.colorScheme) private var scheme
+    var theme: Palette { Palette(night: scheme == .dark) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
