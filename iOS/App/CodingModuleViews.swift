@@ -121,7 +121,7 @@ struct FeatureWriteSheet: View {
     @State private var choice = ""
     @State private var lastOperation: String?
     @State private var localBackup: [UInt8]?
-    @State private var progressLabels: [String] = []
+    @State private var steps: [ProgressStep] = []
     @State private var progressStep = 0
     @State private var message: String?
     @State private var loginCode = ""
@@ -130,6 +130,10 @@ struct FeatureWriteSheet: View {
     var theme: Palette { Palette(night: scheme == .dark) }
 
     enum Phase { case reading, ready, working, done, failed }
+
+    /// One line in the premium write stepper: a short, plain-language title and a one-line detail. No UDS commands or
+    /// hex ever reach this — the end user sees "Araca yazılıyor", the engineer sees the hex in the coding log.
+    struct ProgressStep { let title: String; let detail: String }
 
     /// The module asks for a VAG login code before writing; it comes prefilled with the known code.
     private var needsLogin: Bool { module.login != nil }
@@ -307,23 +311,91 @@ struct FeatureWriteSheet: View {
         }
     }
 
+    /// The write-in-progress view: a premium vertical stepper. A completed step is a green check, the active step a
+    /// spinning accent ring, a pending step a hollow dot; a filled rail links them and a top bar tracks overall
+    /// progress. Plain language only, with a standing reassurance that a backup was taken.
     private var codingProgress: some View {
-        Section("İşlem adımları") {
-            ForEach(Array(progressLabels.enumerated()), id: \.offset) { index, label in
-                HStack(spacing: 12) {
-                    Group {
-                        if index < progressStep {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        } else if index == progressStep {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "circle").foregroundStyle(.secondary)
-                        }
+        Section {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.15))
+                        Image(systemName: "cpu").font(.system(size: 20)).foregroundStyle(.tint)
+                    }.frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Araca yazılıyor").font(.headline)
+                        Text(verbatim: feature.label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .frame(width: 22)
-                    Text(verbatim: label).font(.subheadline)
+                    Spacer(minLength: 8)
+                    if !steps.isEmpty {
+                        Text(verbatim: "\(min(progressStep + 1, steps.count))/\(steps.count)")
+                            .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.tint)
+                    }
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.2))
+                        Capsule().fill(Color.accentColor).frame(width: geo.size.width * progressFraction)
+                    }
+                }.frame(height: 4).padding(.top, 14).padding(.bottom, 20)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        stepRow(index: index, step: step, isLast: index == steps.count - 1)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield.fill").font(.footnote).foregroundStyle(.secondary)
+                    Text("Yedek alındı · kesinti olsa bile ayarların güvende").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.09)))
+                .padding(.top, 18)
+            }
+            .padding(.vertical, 6)
+            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+        }
+    }
+
+    private var progressFraction: Double {
+        guard !steps.isEmpty else { return 0 }
+        return (Double(progressStep) + 0.5) / Double(steps.count)
+    }
+
+    @ViewBuilder
+    private func stepRow(index: Int, step: ProgressStep, isLast: Bool) -> some View {
+        let done = index < progressStep
+        let active = index == progressStep
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 0) {
+                ZStack {
+                    if done {
+                        Circle().fill(Color.green.opacity(0.18)).frame(width: 30, height: 30)
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.green)
+                    } else if active {
+                        Circle().stroke(Color.accentColor.opacity(0.25), lineWidth: 3).frame(width: 30, height: 30)
+                        ProgressView().controlSize(.small).tint(.accentColor)
+                    } else {
+                        Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 1).frame(width: 30, height: 30)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                if !isLast {
+                    Rectangle().fill(done ? Color.green.opacity(0.5) : Color.secondary.opacity(0.22))
+                        .frame(width: 2).frame(maxHeight: .infinity)
                 }
             }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: step.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(active ? Color.accentColor : (done ? .primary : .secondary))
+                Text(verbatim: step.detail).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+            .padding(.bottom, isLast ? 0 : 20)
+            Spacer(minLength: 0)
         }
     }
 
@@ -373,9 +445,9 @@ struct FeatureWriteSheet: View {
         guard let did = feature.did else { fail("Tanım eksik."); return }
         rememberLocalBackup(did: did)
         beginProgress([
-            "Yazma planı güvenli sunucudan hazırlanıyor.",
-            "Modülün güvenlik oturumu açılıyor ve değer yazılıyor.",
-            "Yazılan değer araçtan doğrulanıyor."
+            ProgressStep(title: "Güvenli hazırlık", detail: "Bağlantı kuruldu, yedek alındı"),
+            ProgressStep(title: "Araca yazma", detail: "Yeni ayar modüle gönderiliyor"),
+            ProgressStep(title: "Doğrulama", detail: "Değer araçtan onaylanıyor")
         ])
         phase = .working
         var operationID: String?
@@ -402,54 +474,12 @@ struct FeatureWriteSheet: View {
         }
     }
 
-    /// Diagnostic buttons use their own fixed route. The normal `write()` method above remains the production
-    /// automatic path; keeping the two separate makes the on-car comparison honest and easy to remove later.
-    private func writeTest(_ mode: Session.CodingWriteTestMode) async {
-        guard case .ready = phase else { return }
-        guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
-        guard let did = feature.did else { fail("Tanım eksik."); return }
-        rememberLocalBackup(did: did)
-        beginProgress([
-            "Test yazma planı güvenli sunucudan hazırlanıyor.",
-            "Modülün güvenlik oturumu açılıyor ve değer yazılıyor.",
-            "Yazılan değer araçtan doğrulanıyor."
-        ])
-        phase = .working
-        app.adapter.note("SEÇİLEN TEST: \(mode.logName)")
-        var operationID: String?
-        do {
-            let id = await app.codingIdentity(module: module)
-            let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
-                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
-                                                      part: id?.part, dataset: id?.dataset)
-            operationID = plan.operation
-            advanceProgress(to: 1)
-            let observed = try await app.codingWriteTest(module: module, command: plan.command, did: did,
-                                                         login: loginValue, mode: mode)
-            advanceProgress(to: 2)
-            let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
-            lastOperation = plan.operation
-            current = observed
-            if state == "verified" {
-                phase = .done
-                message = "\(mode.logName) ile yazıldı ve doğrulandı."
-            } else {
-                phase = .failed
-                message = "\(mode.logName) sonucu doğrulanamadı (durum: \(state))."
-            }
-        } catch {
-            if let operationID { _ = try? await account.confirmWrite(operation: operationID, observed: nil) }
-            app.adapter.note("TEST SONUCU: başarısız · \(error.localizedDescription)")
-            fail(error.localizedDescription)
-        }
-    }
-
     private func restore() async {
         guard case .ok(let c) = app.codingReadiness(), let did = feature.did else { return }
         beginProgress([
-            "Yedek değer hazırlanıyor.",
-            "Modülün güvenlik oturumu açılıyor ve eski değer yazılıyor.",
-            "Geri yüklenen değer araçtan doğrulanıyor."
+            ProgressStep(title: "Güvenli hazırlık", detail: "Yedek değer alınıyor"),
+            ProgressStep(title: "Geri yazma", detail: "Eski ayar modüle gönderiliyor"),
+            ProgressStep(title: "Doğrulama", detail: "Değer araçtan onaylanıyor")
         ])
         phase = .working
         do {
@@ -519,15 +549,15 @@ struct FeatureWriteSheet: View {
         "coding.backup.\(vin).\(module.id).\(did.uppercased())"
     }
 
-    private func beginProgress(_ labels: [String]) {
-        progressLabels = labels
+    private func beginProgress(_ list: [ProgressStep]) {
+        steps = list
         progressStep = 0
-        if let first = labels.first { app.adapter.note("İŞLEM • \(first)") }
+        if let first = list.first { app.adapter.note("İŞLEM • \(first.title)") }
     }
 
     private func advanceProgress(to step: Int) {
-        progressStep = min(max(step, 0), max(progressLabels.count - 1, 0))
-        if progressLabels.indices.contains(progressStep) { app.adapter.note("İŞLEM • \(progressLabels[progressStep])") }
+        progressStep = min(max(step, 0), max(steps.count - 1, 0))
+        if steps.indices.contains(progressStep) { app.adapter.note("İŞLEM • \(steps[progressStep].title)") }
     }
 
     private func fail(_ text: String?) {

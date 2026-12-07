@@ -36,7 +36,7 @@ enum ClientError: LocalizedError, Equatable {
         case .codingDisabled: return String(localized: "Kodlama şu an geçici olarak kapalı.")
         case .invalidCredentials: return String(localized: "Kullanıcı adı veya parola hatalı.")
         case .sessionEnded: return String(localized: "Oturumun sonlandırıldı. Lütfen tekrar giriş yap.")
-        case .securityLogout: return String(localized: "Güvenlik nedeniyle hesabınızdan çıkış yapıldı")
+        case .securityLogout: return String(localized: "Güvenlik nedeniyle hesabınızdan çıkış yapıldı. Lütfen tekrar giriş yapın.")
         case .deviceRevoked: return String(localized: "Bu cihazın hesaba erişimi kaldırıldı.")
         case .registrationClosed: return String(localized: "Yeni hesap oluşturma şu an kapalı.")
         case .nameTaken: return String(localized: "Bu kullanıcı adı alınmış. Başka bir ad dene.")
@@ -304,7 +304,7 @@ enum AccountNotice: Equatable {
         case .deviceRevoked: return "Bu cihazın hesaba erişimi yönetici tarafından kaldırıldı."
         case .suspended: return "Hesabın şu an kullanılamıyor. Ayrıntılar için destekle iletişime geç."
         case .sessionEnded: return "Güvenliğin için oturumun kapatıldı. Devam etmek için tekrar giriş yap."
-        case .securityLogout: return "Güvenlik nedeniyle hesabınızdan çıkış yapıldı"
+        case .securityLogout: return "Güvenlik nedeniyle hesabınızdan çıkış yapıldı. Lütfen tekrar giriş yapın."
         }
     }
 
