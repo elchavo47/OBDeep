@@ -58,4 +58,31 @@ final class ELMTests: XCTestCase {
         XCTAssertThrowsError(try ELM.payloads("41 0D 0Q>", request: "010D", prefix: [0x41, 0x0D]))
         XCTAssertThrowsError(try ELM.payloads("7F 04 11>", request: "04", prefix: [0x44]))
     }
+
+    func testISOtpLongWriteFramingAndFlowControl() throws {
+        let payload: [UInt8] = [0x2E, 0x06, 0x00, 0x0B, 0xB5, 0x1A, 0x00, 0x23, 0x80, 0x00,
+                                0x08, 0x00, 0x0A, 0x5E, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00,
+                                0x00, 0x00, 0x00]
+        XCTAssertEqual(UDS.isotpFrames(payload), [
+            "10 17 2E 06 00 0B B5 1A",
+            "21 00 23 80 00 08 00 0A",
+            "22 5E 00 14 00 00 00 00",
+            "23 00 00 00 00 00 00 00"
+        ])
+
+        let controls = UDS.flowControls("31 00 05 AA AA AA AA AA\r30 0F 05 AA AA AA AA AA\r>")
+        XCTAssertEqual(controls.count, 2)
+        XCTAssertEqual(controls.last?.flag, 0)
+        XCTAssertEqual(controls.last?.blockSize, 15)
+        XCTAssertEqual(controls.last?.stMin, 5)
+        XCTAssertEqual(UDS.flowControl("31 00 05\r30 0F 05\r>")?.flag, 0)
+    }
+
+    func testISOtpSeparationTimeRules() {
+        XCTAssertEqual(UDS.stMinNanos(0x05), 5_000_000)
+        XCTAssertEqual(UDS.stMinNanos(0xF1), 100_000)
+        XCTAssertEqual(UDS.stMinNanos(0xF9), 900_000)
+        XCTAssertEqual(UDS.stMinNanos(0x80), 127_000_000)
+        XCTAssertEqual(UDS.stMinNanos(0xFA), 127_000_000)
+    }
 }

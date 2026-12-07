@@ -312,20 +312,27 @@ enum UDS {
 
     /// The flow-control frame in a raw CAN reply (auto-formatting off): flag (0 clear-to-send, 1 wait, 2 overflow),
     /// block size and separation time. Nil when no 0x3x frame is present.
-    static func flowControl(_ raw: String) -> (flag: UInt8, blockSize: Int, stMin: UInt8)? {
+    static func flowControls(_ raw: String) -> [(flag: UInt8, blockSize: Int, stMin: UInt8)] {
+        var result: [(flag: UInt8, blockSize: Int, stMin: UInt8)] = []
         for line in ELM.rows(raw, request: "") {
             guard let bytes = ELM.hex(line), let first = bytes.first, first >> 4 == 0x3 else { continue }
-            return (first & 0x0F, bytes.count > 1 ? Int(bytes[1]) : 0, bytes.count > 2 ? bytes[2] : 0)
+            result.append((first & 0x0F, bytes.count > 1 ? Int(bytes[1]) : 0, bytes.count > 2 ? bytes[2] : 0))
         }
-        return nil
+        return result
+    }
+
+    /// The last FC matters when an adapter buffered `WAIT` followed by `CTS` before returning its prompt.
+    static func flowControl(_ raw: String) -> (flag: UInt8, blockSize: Int, stMin: UInt8)? {
+        flowControls(raw).last
     }
 
     /// The module's requested separation time (STmin from a flow-control frame) as nanoseconds: 0x00–0x7F is
-    /// milliseconds, 0xF1–0xF9 is 100–900 µs (ISO 15765-2). Reserved values return 0 so we lean on transport latency.
+    /// milliseconds, 0xF1–0xF9 is 100–900 µs (ISO 15765-2). Reserved values use the standard's conservative
+    /// 127 ms fallback rather than being treated as zero separation.
     static func stMinNanos(_ st: UInt8) -> UInt64 {
         if st <= 0x7F { return UInt64(st) * 1_000_000 }
         if (0xF1...0xF9).contains(st) { return UInt64(st - 0xF0) * 100_000 }
-        return 0
+        return 127_000_000
     }
 
     /// The UDS message in a raw single-frame CAN reply (auto-formatting off), stripping the "0L" PCI and any padding,

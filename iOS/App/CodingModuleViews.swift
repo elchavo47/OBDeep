@@ -359,7 +359,8 @@ struct FeatureWriteSheet: View {
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
                                                       part: id?.part, dataset: id?.dataset)
-            let observed = try await app.codingWrite(module: module, command: plan.command, did: did, login: loginValue)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did,
+                                                     login: loginValue, profile: plan.profile)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             lastOperation = plan.operation
             current = observed
@@ -404,7 +405,8 @@ struct FeatureWriteSheet: View {
         phase = .working
         do {
             let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
-            let observed = try await app.codingWrite(module: module, command: plan.command, did: did, login: loginValue)
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: did,
+                                                     login: loginValue, profile: plan.profile)
             _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             current = observed
             lastOperation = nil

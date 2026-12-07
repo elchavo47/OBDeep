@@ -544,6 +544,9 @@ final class CodingAccount: ObservableObject {
         let read: String
         let label: String
         let restore: Bool
+        /// Optional OEM/ECU-specific execution recipe returned inside the encrypted, signed write plan.
+        /// Absent on legacy servers, in which case the app keeps its existing compatible route.
+        let profile: CodingWriteProfile?
     }
     private struct WriteResult: Decodable { let operation: String; let state: String }
     private struct PrepareMsg: Encodable { let module: Int; let feature: String; let value: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int; let part: String?; let dataset: String? }

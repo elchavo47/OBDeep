@@ -98,8 +98,12 @@ extension Session {
     /// Opens VAG login access when a code is given, sends the server's write command, re-reads, and returns the
     /// observed bytes. A refusal is explained: wrong code, lock-out, or a module that wants more than a login code
     /// (SFD-protected units drop the classic login entirely).
-    func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil) async throws -> [UInt8] {
+    func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil,
+                     profile: CodingWriteProfile? = nil) async throws -> [UInt8] {
         try await codingSession(module: module) {
+            if let profile {
+                return try await self.codingWriteProfiled(command: command, did: did, login: login, profile: profile)
+            }
             var loginOffered = true
             var reply = ""
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
@@ -137,6 +141,163 @@ extension Session {
             _ = try UDS.payload(reply, service: 0x6E, did: did) // positive 6E or throws .rejected(reason)
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
+        }
+    }
+
+    /// Executes an OEM/ECU-specific recipe supplied in the encrypted and signed write plan.  This is intentionally
+    /// data-driven: a Ford, BMW or Stellantis ECU can select its own session, SecurityAccess level, prerequisite
+    /// routines and transport without adding another make-specific `if` to the app. Legacy plans never enter here.
+    private func codingWriteProfiled(command: String, did: String, login: UInt32?,
+                                     profile: CodingWriteProfile) async throws -> [UInt8] {
+        guard let target = ELM.hex(command), target.count >= 4, target.count <= 4095,
+              target[0] == 0x2E, UDS.hex(Array(target[1...2])).caseInsensitiveCompare(did) == .orderedSame else {
+            throw OBDError.invalid
+        }
+        if let expected = profile.expectedDataLength, target.count - 3 != expected {
+            adapter.note("✗ Profil veri uzunluğu uyuşmuyor · beklenen=\(expected) gelen=\(target.count - 3)")
+            throw OBDError.invalid
+        }
+
+        let session = try validatedProfileCommand(profile.sessionCommand ?? "10 03", allowedServices: [0x10])
+        adapter.note("YAZMA PROFİLİ: \(profile.name ?? "özel ECU") · oturum=\(UDS.request(session)) · taşıma=\(profile.transport.rawValue)")
+        var lastReply = ""
+        for attempt in 0...profile.retries {
+            if attempt > 0 { adapter.note("Profil yeniden deneme \(attempt + 1)/\(profile.retries + 1) · temiz oturum") }
+            _ = try? await adapter.command("10 01", seconds: 3)
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            let sessionReply = try await adapter.command(UDS.request(session), seconds: 5)
+            try validatePositive(sessionReply, request: session, expected: nil)
+
+            if profile.readBeforeSecurity {
+                adapter.note("Profil sırası: DID oku → güvenlik → ön adımlar → yaz")
+                let read = try await adapter.command(UDS.read(did: did), seconds: 6)
+                _ = try UDS.payload(read, service: 0x62, did: did)
+            } else {
+                adapter.note("Profil sırası: güvenlik → ön adımlar → yaz")
+            }
+
+            if let security = profile.security {
+                try await executeProfileSecurity(security, fallbackCode: login)
+            } else if let login {
+                _ = try await securityLogin(code: login)
+            }
+            try await executeProfileSteps(profile.preWrite, phase: "yazma öncesi")
+
+            lastReply = try await sendProfiledWrite(target, did: did, transport: profile.transport)
+            if UDS.negative(lastReply, service: 0x2E) == 0x24, attempt < profile.retries {
+                if await writeLanded(did: did, want: Array(target.dropFirst(3))) { break }
+                continue
+            }
+            break
+        }
+
+        if UDS.negative(lastReply, service: 0x2E) == 0x33 { throw CodingAccessError.notEnough }
+        _ = try UDS.payload(lastReply, service: 0x6E, did: did)
+        try await executeProfileSteps(profile.postWrite, phase: "yazma sonrası")
+        let back = try await adapter.command(UDS.read(did: did), seconds: 6)
+        return try UDS.payload(back, service: 0x62, did: did)
+    }
+
+    private func validatedProfileCommand(_ command: String, allowedServices: Set<UInt8>? = nil) throws -> [UInt8] {
+        guard let bytes = ELM.hex(command), !bytes.isEmpty, bytes.count <= 4095,
+              allowedServices?.contains(bytes[0]) ?? true else { throw OBDError.invalid }
+        return bytes
+    }
+
+    private func executeProfileSecurity(_ security: CodingWriteProfile.Security,
+                                        fallbackCode: UInt32?) async throws {
+        switch security.algorithm.lowercased() {
+        case "none", "":
+            adapter.note("Profil güvenliği: yok")
+        case "vag_additive":
+            guard let code = security.code ?? fallbackCode else { throw CodingAccessError.wrongCode }
+            let level = security.level ?? 0x03
+            guard level & 1 == 1, level < 0x7F else { throw OBDError.invalid }
+            adapter.note("Profil güvenliği: 27 \(String(format: "%02X", level))/\(String(format: "%02X", level + 1)) · vag_additive")
+            _ = try await securityLogin(code: code, level: level)
+        default:
+            adapter.note("✗ Desteklenmeyen güvenlik algoritması: \(security.algorithm)")
+            throw OBDError.unsupported
+        }
+    }
+
+    private func executeProfileSteps(_ steps: [CodingWriteProfile.Step], phase: String) async throws {
+        for (index, step) in steps.enumerated() {
+            do {
+                let request = try validatedProfileCommand(step.command)
+                adapter.note("Profil \(phase) \(index + 1)/\(steps.count): \(UDS.request(request))")
+                let response: String
+                if request.count > 7 {
+                    response = try await sendManualMultiFrame(request)
+                } else {
+                    response = try await adapter.command(UDS.request(request), seconds: UInt64((step.timeoutMs + 999) / 1000))
+                }
+                let expected = try step.expect.map { try validatedProfileCommand($0) }
+                try validatePositive(response, request: request, expected: expected)
+                if step.delayAfterMs > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(step.delayAfterMs) * 1_000_000)
+                }
+            } catch {
+                if step.optional {
+                    adapter.note("Profil \(phase) \(index + 1): opsiyonel adım reddedildi · \(error.localizedDescription)")
+                    continue
+                }
+                throw error
+            }
+        }
+    }
+
+    /// Validates the positive response using an explicit prefix when supplied, otherwise the UDS service's standard
+    /// echo fields. A negative response is always surfaced with its NRC instead of being mistaken for transport loss.
+    private func validatePositive(_ raw: String, request: [UInt8], expected: [UInt8]?) throws {
+        // 0x78 only means "response pending". Some adapters buffer it together with the final answer, so never
+        // turn a valid final positive response into a false failure merely because the pending frame came first.
+        if let negative = UDS.messages(raw).first(where: {
+            $0.count >= 3 && $0[0] == 0x7F && $0[1] == request[0] && $0[2] != 0x78
+        }) {
+            throw OBDError.rejected(UDS.reason(negative[2]))
+        }
+        let prefix: [UInt8]
+        if let expected, !expected.isEmpty {
+            prefix = expected
+        } else {
+            let sid = request[0] &+ 0x40
+            switch request[0] {
+            case 0x10, 0x11, 0x27, 0x28, 0x3E, 0x85 where request.count >= 2:
+                prefix = [sid, request[1] & 0x7F]
+            case 0x22, 0x2E, 0x2F where request.count >= 3:
+                prefix = [sid, request[1], request[2]]
+            case 0x31 where request.count >= 4:
+                prefix = [sid, request[1] & 0x7F, request[2], request[3]]
+            default:
+                prefix = [sid]
+            }
+        }
+        guard UDS.messages(raw).contains(where: { Array($0.prefix(prefix.count)) == prefix }) else { throw OBDError.noData }
+    }
+
+    private func sendProfiledWrite(_ bytes: [UInt8], did: String,
+                                   transport: CodingWriteProfile.Transport) async throws -> String {
+        switch transport {
+        case .automatic:
+            return try await sendCodingWrite(UDS.request(bytes), did: did)
+        case .manualISOtp:
+            adapter.note("profil taşıma: Manuel ISO-TP")
+            return bytes.count > 7 ? try await sendManualMultiFrame(bytes) : try await adapter.command(UDS.request(bytes), seconds: 8)
+        case .nativeELM:
+            adapter.note("profil taşıma: Native ELM")
+            let reply = try await adapter.command(UDS.request(bytes), seconds: 12)
+            let upper = reply.uppercased()
+            if upper.contains("ERR") || upper.contains("BUFFER") || upper.contains("?") { throw CodingAccessError.slowAdapter }
+            return reply
+        case .stpx:
+            guard bytes.count > 7 else { return try await adapter.command(UDS.request(bytes), seconds: 8) }
+            adapter.note("profil taşıma: STPX")
+            let hex = UDS.hex(bytes)
+            _ = try? await adapter.command("STCSEGT1", seconds: 3)
+            let reply = try await adapter.command("STPX d:\(hex), t:500", seconds: 15)
+            if reply.contains("?") || reply.uppercased().contains("ERR") { throw CodingAccessError.slowAdapter }
+            return reply
         }
     }
 
@@ -323,8 +484,11 @@ extension Session {
             // First frame → the module replies with a flow-control frame. We require clear-to-send (0x30) before any
             // consecutive frame: 0x31 = wait (we have no read-only primitive to poll, so surface it as retryable
             // busy), 0x32 = overflow (abort), anything else/none = no valid CTS so we do not blast frames.
-            var fc = UDS.flowControl(try await adapter.command(frames[0], seconds: 5))
-            adapter.note("Manuel FC: flag=\(fc.map { String($0.flag) } ?? "yok") BS=\(fc?.blockSize ?? 0) STmin=\(fc?.stMin ?? 0)")
+            let firstReply = try await adapter.command(frames[0], seconds: 5)
+            let receivedFCs = UDS.flowControls(firstReply)
+            var fc = receivedFCs.last
+            let history = receivedFCs.map { "\($0.flag)/\($0.blockSize)/\($0.stMin)" }.joined(separator: " → ")
+            adapter.note("Manuel FC: \(history.isEmpty ? "yok" : history) · seçilen flag=\(fc.map { String($0.flag) } ?? "yok") BS=\(fc?.blockSize ?? 0) STmin=\(fc?.stMin ?? 0)")
             switch fc?.flag {
             case 0x0: break
             case 0x2: await restore(); throw OBDError.rejected(UDS.reason(0x22))
@@ -337,6 +501,9 @@ extension Session {
             var reply = ""
             var responsesOn = true
             var sinceFC = 0
+            // STmin applies between the FC and the first CF too. ELM AT-command latency is usually already longer,
+            // but sleeping explicitly makes fast STN/USB transports correct as well.
+            if separation > 0 { try? await Task.sleep(nanoseconds: separation) }
             for (index, frame) in consecutive.enumerated() {
                 let last = index == consecutive.count - 1
                 // A boundary frame completes a block, so its reply carries the module's next flow-control frame;
@@ -350,7 +517,8 @@ extension Session {
                 reply = try await adapter.command(frame, seconds: last ? 8 : 2)
                 sinceFC += 1
                 if boundary {   // block full: require a fresh clear-to-send before continuing
-                    fc = UDS.flowControl(reply)
+                    let controls = UDS.flowControls(reply)
+                    fc = controls.last
                     switch fc?.flag {
                     case 0x0: break
                     case 0x2: await restore(); throw OBDError.rejected(UDS.reason(0x22))
@@ -375,8 +543,9 @@ extension Session {
 
     /// VAG login: UDS SecurityAccess level 3, key = seed + code. Returns false when the module offers no login
     /// (as on SFD-protected units), so a later refusal can be explained; throws for a wrong code or a lock-out.
-    func securityLogin(code: UInt32) async throws -> Bool {
-        let raw = try await adapter.command("27 03", seconds: 4)
+    func securityLogin(code: UInt32, level: UInt8 = 0x03) async throws -> Bool {
+        guard level & 1 == 1, level < 0x7F else { throw OBDError.invalid }
+        let raw = try await adapter.command(UDS.request([0x27, level]), seconds: 4)
         if let nrc = UDS.negative(raw, service: 0x27) {
             switch nrc {
             case 0x36: throw CodingAccessError.lockedOut
@@ -385,9 +554,10 @@ extension Session {
             default: throw OBDError.rejected(UDS.reason(nrc))
             }
         }
-        guard let seed = UDS.security(raw, level: 0x03) else { throw OBDError.noData }
+        guard let seed = UDS.security(raw, level: level) else { throw OBDError.noData }
         if seed.allSatisfy({ $0 == 0 }) { return true } // already unlocked in this session
-        let reply = try await adapter.command(UDS.request([0x27, 0x04] + UDS.loginKey(seed: seed, code: code)), seconds: 4)
+        let keyLevel = level + 1
+        let reply = try await adapter.command(UDS.request([0x27, keyLevel] + UDS.loginKey(seed: seed, code: code)), seconds: 4)
         if let nrc = UDS.negative(reply, service: 0x27) {
             switch nrc {
             case 0x35: throw CodingAccessError.wrongCode
@@ -396,7 +566,7 @@ extension Session {
             default: throw OBDError.rejected(UDS.reason(nrc))
             }
         }
-        guard UDS.security(reply, level: 0x04) != nil else { throw OBDError.noData }
+        guard UDS.security(reply, level: keyLevel) != nil else { throw OBDError.noData }
         return true
     }
 
@@ -411,7 +581,10 @@ extension Session {
     func codingSession<T>(module: CodingModule, _ work: () async throws -> T) async throws -> T {
         guard connected else { throw OBDError.disconnected }
         let address = (module.address ?? "").filter(\.isHexDigit)
-        guard address.count == 3 else { throw OBDError.unsupported } // 11-bit ISO 15765-4; 29-bit needs on-car work
+        // Normal ISO-TP addressing: 11-bit (`7E0`) and 29-bit (`18DAF110`) physical CAN identifiers. Extended and
+        // mixed addressing additionally consume a payload byte and therefore remain profile-gated until supplied by
+        // the server; silently treating those as normal would corrupt every multi-frame request.
+        guard address.count == 3 || address.count == 8 else { throw OBDError.unsupported }
         // One coding session at a time: the screen can open identity, read and write tasks together, and overlapping
         // adapter commands throw "busy". Wait for any running session to finish (no suspension between the check and
         // the claim, so on the main actor this can't double-claim).
@@ -439,7 +612,7 @@ extension Session {
             if foreground, connected { startPolling(epoch) }
         }
         _ = try await adapter.command("ATSH " + address, seconds: 3)
-        if let response = module.response?.filter(\.isHexDigit), response.count == 3 {
+        if let response = module.response?.filter(\.isHexDigit), response.count == address.count {
             _ = try await adapter.command("ATCRA " + response, seconds: 3)
         }
         // As otosinyal: long messages and CAN auto-formatting on, and ISO-TP flow control sent to the module's own

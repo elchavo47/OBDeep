@@ -247,7 +247,7 @@ final class UDSTests: XCTestCase {
         XCTAssertEqual(UDS.stMinNanos(0x7F), 127_000_000)      // 127 ms (max ms)
         XCTAssertEqual(UDS.stMinNanos(0xF1), 100_000)          // 100 µs
         XCTAssertEqual(UDS.stMinNanos(0xF9), 900_000)          // 900 µs
-        XCTAssertEqual(UDS.stMinNanos(0x80), 0)                // reserved → lean on transport latency
+        XCTAssertEqual(UDS.stMinNanos(0x80), 127_000_000)      // reserved → conservative ISO-TP fallback
     }
 
     func testSingleFrameStripsPciAndPadding() {

@@ -46,6 +46,92 @@ struct CodingOption: Decodable, Hashable {
     let label: String?
 }
 
+/// Server-signed execution recipe for one ECU/DID family.  UDS defines the wire services, but the active
+/// diagnostic session, SecurityAccess level, seed/key algorithm and prerequisite routines are OEM/ECU specific.
+/// Every field is optional/defaulted so older servers continue to use the legacy VAG-compatible path unchanged.
+struct CodingWriteProfile: Decodable, Hashable {
+    enum Transport: String, Decodable, Hashable {
+        case automatic
+        case manualISOtp = "manual_isotp"
+        case nativeELM = "native_elm"
+        case stpx
+    }
+
+    struct Security: Decodable, Hashable {
+        /// `none` or `vag_additive`. More algorithms can be added without changing the transport engine.
+        let algorithm: String
+        /// Odd requestSeed sub-function (1, 3, 5...). sendKey is level + 1.
+        let level: UInt8?
+        /// Optional per-profile code. When absent, the module/login field entered by the user is used.
+        let code: UInt32?
+
+        private enum CodingKeys: String, CodingKey { case algorithm, level, code }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            algorithm = (try? c.decode(String.self, forKey: .algorithm)) ?? "none"
+            if let value = try? c.decode(UInt8.self, forKey: .level) { level = value }
+            else if let text = try? c.decode(String.self, forKey: .level) {
+                level = UInt8(text.replacingOccurrences(of: "0x", with: ""), radix: 16) ?? UInt8(text)
+            } else { level = nil }
+            if let value = try? c.decode(UInt32.self, forKey: .code) { code = value }
+            else if let text = try? c.decode(String.self, forKey: .code) { code = UInt32(text) }
+            else { code = nil }
+        }
+    }
+
+    struct Step: Decodable, Hashable {
+        let command: String
+        /// Optional expected positive-response prefix, e.g. `71 01 FF 00`; otherwise it is derived from request SID.
+        let expect: String?
+        let optional: Bool
+        let timeoutMs: Int
+        let delayAfterMs: Int
+
+        private enum CodingKeys: String, CodingKey { case command, expect, optional, timeoutMs = "timeout_ms", delayAfterMs = "delay_after_ms" }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            command = try c.decode(String.self, forKey: .command)
+            expect = try? c.decodeIfPresent(String.self, forKey: .expect)
+            optional = (try? c.decode(Bool.self, forKey: .optional)) ?? false
+            timeoutMs = min(max((try? c.decode(Int.self, forKey: .timeoutMs)) ?? 5_000, 250), 60_000)
+            delayAfterMs = min(max((try? c.decode(Int.self, forKey: .delayAfterMs)) ?? 0, 0), 10_000)
+        }
+    }
+
+    let name: String?
+    /// Full DiagnosticSessionControl request, normally `10 03`; `nil` keeps the session opened by codingSession.
+    let sessionCommand: String?
+    let readBeforeSecurity: Bool
+    let security: Security?
+    let preWrite: [Step]
+    let postWrite: [Step]
+    let transport: Transport
+    let expectedDataLength: Int?
+    let retries: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case name, security, transport, retries
+        case sessionCommand = "session_command"
+        case readBeforeSecurity = "read_before_security"
+        case preWrite = "pre_write"
+        case postWrite = "post_write"
+        case expectedDataLength = "expected_data_length"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+        sessionCommand = try? c.decodeIfPresent(String.self, forKey: .sessionCommand)
+        readBeforeSecurity = (try? c.decode(Bool.self, forKey: .readBeforeSecurity)) ?? true
+        security = try? c.decodeIfPresent(Security.self, forKey: .security)
+        preWrite = (try? c.decode([Step].self, forKey: .preWrite)) ?? []
+        postWrite = (try? c.decode([Step].self, forKey: .postWrite)) ?? []
+        transport = (try? c.decode(Transport.self, forKey: .transport)) ?? .automatic
+        expectedDataLength = try? c.decodeIfPresent(Int.self, forKey: .expectedDataLength)
+        retries = min(max((try? c.decode(Int.self, forKey: .retries)) ?? 0, 0), 2)
+    }
+}
+
 struct CodingFeature: Decodable, Identifiable, Hashable {
     let id: String
     let category: String?

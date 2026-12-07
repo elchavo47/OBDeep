@@ -44,6 +44,39 @@ adapter proved it always returns `ERR75`; the unchanged automatic route still re
 transient on multi-frame), retries once from a fresh extended session — the pattern CarCoding uses
 (`writeDidRetry`). All UDS NRCs have Turkish text in `UDS.reason`.
 
+## ECU write profiles
+
+Writing is no longer hard-wired to one VAG module. The encrypted and signed `prepareWrite` response may include a
+`profile` that describes the ECU-specific session, security level, preparation/finalisation steps and transport.
+When it is absent, old server responses keep using the existing VAG-compatible path without any migration.
+
+```json
+{
+  "profile": {
+    "name": "mqb-long-coding",
+    "session_command": "10 03",
+    "read_before_security": true,
+    "security": { "algorithm": "vag_additive", "level": "03" },
+    "pre_write": [
+      { "command": "31 01 FF 00", "expect": "71 01 FF 00", "optional": true }
+    ],
+    "post_write": [
+      { "command": "11 01", "expect": "51 01", "optional": true, "delay_after_ms": 1000 }
+    ],
+    "transport": "automatic",
+    "expected_data_length": 20,
+    "retries": 1
+  }
+}
+```
+
+Supported transports are `automatic`, `manual_isotp`, `native_elm` and `stpx`. Security is currently `none` or
+`vag_additive`; an unknown algorithm is rejected instead of guessing a key. Each step has bounded timeouts and may
+declare an exact positive-response prefix. The engine validates DID and payload length, starts retries from a clean
+session, handles buffered flow-control `WAIT` → `CTS`, honours block size and STmin, and verifies the DID by reading
+it back after writing. Normal 11-bit and 29-bit physical CAN identifiers are supported; extended/mixed addressing
+must be added as an explicit future profile because it consumes a payload byte.
+
 **Not yet ported from CarCoding (Hermes v96 decompile), biggest first:** STN `STPX`/`STCSEGT1` hardware
 segmentation (the fast, reliable path on STN adapters), native-ATCFC1 vs manual adapter-capability
 detection + per-adapter quirk table (`slowFlowControl`, `noATCFC1`, `slowATZ`), periodic TesterPresent
