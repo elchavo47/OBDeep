@@ -554,10 +554,9 @@ final class CodingAccount: ObservableObject {
     @discardableResult
     func reportIntegrity(kind: String, detail: String = "") async -> Bool {
         var meta = detail
-        #if canImport(UIKit)
-        meta += (meta.isEmpty ? "" : " · ") + UIDevice.current.model + " iOS " + UIDevice.current.systemVersion
-        #endif
-        let body = ["kind": kind, "detail": String(meta.prefix(160))]
+        let snapshot = IntegrityGuard.deviceReport()
+        if !snapshot.isEmpty { meta += (meta.isEmpty ? "" : " · ") + snapshot }
+        let body = ["kind": kind, "detail": String(meta.prefix(460))]
         struct Ack: Decodable { let banned: Bool? }
         do {
             let ack: Ack = try await authorized { api, token in
