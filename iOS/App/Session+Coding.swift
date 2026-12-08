@@ -114,9 +114,12 @@ extension Session {
             }
             var loginOffered = true
             var reply = ""
-            // "Araca yaz" is the single production path and uses the proven VAG prep sequence: when there is a VAG
-            // login, send the workshop fingerprint (F199 date then F198 tester ID) before the 2E from the first attempt.
-            var needsFingerprint = (login != nil)
+            // "Araca yaz" is the single production path. Most long-coding blocks (DID 0600) accept the 2E right after
+            // SecurityAccess with no workshop fingerprint, and a fingerprint we can't complete — e.g. an F198 whose
+            // length the module won't reveal (22 F198 -> 7F 22 31) and rejects (7F 2E 13) — can itself leave the ECU
+            // in a sequence-error state. So the first attempt writes clean (login -> 2E); only a 7F 2E 24 brings in
+            // the fingerprint on the retry, for the modules that genuinely demand it.
+            var needsFingerprint = false
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
             // The module wants the block read in-session, but the read must come BEFORE unlocking: a read between
             // 27 04 and the 2E can draw 7F 2E 24 (requestSequenceError). So: read, security, write — the 2E is the
@@ -434,7 +437,8 @@ extension Session {
             candidates.append(sized(obdeep, currentF198.count))
             candidates.append(currentF198)
         }
-        candidates.append(obdeep + [0, 0, 0, 0]) // legacy 10-byte tester ID
+        // If F198 can't be read, its width is unknown: writing a guessed length only draws 7F 2E 13 and can push the
+        // module into a sequence-error state that then rejects the real 2E. In that case write F199 alone.
         var seen = Set<[UInt8]>()
         candidates = candidates.filter { seen.insert($0).inserted }
 
@@ -446,7 +450,11 @@ extension Session {
         _ = try UDS.payload(f199, service: 0x6E, did: "F199")
         self.adapter.note("VAG parmak izi F199: kabul edildi")
 
-        // 2) F198 — try each candidate until one is accepted. Never fatal.
+        // 2) F198 — try each candidate until one is accepted. Never fatal. Skipped entirely when F198 is unreadable.
+        if candidates.isEmpty {
+            self.adapter.note("VAG parmak izi F198: okunamadı, atlandı — F199 yazıldı, yazmaya devam ediliyor")
+            return
+        }
         for (index, tester) in candidates.enumerated() {
             let bytes = [0x2E, 0xF1, 0x98] + tester
             let response = bytes.count > 7 ? try await self.sendManualMultiFrame(bytes)
