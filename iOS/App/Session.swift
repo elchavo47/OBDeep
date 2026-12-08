@@ -287,7 +287,7 @@ final class Session: ObservableObject {
 
     /// One VIN read attempt, optionally on a specific ECU header. Restores the broadcast header afterwards so the
     /// next poll is unaffected.
-    private func readVINAttempt(_ request: String, prefix: [UInt8], header: (set: String, recv: String)?, token: Int) async throws -> String {
+    private func readVINAttempt(_ request: String, prefix: [UInt8], header: (set: String, recv: String)?, token: UUID) async throws -> String {
         if let header {
             _ = try? await adapter.command("ATSH " + header.set)
             _ = try? await adapter.command("ATCRA " + header.recv)
