@@ -4,10 +4,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A new push on the same branch cancels the previous (still-queued) run, so the
+# macOS runner queue never piles up with stale iOS builds waiting for a worker.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
-    runs-on: macos-15
-    timeout-minutes: 15
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
