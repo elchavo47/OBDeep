@@ -35,6 +35,7 @@ struct CodingScreen: View {
     private var screenState: String {
         switch account.service {
         case .maintenance: return "maintenance"
+        case .updateRequired: return "update"
         case .codingOff: return "paused"
         default: return account.signedIn ? "in" : "out"
         }
@@ -75,6 +76,9 @@ struct CodingScreen: View {
         switch account.service {
         case .maintenance(let note):
             ServiceNoticeCard(kind: .maintenance, note: note) { await account.sync(force: true) }
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+        case .updateRequired(let min):
+            ServiceNoticeCard(kind: .updateRequired, note: min) { await account.sync(force: true) }
                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
         case .codingOff:
             ServiceNoticeCard(kind: .paused, note: "") { await account.sync(force: true) }

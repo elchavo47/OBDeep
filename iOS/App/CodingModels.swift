@@ -7,6 +7,11 @@ struct ServiceStatus: Decodable, Equatable {
     let message: String?
     let registration: Bool?
     let support: String?
+    let minAppVersion: String?
+    enum CodingKeys: String, CodingKey {
+        case service, coding, maintenance, message, registration, support
+        case minAppVersion = "min_app_version"
+    }
 }
 
 struct CodingCategory: Decodable, Hashable {

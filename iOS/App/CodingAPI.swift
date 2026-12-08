@@ -282,6 +282,8 @@ private enum SecureStore {
 enum CodingService: Equatable {
     case unknown, ready, offline, codingOff
     case maintenance(String)
+    /// The server requires a newer app than this one; carries the minimum version for the message.
+    case updateRequired(String)
 }
 
 /// Why the app signed this device out; shown once on the sign-in card.
@@ -386,6 +388,11 @@ final class CodingAccount: ObservableObject {
                 update(\.service, .maintenance((status.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)))
                 return
             }
+            // The server can require a minimum app version; an older build must update before it can be used.
+            if let min = status.minAppVersion, Self.appIsOlder(than: min) {
+                update(\.service, .updateRequired(min))
+                return
+            }
             update(\.service, status.coding == "enabled" ? .ready : .codingOff)
         } catch {
             // Keep a known maintenance state through a network blip; otherwise say we are offline.
@@ -394,6 +401,19 @@ final class CodingAccount: ObservableObject {
             return
         }
         if signedIn { await refreshAccount() }
+    }
+
+    /// True when this build's short version is older than `minimum`, compared as dotted numeric components
+    /// ("1.3.4" vs "1.4" -> older). Missing/non-numeric parts count as 0.
+    static func appIsOlder(than minimum: String) -> Bool {
+        let current = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
+        func parts(_ s: String) -> [Int] { s.split(separator: ".").map { Int($0) ?? 0 } }
+        let a = parts(current), b = parts(minimum)
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+            if x != y { return x < y }
+        }
+        return false
     }
 
     /// Central handling of server answers that change what the screen should show.

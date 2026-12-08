@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shown instead of the coding screen while the server is in maintenance (with the panel's note) or coding is paused.
 struct ServiceNoticeCard: View {
-    enum Kind { case maintenance, paused }
+    enum Kind { case maintenance, paused, updateRequired }
     let kind: Kind
     let note: String
     let retry: () async -> Void
@@ -13,13 +13,14 @@ struct ServiceNoticeCard: View {
 
     var body: some View {
         let theme = Palette(night: scheme == .dark)
-        let tint = kind == .maintenance ? theme.amber : theme.accent
+        let tint: Color = { switch kind { case .maintenance: return theme.amber; case .updateRequired: return theme.red; case .paused: return theme.accent } }()
+        let symbol: String = { switch kind { case .maintenance: return "wrench.and.screwdriver.fill"; case .updateRequired: return "arrow.down.circle.fill"; case .paused: return "pause.circle.fill" } }()
         VStack(spacing: 22) {
             ZStack {
                 Circle().fill(tint.opacity(0.12)).frame(width: 132, height: 132)
                     .scaleEffect(pulse ? 1.08 : 0.92).opacity(pulse ? 0.55 : 1)
                 Circle().fill(tint.opacity(0.18)).frame(width: 96, height: 96)
-                Image(systemName: kind == .maintenance ? "wrench.and.screwdriver.fill" : "pause.circle.fill")
+                Image(systemName: symbol)
                     .font(.system(size: 38, weight: .semibold))
                     .foregroundStyle(LinearGradient(colors: [tint.opacity(0.75), tint], startPoint: .top, endPoint: .bottom))
                     .rotationEffect(.degrees(pulse && kind == .maintenance ? -8 : 0))
@@ -28,18 +29,21 @@ struct ServiceNoticeCard: View {
             .accessibilityHidden(true)
 
             VStack(spacing: 10) {
-                Text(LocalizedStringKey(kind == .maintenance ? "Bakım çalışması" : "Kodlama kısa bir süre kapalı"))
+                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım çalışması"; case .updateRequired: return "Güncelleme gerekli"; case .paused: return "Kodlama kısa bir süre kapalı" } }()))
                     .font(.title2.bold()).multilineTextAlignment(.center)
                 if kind == .maintenance, !note.isEmpty {
                     Text(verbatim: note)
                         .font(.body).foregroundStyle(theme.text).multilineTextAlignment(.center)
                         .padding(14).frame(maxWidth: .infinity)
                         .background(theme.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else if kind == .updateRequired {
+                    Text(verbatim: "Bu uygulama sürümü artık desteklenmiyor. Kodlamayı kullanmak için App Store’dan güncelle" + (note.isEmpty ? "." : " (gerekli sürüm: \(note))."))
+                        .font(.body).foregroundStyle(theme.muted).multilineTextAlignment(.center)
                 } else {
                     Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor."))
                         .font(.body).foregroundStyle(theme.muted).multilineTextAlignment(.center)
                 }
-                Text(LocalizedStringKey(kind == .maintenance ? "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder." : "Tekrar açıldığında bu ekran kendiliğinden kapanır."))
+                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder."; case .updateRequired: return "Güncelledikten sonra bu ekran kendiliğinden kapanır."; case .paused: return "Tekrar açıldığında bu ekran kendiliğinden kapanır." } }()))
                     .font(.footnote).foregroundStyle(theme.muted).multilineTextAlignment(.center)
             }
 
