@@ -494,12 +494,6 @@ struct FeatureWriteSheet: View {
 
     private func restore() async {
         guard case .ok(let c) = app.codingReadiness(), let did = feature.did else { return }
-        // Nothing to restore if the module already holds the backed-up value: tell the user, keep the backup, don't write.
-        if lastOperation == nil, let backup = localBackup, current == backup {
-            phase = .done
-            message = "Değer zaten yedekle aynı — geri yüklemeye gerek yok."
-            return
-        }
         beginProgress([
             ProgressStep(title: "Güvenli hazırlık", detail: "Yedek değer alınıyor"),
             ProgressStep(title: "Geri yazma", detail: "Eski ayar modüle gönderiliyor"),
@@ -556,11 +550,13 @@ struct FeatureWriteSheet: View {
 
     private func restoreLocalBackupState(did: String) {
         let key = localBackupKey(did: did)
-        // Keep the pre-write backup persistent once taken: the "restore" button stays available after leaving and
-        // re-entering the module. Whether the current value already equals the backup is reported when the user taps
-        // restore (a "value is already the same" notice), never by deleting the backup here.
+        // The backup is shown up front by loadLocalBackup (survives re-entry, even offline). Here, once a live read
+        // confirms the module already holds the backed-up value, there is nothing to restore, so drop the backup and
+        // hide the button; otherwise keep it available.
         if let data = UserDefaults.standard.data(forKey: key), !data.isEmpty {
-            localBackup = [UInt8](data)
+            let saved = [UInt8](data)
+            if saved == current { UserDefaults.standard.removeObject(forKey: key); localBackup = nil }
+            else { localBackup = saved }
         }
 
         // One-time recovery for the field write made by builds that did not persist test backups. It is deliberately
