@@ -1,0 +1,32 @@
+# Codemagic CI — builds the unsigned OBDeep IPA on a macOS runner.
+# Mirrors the `ios` job in .github/workflows/validate.yml so the artifact
+# is identical, but runs on Codemagic's own Mac pool (no GitHub macOS queue).
+#
+# Free tier: 500 macOS M2 minutes/month on a PERSONAL account (not a Team).
+# No automatic trigger on purpose — start a build by hand from the Codemagic
+# UI only when an IPA is needed, so pushes don't burn the monthly minutes
+# (GitHub Actions still runs the Linux tests on every push for free).
+
+workflows:
+  ios-unsigned:
+    name: OBDeep unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          which xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned IPA
+        script: |
+          xcodebuild -scheme OBDeep -sdk iphoneos -configuration Release \
+            -derivedDataPath build/iphoneos CODE_SIGNING_ALLOWED=NO build
+          mkdir -p build/package/Payload
+          cp -R build/iphoneos/Build/Products/Release-iphoneos/OBDeep.app build/package/Payload/
+          cd build/package
+          zip -qr OBDeep-unsigned.ipa Payload
+          unzip -tq OBDeep-unsigned.ipa
+    artifacts:
+      - build/package/OBDeep-unsigned.ipa
