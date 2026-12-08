@@ -32,7 +32,6 @@ enum IntegrityGuard {
         if reparented() { return (.debugger, "ppid") }
         if injectedEnv() { return (.hook, "env") }
         if let image = injectedImage() { return (.hook, "img:" + image) }
-        if let foreign = foreignImage() { return (.hook, "load:" + foreign) }
         if inlineHooked() { return (.hook, "prolog") }
         if controlPortOpen() { return (.frida, "ipc") }
         if let path = compromiseArtefact() { return (.jailbreak, path) }
@@ -124,26 +123,6 @@ enum IntegrityGuard {
             for needle in needles where !needle.isEmpty && name.contains(needle) {
                 return needle
             }
-        }
-        #endif
-        return nil
-    }
-
-    /// Name-independent injection detection. Every legitimate Mach-O image is served from the dyld shared cache (its
-    /// path reports /System or /usr/lib) or lives inside our own app bundle. Anything loaded from anywhere else — a
-    /// jailbreak path, a container's Documents/tmp, /var/jb — is a foreign dylib whatever it calls itself, so this
-    /// catches a custom tweak that the name list above never would. Bundle paths are matched with and without the
-    /// /private prefix, since dyld reports either form.
-    private static func foreignImage() -> String? {
-        #if canImport(MachO)
-        let bundle = Bundle.main.bundlePath
-        let altBundle = bundle.hasPrefix("/private") ? String(bundle.dropFirst(8)) : "/private" + bundle
-        for index in 0..<_dyld_image_count() {
-            guard let raw = _dyld_get_image_name(index) else { continue }
-            let path = String(cString: raw)
-            if path.hasPrefix("/System/") || path.hasPrefix("/usr/lib/") || path.hasPrefix("/usr/local/lib/")
-                || path.hasPrefix("/Developer/") || path.hasPrefix(bundle) || path.hasPrefix(altBundle) { continue }
-            return (path as NSString).lastPathComponent
         }
         #endif
         return nil
