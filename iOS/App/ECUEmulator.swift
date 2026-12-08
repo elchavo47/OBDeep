@@ -28,7 +28,10 @@ final class ECUEmulator {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
         if upper.hasPrefix("AT") || upper.hasPrefix("ST") { return atReply(upper) }
-        guard let bytes = ELM.hex(trimmed), !bytes.isEmpty else { return "?" }
+        // UDS requests arrive space-separated ("22 06 00"); ELM.hex needs a contiguous even-length string, so strip
+        // whitespace before parsing — otherwise every hex command falls through to "?".
+        let compact = trimmed.filter { !$0.isWhitespace }
+        guard let bytes = ELM.hex(compact), !bytes.isEmpty else { return "?" }
         return udsReply(bytes)
     }
 
