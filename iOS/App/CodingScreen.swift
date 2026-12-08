@@ -16,6 +16,7 @@ struct CodingScreen: View {
     @State private var query = ""
     @State private var hits: [CodingSearchHit] = []
     @State private var searching = false
+    @State private var showAdapter = false
     private var theme: Palette { Palette(night: scheme == .dark) }
 
     let openSettings: () -> Void
@@ -53,6 +54,7 @@ struct CodingScreen: View {
             content
         }
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.88), value: screenState)
+        .sheet(isPresented: $showAdapter) { AdapterScreen(app: app) }
         .task {
             account.load()
             await account.sync(force: true)
@@ -87,6 +89,7 @@ struct CodingScreen: View {
                     } else if generation == nil {
                         vehicleNeeded
                     } else {
+                        statusStrip
                         moduleSection
                     }
                 } else {
@@ -130,6 +133,41 @@ struct CodingScreen: View {
             Circle().fill(.white.opacity(0.07)).frame(width: 140, height: 140).offset(x: 40, y: -50).allowsHitTesting(false)
         }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    // MARK: connection + summary strip
+
+    /// A tap-through status card above the module list: connection state (live / emulator / offline) on the left,
+    /// a module + feature tally on the right. Tapping opens the adapter screen, where the ECU emulator also lives,
+    /// so the coding tab's first screen shows where the user stands and how to connect.
+    private var statusStrip: some View {
+        let featureCount = modules.reduce(0) { $0 + $1.features }
+        let connected = app.connected
+        let emu = app.emulated
+        return Button { showAdapter = true } label: {
+            HStack(spacing: 12) {
+                IconTile(symbol: emu ? "cpu" : (connected ? "checkmark.circle.fill" : "bolt.horizontal.circle"),
+                         color: emu ? theme.violet : (connected ? theme.green : theme.muted), size: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(emu ? "Emülatör modu" : (connected ? "Araca bağlı" : "Bağlı değil"))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                    Text(emu ? "Sanal modül · test" : (connected ? (app.adapterName.isEmpty ? "Hazır" : app.adapterName) : "Bağlanmak için dokun"))
+                        .font(.caption).foregroundStyle(theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if !modules.isEmpty {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(modules.count)").font(.headline).foregroundStyle(theme.text)
+                        Text(featureCount > 0 ? "modül · \(featureCount) özellik" : "modül")
+                            .font(.caption2).foregroundStyle(theme.muted)
+                    }
+                }
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .panel(14)
+        }
+        .buttonStyle(.plain)
     }
 
     private func chip(symbol: String, text: Text) -> some View {
