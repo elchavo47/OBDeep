@@ -273,7 +273,33 @@ final class Session: ObservableObject {
             }
         }
         try check(token)
-        let data = try await payloads("0902", [0x49, 0x02], seconds: 8)
+        // Primary: OBD Mode 09 PID 02 (functional broadcast). Many VAG modules answer this.
+        if let vin = try? await readVINAttempt("0902", prefix: [0x49, 0x02], header: nil, token: token), ELM.isVIN(vin) {
+            return vin
+        }
+        try check(token)
+        // Fallback: UDS 22 F190 on the engine ECU (7E0 -> 7E8). Cars that refuse Mode 09 still answer this, which
+        // keeps VIN-dependent flows (coding) working instead of dead-ending when 0902 returns nothing.
+        let vin = try await readVINAttempt("22 F1 90", prefix: [0x62, 0xF1, 0x90], header: ("7E0", "7E8"), token: token)
+        guard ELM.isVIN(vin) else { throw OBDError.invalid }
+        return vin
+    }
+
+    /// One VIN read attempt, optionally on a specific ECU header. Restores the broadcast header afterwards so the
+    /// next poll is unaffected.
+    private func readVINAttempt(_ request: String, prefix: [UInt8], header: (set: String, recv: String)?, token: Int) async throws -> String {
+        if let header {
+            _ = try? await adapter.command("ATSH " + header.set)
+            _ = try? await adapter.command("ATCRA " + header.recv)
+        }
+        let data: [[UInt8]]
+        do {
+            data = try await payloads(request, prefix, seconds: 8)
+        } catch {
+            if header != nil { _ = try? await adapter.command("ATSH 7DF"); _ = try? await adapter.command("ATCRA") }
+            throw error
+        }
+        if header != nil { _ = try? await adapter.command("ATSH 7DF"); _ = try? await adapter.command("ATCRA") }
         try check(token)
         return try ELM.vin(data)
     }

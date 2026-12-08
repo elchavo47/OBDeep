@@ -88,6 +88,10 @@ enum ELM {
     }
 
     static func vin(_ payloads: [[UInt8]]) throws -> String {
+        // UDS 22 F190: one 17-byte ASCII block (the 62 F1 90 prefix is already stripped by the caller).
+        if payloads.count == 1, payloads[0].count == 17, let text = String(bytes: payloads[0], encoding: .ascii), isVIN(text) {
+            return text
+        }
         let direct = payloads.compactMap { $0.first == 1 && $0.count == 18 ? String(bytes: $0.dropFirst(), encoding: .ascii) : nil }
         if let first = direct.first, direct.allSatisfy({ $0 == first }), payloads.count == direct.count,
            isVIN(first) { return first }
