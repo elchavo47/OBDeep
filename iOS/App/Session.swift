@@ -189,6 +189,7 @@ final class Session: ObservableObject {
                     garage.preferences.lastAdapterName = name
                 }
                 startPolling(token)
+                autoIdentifyVehicle()
             } catch {
                 guard epoch == token else { return }
                 adapter.close()

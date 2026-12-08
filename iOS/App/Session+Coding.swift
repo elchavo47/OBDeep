@@ -3,6 +3,36 @@ import SwiftUI
 import UIKit
 
 extension Session {
+    // MARK: Auto vehicle identification
+
+    /// After a fresh connection, if the active vehicle has no catalogue match yet, read the VIN in the
+    /// background and set the generation from a unique match — so the user never has to open the editor and
+    /// run "find VIN" by hand. The VIN itself is NOT stored (privacy); only the matched catalogue id/name are
+    /// written, straight into the garage array to avoid `saveVehicle`'s active-vehicle disconnect. Silent on
+    /// ambiguity or no match: the manual editor still covers those.
+    func autoIdentifyVehicle() {
+        guard connected, !emulated, let active = garage.active,
+              let current = garage.vehicles.first(where: { $0.id == active }), current.catalogID == nil else { return }
+        Task {
+            guard let vin = try? await readVIN(), ELM.isVIN(vin) else { return }
+            let matches = VINResolver.resolve(vin, in: await VehicleCatalog.shared.makes(),
+                                              currentYear: Calendar.current.component(.year, from: Date())).matches
+            guard matches.count == 1, let match = matches.first,
+                  connected, garage.active == active,
+                  let index = garage.vehicles.firstIndex(where: { $0.id == active }),
+                  garage.vehicles[index].catalogID == nil else { return }
+            garage.vehicles[index].brand = match.make
+            garage.vehicles[index].model = match.model
+            garage.vehicles[index].catalogID = match.generation.id
+            garage.vehicles[index].catalogName = match.generation.name
+            if garage.vehicles[index].year.isEmpty, let range = match.generation.range,
+               range.lowerBound == range.upperBound {
+                garage.vehicles[index].year = String(range.lowerBound)
+            }
+            adapter.note("Araç VIN ile otomatik tanındı: \(match.make) \(match.generation.name)")
+        }
+    }
+
     // MARK: Coding write (car side)
 
     /// Explicit transport/session combinations exposed only by the coding test buttons. The normal write button
