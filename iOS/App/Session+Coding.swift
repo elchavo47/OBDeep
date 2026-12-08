@@ -115,13 +115,11 @@ extension Session {
             var loginOffered = true
             var reply = ""
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
-            // Many long-coding blocks (DID 0600) write with NO security access at all — CarScanner codes this exact
-            // "speed warning" block with "şifre gerekmez". Doing an unneeded SecurityAccess, and worse a fingerprint
-            // whose F198 the module rejects, pushes the ECU into a sequence-error state that then refuses the 2E with
-            // 7F 2E 24. So escalate only on demand: stage 0 is the clean path (read-in-session, then the 2E, no login,
-            // no fingerprint); stage 1 adds SecurityAccess; stage 2 adds the F198/F199 fingerprint. Whatever lands
-            // first wins. Only a real refusal (7F 2E 33/35 security, or 24 sequence) moves to the next stage.
-            for stage in 0..<3 {
+            // Exactly what the working reference app does, captured from its live BLE traffic on this cluster: extended
+            // session, read the block in-session, then the F199/F198 workshop fingerprint with NO SecurityAccess, then
+            // the coding 2E. No 27 login anywhere. So stage 0 = read → fingerprint (no login) → 2E. Only if the module
+            // actually refuses (7F 2E 33/35 security, or 24 sequence) does stage 1 add a login before the same steps.
+            for stage in 0..<2 {
                 if stage > 0 {
                     _ = try? await self.adapter.command("10 01", seconds: 3)
                     try? await Task.sleep(nanoseconds: 80_000_000)
@@ -129,14 +127,14 @@ extension Session {
                 }
                 _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
                 if stage >= 1, let login { loginOffered = try await self.securityLogin(code: login) }
-                if stage >= 2, login != nil { try? await self.sendVagCodingFingerprint() }
+                try? await self.sendVagCodingFingerprint()
                 reply = try await self.sendCodingWrite(command, did: did)
                 let up = reply.uppercased()
                 if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
                 let neg = UDS.negative(reply, service: 0x2E)
                 if neg == 0x24 || neg == 0x33 || neg == 0x35 {
                     if await self.writeLanded(did: did, want: want) { reply = "6E " + String(did.prefix(2)) + " " + String(did.suffix(2)); break }
-                    if stage < 2 { continue } // escalate: add login, then fingerprint
+                    if stage < 1 { continue } // escalate: add a login, then the same fingerprint + 2E
                 }
                 break
             }
@@ -392,67 +390,33 @@ extension Session {
         return reply
     }
 
-    /// VAG workshop fingerprint written before coding/adaptation by factory-style testers. The module records who and
-    /// when it was programmed: F199 is the 3-byte BCD programming date (YY MM DD) and F198 is the tester identity,
-    /// whose accepted length is module-specific. The reference app proved the robust recipe: read the module's own
-    /// F198 to learn that length, write the date first, then try tester-ID candidates sized to the module until one
-    /// is accepted. A fixed-length F198 draws 7F 2E 13 (incorrectLength) on modules that expect another width, and a
-    /// module that never receives F199 answers the coding 2E with 7F 2E 24 (requestSequenceError). F199 is the step
-    /// that clears 0x24, so it is written first and is the only part allowed to fail the whole prep; F198 is
-    /// best-effort — a module that accepted F199 will take the 2E even if it rejects every tester-ID candidate.
+    /// VAG workshop fingerprint, captured verbatim from the working reference app's live BLE traffic on this cluster:
+    /// NO SecurityAccess, F199 (programming date) first as a single frame, then F198 (tester ID) as exactly the ASCII
+    /// bytes "OBDEEP" — 6 bytes, no zero padding — over ISO-TP. The module answers 6E F199 and 6E F198 and then accepts
+    /// the coding 2E. A zero-padded or wrong-width F198 draws 7F 2E 13, and that is what then made the module refuse
+    /// the coding 2E with 7F 2E 24 — the whole bug. F199 is the one step allowed to fail the prep; F198 is best-effort.
     private func sendVagCodingFingerprint() async throws {
-        // Read the module's current F198 so tester-ID candidates can match the width it actually accepts. A read here
-        // sits before the fingerprint writes (not immediately before the target 2E), so it does not provoke 0x24.
-        let currentF198 = (try? UDS.payload(await self.adapter.command(UDS.read(did: "F198"), seconds: 6),
-                                            service: 0x62, did: "F198")) ?? []
-
-        // F199 — today's programming date (UTC), 3 bytes BCD. This is the prerequisite most VAG modules check.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         let parts = calendar.dateComponents([.year, .month, .day], from: Date())
         func bcd(_ value: Int) -> UInt8 { UInt8(((value / 10) << 4) | (value % 10)) }
         let date = [bcd((parts.year ?? 2000) % 100), bcd(parts.month ?? 1), bcd(parts.day ?? 1)]
 
-        // F198 candidates, best first: our tester ID sized to the module's own F198 width, the module's existing F198
-        // verbatim (always the right width), then the legacy 10-byte ID when F198 could not be read.
-        let obdeep = Array("OBDEEP".utf8)
-        func sized(_ base: [UInt8], _ width: Int) -> [UInt8] {
-            width <= 0 ? base : Array((base + Array(repeating: 0, count: width)).prefix(width))
-        }
-        var candidates: [[UInt8]] = []
-        if !currentF198.isEmpty {
-            candidates.append(sized(obdeep, currentF198.count))
-            candidates.append(currentF198)
-        }
-        // Legacy 10-byte tester ID, tried when F198 can't be read. Sending the F198 write at all — even when the
-        // module rejects the value (7F 2E 13) — is part of the prep sequence that makes the module accept the real
-        // 2E afterwards; the proven "Login + F198/F199" route always sends it, so never skip it.
-        candidates.append(obdeep + [0, 0, 0, 0])
-        var seen = Set<[UInt8]>()
-        candidates = candidates.filter { seen.insert($0).inserted }
+        self.adapter.note("VAG parmak izi: F199 → F198 · tarih=\(UDS.hex(date))")
 
-        self.adapter.note("VAG parmak izi: F198 → F199 · tarih=\(UDS.hex(date)) · F198 uzunluk=\(currentF198.isEmpty ? "okunamadı" : "\(currentF198.count) bayt")")
-
-        // 1) F198 FIRST — the order that lands on these Continental clusters (ODIS/the proven route write the tester
-        //    ID before the date). Writing F199 first makes the module refuse F198 with 7F 2E 13 and then the real 2E
-        //    with 7F 2E 24. Try each candidate until one is accepted; never fatal, but always attempted — the write
-        //    itself is part of the prep the module expects before the target 2E.
-        for (index, tester) in candidates.enumerated() {
-            let bytes = [0x2E, 0xF1, 0x98] + tester
-            let response = bytes.count > 7 ? try await self.sendManualMultiFrame(bytes)
-                                           : try await self.adapter.command(UDS.request(bytes), seconds: 8)
-            if (try? UDS.payload(response, service: 0x6E, did: "F198")) != nil {
-                self.adapter.note("VAG parmak izi F198: kabul edildi (aday \(index + 1)/\(candidates.count), \(tester.count) bayt)")
-                break
-            }
-            self.adapter.note("VAG parmak izi F198 aday \(index + 1)/\(candidates.count) (\(tester.count) bayt) reddedildi")
-        }
-
-        // 2) F199 — today's programming date (UTC), 3 bytes BCD, sent after the tester ID. If the module refuses the
-        //    date the prep is pointless; surface it (the caller wraps this in try? and still attempts the 2E).
+        // 1) F199 first — programming date, single frame. Accepted with no login (6E F199).
         let f199 = try await self.adapter.command(UDS.request([0x2E, 0xF1, 0x99] + date), seconds: 8)
         _ = try UDS.payload(f199, service: 0x6E, did: "F199")
         self.adapter.note("VAG parmak izi F199: kabul edildi")
+
+        // 2) F198 — tester ID "OBDEEP", EXACTLY 6 ASCII bytes, no padding, over ISO-TP. Non-fatal.
+        let bytes: [UInt8] = [0x2E, 0xF1, 0x98] + Array("OBDEEP".utf8)
+        let resp = try await self.sendManualMultiFrame(bytes)
+        if (try? UDS.payload(resp, service: 0x6E, did: "F198")) != nil {
+            self.adapter.note("VAG parmak izi F198: kabul edildi (OBDEEP, 6 bayt)")
+        } else {
+            self.adapter.note("VAG parmak izi F198: reddedildi — F199 yazıldı, yazmaya devam ediliyor")
+        }
     }
 
     /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. For a long write there are three
