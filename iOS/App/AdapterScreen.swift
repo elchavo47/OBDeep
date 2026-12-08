@@ -20,6 +20,7 @@ struct AdapterScreen: View {
                     wifi
                     protocolCard
                     demo
+                    emulator
                 }
                 .padding(18).frame(maxWidth: 700).frame(maxWidth: .infinity)
             }
@@ -40,7 +41,7 @@ struct AdapterScreen: View {
                 .frame(width: 52, height: 52)
                 .background(.white.opacity(0.16), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
-                Text(app.connected ? "Bağlı" : (app.working ? "Bağlanıyor…" : (app.demo ? "Demo modu" : "Bağlı değil")))
+                Text(app.emulated ? "Emülatör modu" : (app.connected ? "Bağlı" : (app.working ? "Bağlanıyor…" : (app.demo ? "Demo modu" : "Bağlı değil"))))
                     .font(.title3.bold())
                 Text(app.connected ? app.adapterName : "Aşağıdan bir adaptör seç")
                     .font(.subheadline).opacity(0.85).lineLimit(1)
@@ -169,6 +170,20 @@ struct AdapterScreen: View {
                 Text(app.demo ? "Demodan çık" : "Demo modunu başlat").font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
             }.buttonStyle(.bordered).disabled(app.working)
+        }.panel()
+    }
+
+    private var emulator: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "ECU Emülatör (test)", symbol: "cpu", color: theme.violet)
+            Text("Sanal bir modül, gerçek adaptör ve araç olmadan kodlama oku/yaz/geri yükle akışını birebir çalıştırır. Yaptığın değişiklikler araca gitmez; sadece denemek içindir.")
+                .font(.subheadline).foregroundStyle(theme.muted)
+            Button {
+                if app.emulated { app.disconnect() } else { app.startEmulator(); dismiss() }
+            } label: {
+                Text(app.emulated ? "Emülatörü kapat" : "ECU Emülatörü başlat").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 4)
+            }.buttonStyle(.bordered).disabled(app.working || (app.connected && !app.emulated))
         }.panel()
     }
 }

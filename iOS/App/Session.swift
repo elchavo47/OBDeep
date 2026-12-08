@@ -31,6 +31,9 @@ final class Session: ObservableObject {
     @Published var message: String? = nil
     /// Simulated live data with no adapter. Never true together with `connected`.
     @Published var demo = false
+    /// A virtual ECU is answering instead of a real car. `connected` is true (the coding flow is gated on it), but
+    /// this flag keeps the UI honest and lets `codingReadiness` skip the live speed/RPM/voltage preconditions.
+    @Published var emulated = false
     var demoTask: Task<Void, Never>?
     /// Demo trouble codes, seeded on startDemo and cleared on exit. Never saved to real scan history.
     var demoCodes: [DiagnosticCode] = []
@@ -291,6 +294,8 @@ final class Session: ObservableObject {
         epoch = UUID()
         job?.cancel()
         poller?.cancel()
+        adapter.emulator = nil
+        emulated = false
         adapter.close()
         connected = false
         working = false
@@ -303,6 +308,31 @@ final class Session: ObservableObject {
         protocolID = ""
         nativeLongWriteUnsupported = false
         target = nil
+    }
+
+    /// Brings up the virtual ECU so the whole coding read/write/restore flow can be walked with no adapter and no
+    /// car. `connected` goes true because every coding step is gated on it; `emulated` keeps the UI honest and makes
+    /// `codingReadiness` skip the live preconditions. Mutually exclusive with a real connection and with demo.
+    func startEmulator() {
+        guard !connected else { return }
+        demoTask?.cancel(); demoTask = nil; demo = false
+        adapter.recording = true
+        adapter.emulator = ECUEmulator()
+        emulated = true
+        connected = true
+        adapterName = String(localized: "ECU Emülatör")
+        protocolID = "EMÜLATÖR"
+        adapter.note("ECU EMÜLATÖR açık — sanal modül yanıt veriyor (araç yok)")
+    }
+
+    func stopEmulator() {
+        guard emulated else { return }
+        adapter.emulator = nil
+        emulated = false
+        connected = false
+        adapterName = ""
+        protocolID = ""
+        adapter.note("ECU Emülatör kapatıldı")
     }
 
     func active(_ active: Bool) {

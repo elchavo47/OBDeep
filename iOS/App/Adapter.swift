@@ -35,6 +35,9 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published private(set) var log: [String] = []
     /// ELM traffic is logged only while this is on (the coding flow turns it on), so live polling stays out.
     var recording = false
+    /// When set, every command is answered by this in-memory virtual module instead of a real transport, so the
+    /// coding flow can be tested with no adapter and no car. See `ECUEmulator`.
+    var emulator: ECUEmulator?
     private lazy var central = CBCentralManager(delegate: self, queue: .main)
     private var discoveryRequested = false
     private var found: [UUID: CBPeripheral] = [:]
@@ -465,6 +468,12 @@ final class Adapter: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     func command(_ request: String, seconds: UInt64 = 5) async throws -> String {
         try Task.checkCancellation()
+        if let emulator {
+            if recording { note("→ \(request)") }
+            let reply = emulator.respond(to: request)
+            if recording { note("← \(reply)") }
+            return reply
+        }
         guard opening == nil, pending == nil else { throw OBDError.busy }
         guard tcp != nil || accessory != nil || (peripheral != nil && tx != nil && bleReady) else { throw OBDError.disconnected }
         return try await withCheckedThrowingContinuation { continuation in

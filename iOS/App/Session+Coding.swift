@@ -58,6 +58,8 @@ extension Session {
     /// Returns the live preconditions, or a reason when coding must not proceed.
     func codingReadiness() -> CodingReadiness {
         guard connected, !working else { return .blocked(String(localized: "Önce araca bağlan.")) }
+        // The virtual ECU has no live bus; treat its preconditions as satisfied so the flow can be walked offline.
+        if emulated { return .ok(CodingConditions(speed: 0, rpm: 0, millivolts: 12400)) }
         func live(_ pid: Int) -> Double? {
             guard let sample = samples[pid], Date().timeIntervalSince(sample.date) < 6 else { return nil }
             return sample.value
