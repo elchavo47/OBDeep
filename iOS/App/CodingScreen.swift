@@ -54,7 +54,7 @@ struct CodingScreen: View {
             content
         }
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.88), value: screenState)
-        .sheet(isPresented: $showAdapter) { AdapterScreen(app: app) }
+        .sheet(isPresented: $showAdapter) { AdapterScreen(app: app, adapter: app.adapter) }
         .task {
             account.load()
             await account.sync(force: true)
