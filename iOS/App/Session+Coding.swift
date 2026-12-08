@@ -123,9 +123,8 @@ extension Session {
             var loginOffered = true
             if let login { loginOffered = try await self.securityLogin(code: login) }
             if login != nil { try await self.sendVagCodingFingerprint() }
-            let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
-            let want = Array(bytes.dropFirst(3))
-            var reply = try await self.sendManualMultiFrame(bytes)
+            let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
+            var reply = try await self.sendCodingWrite(command, did: did)
             let up = reply.uppercased()
             if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
             reply = try await self.resolvePendingWrite(reply, did: did, want: want)
@@ -419,27 +418,28 @@ extension Session {
         var seen = Set<[UInt8]>()
         candidates = candidates.filter { seen.insert($0).inserted }
 
-        self.adapter.note("VAG parmak izi: F199 → F198 · tarih=\(UDS.hex(date)) · F198 uzunluk=\(currentF198.isEmpty ? "okunamadı" : "\(currentF198.count) bayt")")
+        self.adapter.note("VAG parmak izi: F198 → F199 · tarih=\(UDS.hex(date)) · F198 uzunluk=\(currentF198.isEmpty ? "okunamadı" : "\(currentF198.count) bayt")")
 
-        // 1) F199 first — a single frame (6 bytes). Critical: if the module refuses the date, the prep is pointless;
-        //    surface it (the caller wraps this in try? and still attempts the 2E).
-        let f199 = try await self.adapter.command(UDS.request([0x2E, 0xF1, 0x99] + date), seconds: 8)
-        _ = try UDS.payload(f199, service: 0x6E, did: "F199")
-        self.adapter.note("VAG parmak izi F199: kabul edildi")
-
-        // 2) F198 — try each candidate until one is accepted. Never fatal, but always attempted: the write itself is
-        // part of the prep the module expects before the target 2E.
+        // 1) F198 FIRST — the order that lands on these Continental clusters (ODIS/the proven route write the tester
+        //    ID before the date). Writing F199 first makes the module refuse F198 with 7F 2E 13 and then the real 2E
+        //    with 7F 2E 24. Try each candidate until one is accepted; never fatal, but always attempted — the write
+        //    itself is part of the prep the module expects before the target 2E.
         for (index, tester) in candidates.enumerated() {
             let bytes = [0x2E, 0xF1, 0x98] + tester
             let response = bytes.count > 7 ? try await self.sendManualMultiFrame(bytes)
                                            : try await self.adapter.command(UDS.request(bytes), seconds: 8)
             if (try? UDS.payload(response, service: 0x6E, did: "F198")) != nil {
                 self.adapter.note("VAG parmak izi F198: kabul edildi (aday \(index + 1)/\(candidates.count), \(tester.count) bayt)")
-                return
+                break
             }
             self.adapter.note("VAG parmak izi F198 aday \(index + 1)/\(candidates.count) (\(tester.count) bayt) reddedildi")
         }
-        self.adapter.note("VAG parmak izi F198: hiçbir aday kabul edilmedi — F199 yazıldı, yazmaya devam ediliyor")
+
+        // 2) F199 — today's programming date (UTC), 3 bytes BCD, sent after the tester ID. If the module refuses the
+        //    date the prep is pointless; surface it (the caller wraps this in try? and still attempts the 2E).
+        let f199 = try await self.adapter.command(UDS.request([0x2E, 0xF1, 0x99] + date), seconds: 8)
+        _ = try UDS.payload(f199, service: 0x6E, did: "F199")
+        self.adapter.note("VAG parmak izi F199: kabul edildi")
     }
 
     /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. For a long write there are three
