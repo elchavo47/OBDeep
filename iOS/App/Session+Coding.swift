@@ -112,21 +112,34 @@ extension Session {
             if let profile {
                 return try await self.codingWriteProfiled(command: command, did: did, login: login, profile: profile)
             }
-            // "Araca yaz" mirrors the proven VAG prep route — the "Login + F198/F199" mode that actually lands on the
-            // car: default → extended session, SecurityAccess, then F199 (date) and F198 (tester ID), then the target
-            // 2E over MANUAL ISO-TP. Native ELM is not attempted: on the common adapters a long 2E answers ERR75, and
-            // the manual path is the one that works. The fingerprint writes — including an F198 the module rejects —
-            // are the prep this module needs before it accepts the real 2E; skipping them drew 7F 2E 24.
-            _ = try? await self.adapter.command("10 01", seconds: 3)
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            _ = try? await self.adapter.command("10 03", seconds: 3)
             var loginOffered = true
-            if let login { loginOffered = try await self.securityLogin(code: login) }
-            if login != nil { try await self.sendVagCodingFingerprint() }
+            var reply = ""
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
-            var reply = try await self.sendCodingWrite(command, did: did)
-            let up = reply.uppercased()
-            if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
+            // Many long-coding blocks (DID 0600) write with NO security access at all — CarScanner codes this exact
+            // "speed warning" block with "şifre gerekmez". Doing an unneeded SecurityAccess, and worse a fingerprint
+            // whose F198 the module rejects, pushes the ECU into a sequence-error state that then refuses the 2E with
+            // 7F 2E 24. So escalate only on demand: stage 0 is the clean path (read-in-session, then the 2E, no login,
+            // no fingerprint); stage 1 adds SecurityAccess; stage 2 adds the F198/F199 fingerprint. Whatever lands
+            // first wins. Only a real refusal (7F 2E 33/35 security, or 24 sequence) moves to the next stage.
+            for stage in 0..<3 {
+                if stage > 0 {
+                    _ = try? await self.adapter.command("10 01", seconds: 3)
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    _ = try? await self.adapter.command("10 03", seconds: 3)
+                }
+                _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
+                if stage >= 1, let login { loginOffered = try await self.securityLogin(code: login) }
+                if stage >= 2, login != nil { try? await self.sendVagCodingFingerprint() }
+                reply = try await self.sendCodingWrite(command, did: did)
+                let up = reply.uppercased()
+                if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
+                let neg = UDS.negative(reply, service: 0x2E)
+                if neg == 0x24 || neg == 0x33 || neg == 0x35 {
+                    if await self.writeLanded(did: did, want: want) { reply = "6E " + String(did.prefix(2)) + " " + String(did.suffix(2)); break }
+                    if stage < 2 { continue } // escalate: add login, then fingerprint
+                }
+                break
+            }
             reply = try await self.resolvePendingWrite(reply, did: did, want: want)
             if UDS.negative(reply, service: 0x2E) == 0x33 {
                 guard login != nil else { throw CodingAccessError.denied }
