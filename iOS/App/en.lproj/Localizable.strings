@@ -311,6 +311,7 @@
 "Bu cihaz" = "This device";
 "Bu cihazın hesaba erişimi kaldırıldı." = "This device’s access to the account was removed.";
 "Bu cihaz güvenlik nedeniyle engellendi." = "This device has been blocked for security reasons.";
+"Oturumun başka bir cihazda kullanıldığı için güvenlik amacıyla kapatıldı." = "Your session was used on another device, so it was closed for security.";
 "Cihaz engellendi" = "Device blocked";
 "Bu cihaz güvenlik nedeniyle engellendi ve hesaba erişemiyor. Hata olduğunu düşünüyorsan destekle iletişime geç." = "This device has been blocked for security reasons and cannot access the account. If you believe this is a mistake, contact support.";
 "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir." = "You can try again once the device is in a safe state.";

@@ -16,7 +16,7 @@ enum Server {
 
 enum ClientError: LocalizedError, Equatable {
     case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
-    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, securityLogout, deviceRevoked, deviceBanned
+    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, securityLogout, deviceRevoked, deviceBanned, deviceMismatch
     case registrationClosed, nameTaken, weakPassword, invalidName, rateLimited, upgradeRequired
     case invalidValue, unchanged, lengthMismatch, unverifiedProfile, notWritable, definitionInvalid
     case safetyModule, preconditions, codingConflict
@@ -39,6 +39,7 @@ enum ClientError: LocalizedError, Equatable {
         case .securityLogout: return String(localized: "Güvenlik nedeniyle hesabınızdan çıkış yapıldı. Lütfen tekrar giriş yapın.")
         case .deviceRevoked: return String(localized: "Bu cihazın hesaba erişimi kaldırıldı.")
         case .deviceBanned: return String(localized: "Bu cihaz güvenlik nedeniyle engellendi.")
+        case .deviceMismatch: return String(localized: "Oturumun başka bir cihazda kullanıldığı için güvenlik amacıyla kapatıldı.")
         case .registrationClosed: return String(localized: "Yeni hesap oluşturma şu an kapalı.")
         case .nameTaken: return String(localized: "Bu kullanıcı adı alınmış. Başka bir ad dene.")
         case .weakPassword: return String(localized: "Parola en az 8 karakter olmalı, harf ve rakam içermeli.")
@@ -68,7 +69,7 @@ enum ClientError: LocalizedError, Equatable {
     /// Errors after which this device is no longer signed in.
     var endsSession: Bool {
         switch self {
-        case .credentials, .sessionEnded, .securityLogout, .suspended, .deviceLimit, .deviceRevoked, .deviceBanned: return true
+        case .credentials, .sessionEnded, .securityLogout, .suspended, .deviceLimit, .deviceRevoked, .deviceBanned, .deviceMismatch: return true
         default: return false
         }
     }
@@ -154,6 +155,10 @@ struct CodingAPI {
         }
         if let token {
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            // Device binding: present this device's identifier so the server can reject a token replayed elsewhere.
+            if let device: String = SecureStore.read("device") {
+                request.setValue(device, forHTTPHeaderField: "X-Device")
+            }
         }
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
@@ -186,6 +191,7 @@ struct CodingAPI {
             case (403, "device_limit"): throw ClientError.deviceLimit
             case (403, "device_revoked"): throw ClientError.deviceRevoked
             case (403, "device_banned"): throw ClientError.deviceBanned
+            case (403, "device_mismatch"): throw ClientError.deviceMismatch
             case (403, "registration_closed"): throw ClientError.registrationClosed
             case (409, "name_taken"): throw ClientError.nameTaken
             case (400, "weak_password"): throw ClientError.weakPassword
@@ -248,7 +254,7 @@ private struct ModulesRequest: Encodable { let generation: String }
 private struct SearchRequest: Encodable { let generation: String; let query: String }
 private struct SearchResponse: Decodable { let results: [CodingSearchHit] }
 
-private enum SecureStore {
+enum SecureStore {
     static func base(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.aydworks.obdeep.backend",
@@ -332,6 +338,7 @@ enum AccountNotice: Equatable {
         case .deviceLimit: self = .deviceLimit
         case .deviceRevoked: self = .deviceRevoked
         case .deviceBanned: self = .deviceBanned
+        case .deviceMismatch: self = .securityLogout
         case .suspended: self = .suspended
         case .sessionEnded: self = .sessionEnded
         case .securityLogout: self = .securityLogout

@@ -311,6 +311,7 @@
 "Bu cihaz" = "Bu cihaz";
 "Bu cihazın hesaba erişimi kaldırıldı." = "Bu cihazın hesaba erişimi kaldırıldı.";
 "Bu cihaz güvenlik nedeniyle engellendi." = "Bu cihaz güvenlik nedeniyle engellendi.";
+"Oturumun başka bir cihazda kullanıldığı için güvenlik amacıyla kapatıldı." = "Oturumun başka bir cihazda kullanıldığı için güvenlik amacıyla kapatıldı.";
 "Cihaz engellendi" = "Cihaz engellendi";
 "Bu cihaz güvenlik nedeniyle engellendi ve hesaba erişemiyor. Hata olduğunu düşünüyorsan destekle iletişime geç." = "Bu cihaz güvenlik nedeniyle engellendi ve hesaba erişemiyor. Hata olduğunu düşünüyorsan destekle iletişime geç.";
 "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir." = "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir.";

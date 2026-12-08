@@ -534,28 +534,30 @@ struct FeatureWriteSheet: View {
     private func rememberLocalBackup(did: String) {
         guard localBackup == nil, !current.isEmpty else { return }
         localBackup = current
-        UserDefaults.standard.set(Data(current), forKey: localBackupKey(did: did))
+        try? SecureStore.write(current, key: localBackupKey(did: did))
         app.adapter.note("YEREL YEDEK: DID \(did) · \(UDS.hex(current))")
     }
 
     /// Loads a persisted pre-write backup without a live read, so the "restore" affordance survives leaving and
     /// re-entering a module (and shows even offline). The read-time `restoreLocalBackupState` then reconciles it
-    /// against the current value.
+    /// against the current value. Backups live in the keychain (device-only); any plaintext copy an older build left
+    /// in UserDefaults is migrated and erased first.
     private func loadLocalBackup(did: String) {
         guard localBackup == nil else { return }
-        if let data = UserDefaults.standard.data(forKey: localBackupKey(did: did)), !data.isEmpty {
-            localBackup = [UInt8](data)
+        migrateLegacyBackup(did: did)
+        if let saved: [UInt8] = SecureStore.read(localBackupKey(did: did)), !saved.isEmpty {
+            localBackup = saved
         }
     }
 
     private func restoreLocalBackupState(did: String) {
         let key = localBackupKey(did: did)
+        migrateLegacyBackup(did: did)
         // The backup is shown up front by loadLocalBackup (survives re-entry, even offline). Here, once a live read
         // confirms the module already holds the backed-up value, there is nothing to restore, so drop the backup and
         // hide the button; otherwise keep it available.
-        if let data = UserDefaults.standard.data(forKey: key), !data.isEmpty {
-            let saved = [UInt8](data)
-            if saved == current { UserDefaults.standard.removeObject(forKey: key); localBackup = nil }
+        if let saved: [UInt8] = SecureStore.read(key), !saved.isEmpty {
+            if saved == current { SecureStore.delete(key); localBackup = nil }
             else { localBackup = saved }
         }
 
@@ -566,14 +568,24 @@ struct FeatureWriteSheet: View {
         if localBackup == nil, module.name == "CENTRAL_ELECTRONICS_09", did.uppercased() == "0566",
            UDS.hex(current) == changed, let bytes = ELM.hex(original) {
             localBackup = bytes
-            UserDefaults.standard.set(Data(bytes), forKey: key)
+            try? SecureStore.write(bytes, key: key)
             app.adapter.note("YEREL YEDEK KURTARILDI: DID 0566 · saha günlüğündeki özgün değer")
         }
     }
 
+    /// Earlier builds persisted pre-write backups in UserDefaults in the clear, where a filesystem/UserDefaults dump
+    /// could read them. Move any such record into the keychain (device-only) and erase the plaintext copy.
+    private func migrateLegacyBackup(did: String) {
+        let key = localBackupKey(did: did)
+        guard let data = UserDefaults.standard.data(forKey: key), !data.isEmpty else { return }
+        try? SecureStore.write([UInt8](data), key: key)
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
     private func clearLocalBackup(did: String) {
         localBackup = nil
-        UserDefaults.standard.removeObject(forKey: localBackupKey(did: did))
+        SecureStore.delete(localBackupKey(did: did))
+        UserDefaults.standard.removeObject(forKey: localBackupKey(did: did)) // also drop any legacy plaintext copy
     }
 
     private func localBackupKey(did: String) -> String {
