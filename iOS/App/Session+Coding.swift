@@ -112,47 +112,22 @@ extension Session {
             if let profile {
                 return try await self.codingWriteProfiled(command: command, did: did, login: login, profile: profile)
             }
+            // "Araca yaz" mirrors the proven VAG prep route — the "Login + F198/F199" mode that actually lands on the
+            // car: default → extended session, SecurityAccess, then F199 (date) and F198 (tester ID), then the target
+            // 2E over MANUAL ISO-TP. Native ELM is not attempted: on the common adapters a long 2E answers ERR75, and
+            // the manual path is the one that works. The fingerprint writes — including an F198 the module rejects —
+            // are the prep this module needs before it accepts the real 2E; skipping them drew 7F 2E 24.
+            _ = try? await self.adapter.command("10 01", seconds: 3)
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            _ = try? await self.adapter.command("10 03", seconds: 3)
             var loginOffered = true
-            var reply = ""
-            // "Araca yaz" is the single production path. Most long-coding blocks (DID 0600) accept the 2E right after
-            // SecurityAccess with no workshop fingerprint, and a fingerprint we can't complete — e.g. an F198 whose
-            // length the module won't reveal (22 F198 -> 7F 22 31) and rejects (7F 2E 13) — can itself leave the ECU
-            // in a sequence-error state. So the first attempt writes clean (login -> 2E); only a 7F 2E 24 brings in
-            // the fingerprint on the retry, for the modules that genuinely demand it.
-            var needsFingerprint = false
-            let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
-            // The module wants the block read in-session, but the read must come BEFORE unlocking: a read between
-            // 27 04 and the 2E can draw 7F 2E 24 (requestSequenceError). So: read, security, write — the 2E is the
-            // first service the ECU sees after SecurityAccess. On a sequence error retry once, but only after
-            // confirming the value didn't already land.
-            for attempt in 0..<2 {
-                if attempt > 0 {
-                    // Re-sending 10 03 while already in extended session does not necessarily clear an aborted
-                    // multi-frame request. Go through default session so the ECU drops the old transport/security
-                    // state, then unlock again below. This makes the retry genuinely fresh.
-                    _ = try? await self.adapter.command("10 01", seconds: 3)
-                    try? await Task.sleep(nanoseconds: 80_000_000)
-                    _ = try? await self.adapter.command("10 03", seconds: 3)
-                }
-                _ = try? await self.adapter.command(UDS.read(did: did), seconds: 6)
-                if let login { loginOffered = try await self.securityLogin(code: login) }
-                // Safety net for modules (e.g. VAG Continental BCM) that reject the write with 0x24 until the
-                // workshop fingerprint is present: send the date (F199) then tester ID (F198) before the 2E.
-                if needsFingerprint, login != nil { try? await self.sendVagCodingFingerprint() }
-                reply = try await self.sendCodingWrite(command, did: did)
-                // An adapter-side error (ERR/BUFFER FULL/?) means the adapter couldn't send the long write; an ECU
-                // reply (6E or 7F 2E xx) is handled below and never blamed on the adapter.
-                let up = reply.uppercased()
-                if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
-                if UDS.negative(reply, service: 0x2E) == 0x24, attempt == 0 {
-                    // Don't blindly rewrite on a sequence error: if the block already holds the value, stop here;
-                    // otherwise retry with the workshop fingerprint, which this module may be demanding.
-                    if await self.writeLanded(did: did, want: want) { reply = "6E " + String(did.prefix(2)) + " " + String(did.suffix(2)); break }
-                    needsFingerprint = true
-                    continue
-                }
-                break
-            }
+            if let login { loginOffered = try await self.securityLogin(code: login) }
+            if login != nil { try await self.sendVagCodingFingerprint() }
+            let bytes = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }
+            let want = Array(bytes.dropFirst(3))
+            var reply = try await self.sendManualMultiFrame(bytes)
+            let up = reply.uppercased()
+            if up.contains("ERR") || up.contains("BUFFER") || up.contains("?") { throw CodingAccessError.slowAdapter }
             reply = try await self.resolvePendingWrite(reply, did: did, want: want)
             if UDS.negative(reply, service: 0x2E) == 0x33 {
                 guard login != nil else { throw CodingAccessError.denied }
@@ -437,8 +412,10 @@ extension Session {
             candidates.append(sized(obdeep, currentF198.count))
             candidates.append(currentF198)
         }
-        // If F198 can't be read, its width is unknown: writing a guessed length only draws 7F 2E 13 and can push the
-        // module into a sequence-error state that then rejects the real 2E. In that case write F199 alone.
+        // Legacy 10-byte tester ID, tried when F198 can't be read. Sending the F198 write at all — even when the
+        // module rejects the value (7F 2E 13) — is part of the prep sequence that makes the module accept the real
+        // 2E afterwards; the proven "Login + F198/F199" route always sends it, so never skip it.
+        candidates.append(obdeep + [0, 0, 0, 0])
         var seen = Set<[UInt8]>()
         candidates = candidates.filter { seen.insert($0).inserted }
 
@@ -450,11 +427,8 @@ extension Session {
         _ = try UDS.payload(f199, service: 0x6E, did: "F199")
         self.adapter.note("VAG parmak izi F199: kabul edildi")
 
-        // 2) F198 — try each candidate until one is accepted. Never fatal. Skipped entirely when F198 is unreadable.
-        if candidates.isEmpty {
-            self.adapter.note("VAG parmak izi F198: okunamadı, atlandı — F199 yazıldı, yazmaya devam ediliyor")
-            return
-        }
+        // 2) F198 — try each candidate until one is accepted. Never fatal, but always attempted: the write itself is
+        // part of the prep the module expects before the target 2E.
         for (index, tester) in candidates.enumerated() {
             let bytes = [0x2E, 0xF1, 0x98] + tester
             let response = bytes.count > 7 ? try await self.sendManualMultiFrame(bytes)
