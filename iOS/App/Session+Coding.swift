@@ -60,17 +60,23 @@ extension Session {
         guard connected, !working else { return .blocked(String(localized: "Önce araca bağlan.")) }
         // The virtual ECU has no live bus; treat its preconditions as satisfied so the flow can be walked offline.
         if emulated { return .ok(CodingConditions(speed: 0, rpm: 0, millivolts: 12400)) }
-        func live(_ pid: Int) -> Double? {
-            guard let sample = samples[pid], Date().timeIntervalSince(sample.date) < 6 else { return nil }
+        // Fail-closed: a precondition that cannot be read live, fresh and finite blocks the write. A missing reading
+        // is NOT treated as zero (that would let a write through when the bus is silent or the car is moving but the
+        // PID did not arrive). Values are checked unrounded so a small positive speed/RPM is never rounded down to 0.
+        func fresh(_ pid: Int) -> Double? {
+            guard let sample = samples[pid], Date().timeIntervalSince(sample.date) < 6, sample.value.isFinite else { return nil }
             return sample.value
         }
-        let speed = Int((live(13) ?? 0).rounded())
-        let rpm = Int((live(12) ?? 0).rounded())
-        guard speed == 0 else { return .blocked(String(localized: "Araç hareket halinde. Kodlama için araç durmalı.")) }
-        guard rpm == 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
-        let mv = Int(((voltage ?? 0) * 1000).rounded())
+        guard let speed = fresh(13) else { return .blocked(String(localized: "Hız verisi okunamıyor. Kodlama için canlı hız gerekli.")) }
+        guard speed <= 0 else { return .blocked(String(localized: "Araç hareket halinde. Kodlama için araç durmalı.")) }
+        guard let rpm = fresh(12) else { return .blocked(String(localized: "Devir verisi okunamıyor. Kodlama için canlı devir gerekli.")) }
+        guard rpm <= 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
+        guard let v = voltage, let at = voltageAt, Date().timeIntervalSince(at) < 6, v.isFinite else {
+            return .blocked(String(localized: "Akü voltajı okunamıyor. Kodlama için güncel voltaj gerekli."))
+        }
+        let mv = Int((v * 1000).rounded())
         guard (11500...15500).contains(mv) else { return .blocked(String(localized: "Akü voltajı kodlama için uygun değil.")) }
-        return .ok(CodingConditions(speed: speed, rpm: rpm, millivolts: mv))
+        return .ok(CodingConditions(speed: Int(speed.rounded()), rpm: Int(rpm.rounded()), millivolts: mv))
     }
 
     /// Reads one data identifier from a module. Pauses live polling, sets the module header, restores it after.

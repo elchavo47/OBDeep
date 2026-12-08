@@ -290,6 +290,7 @@ extension Session {
             if let count = series[id]?.count, count > 150 { series[id]?.removeFirst(count - 150) }
         }
         voltage = 14.1 + noise(0.05)
+        voltageAt = Date()
         lastLatency = 0
     }
 }

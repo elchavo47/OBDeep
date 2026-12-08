@@ -27,6 +27,8 @@ final class Session: ObservableObject {
     @Published var moduleScanDate: Date?
     var saveError: Error?
     @Published var voltage: Double?
+    /// When `voltage` was last read, so coding can reject a stale reading (fail-closed).
+    @Published var voltageAt: Date?
     @Published var report: Report?
     @Published var message: String? = nil
     /// Simulated live data with no adapter. Never true together with `connected`.
@@ -304,6 +306,7 @@ final class Session: ObservableObject {
         samples = [:]
         series = [:]
         voltage = nil
+        voltageAt = nil
         report = nil
         protocolID = ""
         nativeLongWriteUnsupported = false
@@ -385,7 +388,10 @@ final class Session: ObservableObject {
                     if cycle % 12 == 0 {
                         let raw = try await adapter.command("ATRV")
                         try check(token)
-                        voltage = ELM.rows(raw, request: "ATRV").first.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "V"))) }
+                        if let v = ELM.rows(raw, request: "ATRV").first.flatMap({ Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "V"))) }), v.isFinite {
+                            voltage = v
+                            voltageAt = Date()
+                        }
                     }
                     cycle = (cycle + 1) % 120_000
                     try await Task.sleep(nanoseconds: 140_000_000)
