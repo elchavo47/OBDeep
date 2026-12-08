@@ -510,24 +510,43 @@ final class CodingAccount: ObservableObject {
         }
     }
 
+    /// The in-flight token refresh. Concurrent 401s coalesce onto this one /auth/refresh instead of each rotating the
+    /// refresh token at once — which the server answers by revoking the session ("ended for your security"). @MainActor
+    /// serialises access, so the check-and-set below needs no extra lock.
+    private var refreshTask: Task<Tokens, Error>?
+
+    /// Single-flight refresh: the first caller runs the rotation, any caller that arrives while it is in flight awaits
+    /// the same result. The task is cleared once it finishes so a later expiry can refresh again.
+    private func refreshTokens(_ api: CodingAPI, _ current: Tokens) async throws -> Tokens {
+        if let existing = refreshTask { return try await existing.value }
+        let task = Task { () throws -> Tokens in
+            let fresh: Tokens = try await api.request("api/v1/auth/refresh", method: "POST", body: ["refresh_token": current.refresh])
+            try SecureStore.write(fresh, key: api.storageKey)
+            return fresh
+        }
+        refreshTask = task
+        defer { refreshTask = nil }
+        return try await task.value
+    }
+
     /// Runs a call with the access token, refreshing it once when it has expired. Server-side account decisions
     /// (limit, revocation, suspension, ended session) sign this device out with a notice; maintenance and network
     /// errors never do.
     private func authorized<T>(_ call: (CodingAPI, String) async throws -> T) async throws -> T {
-        guard let api, var tokens: Tokens = SecureStore.read(api.storageKey) else {
+        guard let api, let tokens: Tokens = SecureStore.read(api.storageKey) else {
             update(\.signedIn, false)
             throw ClientError.credentials
         }
         do { return try await call(api, tokens.access) }
         catch ClientError.credentials {
+            let fresh: Tokens
             do {
-                tokens = try await api.request("api/v1/auth/refresh", method: "POST", body: ["refresh_token": tokens.refresh])
-                try SecureStore.write(tokens, key: api.storageKey)
+                fresh = try await refreshTokens(api, tokens)
             } catch let client as ClientError {
                 if client.endsSession { endSession(notice: AccountNotice(client) ?? .sessionEnded) }
                 throw client
             }
-            do { return try await call(api, tokens.access) }
+            do { return try await call(api, fresh.access) }
             catch let client as ClientError where client.endsSession {
                 endSession(notice: AccountNotice(client) ?? .sessionEnded)
                 throw client
