@@ -654,8 +654,20 @@ private struct CodingLogViewer: View {
 
     private var lines: [String] { from < adapter.log.count ? Array(adapter.log[from...]) : [] }
     private var exportText: String {
-        (["OBDeep kodlama debug", "Modül: \(module)", "Özellik: \(feature)", "Satır: \(lines.count)", ""] + lines)
+        (["OBDeep kodlama debug", "Modül: \(module)", "Özellik: \(feature)", "Satır: \(lines.count)",
+          "(Paylaşımda güvenlik erişimi ve VIN değerleri gizlendi)", ""] + lines.map(Self.redactForShare))
             .joined(separator: "\n")
+    }
+
+    /// Masks security-access material (27 04 key, 67 03 seed) and the VIN (62 F1 90 response) in a shared/copied log.
+    /// Only these command/response lines are touched — coding data blocks (e.g. 2E/62 06 00) are left intact so a
+    /// shared log is still useful for diagnosis.
+    private static func redactForShare(_ line: String) -> String {
+        var s = line
+        for pattern in [#"(?i)(→\s*27\s*04)([\s0-9A-Fa-f]*)"#, #"(?i)(←?\s*67\s*03)([\s0-9A-Fa-f]*)"#, #"(?i)(62\s*F1\s*90)([\s0-9A-Fa-f]+)"#] {
+            s = s.replacingOccurrences(of: pattern, with: "$1 ••", options: .regularExpression)
+        }
+        return s
     }
 
     var body: some View {
