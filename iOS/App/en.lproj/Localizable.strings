@@ -310,6 +310,10 @@
 "Birkaç saniyede ücretsiz hesabını aç." = "Open your free account in seconds.";
 "Bu cihaz" = "This device";
 "Bu cihazın hesaba erişimi kaldırıldı." = "This device’s access to the account was removed.";
+"Bu cihaz güvenlik nedeniyle engellendi." = "This device has been blocked for security reasons.";
+"Cihaz engellendi" = "Device blocked";
+"Bu cihaz güvenlik nedeniyle engellendi ve hesaba erişemiyor. Hata olduğunu düşünüyorsan destekle iletişime geç." = "This device has been blocked for security reasons and cannot access the account. If you believe this is a mistake, contact support.";
+"Cihaz güvenli bir duruma döndüğünde tekrar denenebilir." = "You can try again once the device is in a safe state.";
 "Bu cihazın hesaba erişimi yönetici tarafından kaldırıldı." = "An administrator removed this device’s access to the account.";
 "Bu hesap izin verilen cihaz sayısına ulaştı. Başka bir cihazdaki erişimin kaldırılması ya da sınırın artırılması gerekiyor." = "This account has reached its device limit. Access on another device has to be removed or the limit raised.";
 "Bu kullanıcı adı alınmış. Başka bir ad dene." = "This username is taken. Try another one.";

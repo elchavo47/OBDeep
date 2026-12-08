@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shown instead of the coding screen while the server is in maintenance (with the panel's note) or coding is paused.
 struct ServiceNoticeCard: View {
-    enum Kind { case maintenance, paused, updateRequired }
+    enum Kind { case maintenance, paused, updateRequired, integrityBlocked }
     let kind: Kind
     let note: String
     let retry: () async -> Void
@@ -13,8 +13,8 @@ struct ServiceNoticeCard: View {
 
     var body: some View {
         let theme = Palette(night: scheme == .dark)
-        let tint: Color = { switch kind { case .maintenance: return theme.amber; case .updateRequired: return theme.red; case .paused: return theme.accent } }()
-        let symbol: String = { switch kind { case .maintenance: return "wrench.and.screwdriver.fill"; case .updateRequired: return "arrow.down.circle.fill"; case .paused: return "pause.circle.fill" } }()
+        let tint: Color = { switch kind { case .maintenance: return theme.amber; case .updateRequired: return theme.red; case .integrityBlocked: return theme.red; case .paused: return theme.accent } }()
+        let symbol: String = { switch kind { case .maintenance: return "wrench.and.screwdriver.fill"; case .updateRequired: return "arrow.down.circle.fill"; case .integrityBlocked: return "exclamationmark.shield.fill"; case .paused: return "pause.circle.fill" } }()
         VStack(spacing: 22) {
             ZStack {
                 Circle().fill(tint.opacity(0.12)).frame(width: 132, height: 132)
@@ -29,7 +29,7 @@ struct ServiceNoticeCard: View {
             .accessibilityHidden(true)
 
             VStack(spacing: 10) {
-                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım çalışması"; case .updateRequired: return "Güncelleme gerekli"; case .paused: return "Kodlama kısa bir süre kapalı" } }()))
+                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım çalışması"; case .updateRequired: return "Güncelleme gerekli"; case .integrityBlocked: return "Güvenlik uyarısı"; case .paused: return "Kodlama kısa bir süre kapalı" } }()))
                     .font(.title2.bold()).multilineTextAlignment(.center)
                 if kind == .maintenance, !note.isEmpty {
                     Text(verbatim: note)
@@ -39,11 +39,14 @@ struct ServiceNoticeCard: View {
                 } else if kind == .updateRequired {
                     Text(verbatim: "Bu uygulama sürümü artık desteklenmiyor. Kodlamayı kullanmak için App Store’dan güncelle" + (note.isEmpty ? "." : " (gerekli sürüm: \(note))."))
                         .font(.body).foregroundStyle(theme.muted).multilineTextAlignment(.center)
+                } else if kind == .integrityBlocked {
+                    Text(verbatim: "Bu cihazda güvenlik açısından riskli bir durum algılandığı için kodlama kapatıldı.")
+                        .font(.body).foregroundStyle(theme.muted).multilineTextAlignment(.center)
                 } else {
                     Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor."))
                         .font(.body).foregroundStyle(theme.muted).multilineTextAlignment(.center)
                 }
-                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder."; case .updateRequired: return "Güncelledikten sonra bu ekran kendiliğinden kapanır."; case .paused: return "Tekrar açıldığında bu ekran kendiliğinden kapanır." } }()))
+                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder."; case .updateRequired: return "Güncelledikten sonra bu ekran kendiliğinden kapanır."; case .integrityBlocked: return "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir."; case .paused: return "Tekrar açıldığında bu ekran kendiliğinden kapanır." } }()))
                     .font(.footnote).foregroundStyle(theme.muted).multilineTextAlignment(.center)
             }
 

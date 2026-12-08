@@ -36,6 +36,7 @@ struct CodingScreen: View {
         switch account.service {
         case .maintenance: return "maintenance"
         case .updateRequired: return "update"
+        case .integrityBlocked: return "blocked"
         case .codingOff: return "paused"
         default: return account.signedIn ? "in" : "out"
         }
@@ -79,6 +80,9 @@ struct CodingScreen: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
         case .updateRequired(let min):
             ServiceNoticeCard(kind: .updateRequired, note: min) { await account.sync(force: true) }
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+        case .integrityBlocked:
+            ServiceNoticeCard(kind: .integrityBlocked, note: "") { await account.sync(force: true) }
                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
         case .codingOff:
             ServiceNoticeCard(kind: .paused, note: "") { await account.sync(force: true) }

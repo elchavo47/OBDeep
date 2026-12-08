@@ -16,7 +16,7 @@ enum Server {
 
 enum ClientError: LocalizedError, Equatable {
     case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
-    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, securityLogout, deviceRevoked
+    case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, securityLogout, deviceRevoked, deviceBanned
     case registrationClosed, nameTaken, weakPassword, invalidName, rateLimited, upgradeRequired
     case invalidValue, unchanged, lengthMismatch, unverifiedProfile, notWritable, definitionInvalid
     case safetyModule, preconditions, codingConflict
@@ -38,6 +38,7 @@ enum ClientError: LocalizedError, Equatable {
         case .sessionEnded: return String(localized: "Oturumun sonlandırıldı. Lütfen tekrar giriş yap.")
         case .securityLogout: return String(localized: "Güvenlik nedeniyle hesabınızdan çıkış yapıldı. Lütfen tekrar giriş yapın.")
         case .deviceRevoked: return String(localized: "Bu cihazın hesaba erişimi kaldırıldı.")
+        case .deviceBanned: return String(localized: "Bu cihaz güvenlik nedeniyle engellendi.")
         case .registrationClosed: return String(localized: "Yeni hesap oluşturma şu an kapalı.")
         case .nameTaken: return String(localized: "Bu kullanıcı adı alınmış. Başka bir ad dene.")
         case .weakPassword: return String(localized: "Parola en az 8 karakter olmalı, harf ve rakam içermeli.")
@@ -67,7 +68,7 @@ enum ClientError: LocalizedError, Equatable {
     /// Errors after which this device is no longer signed in.
     var endsSession: Bool {
         switch self {
-        case .credentials, .sessionEnded, .securityLogout, .suspended, .deviceLimit, .deviceRevoked: return true
+        case .credentials, .sessionEnded, .securityLogout, .suspended, .deviceLimit, .deviceRevoked, .deviceBanned: return true
         default: return false
         }
     }
@@ -184,6 +185,7 @@ struct CodingAPI {
             case (403, "account_suspended"): throw ClientError.suspended
             case (403, "device_limit"): throw ClientError.deviceLimit
             case (403, "device_revoked"): throw ClientError.deviceRevoked
+            case (403, "device_banned"): throw ClientError.deviceBanned
             case (403, "registration_closed"): throw ClientError.registrationClosed
             case (409, "name_taken"): throw ClientError.nameTaken
             case (400, "weak_password"): throw ClientError.weakPassword
@@ -284,16 +286,19 @@ enum CodingService: Equatable {
     case maintenance(String)
     /// The server requires a newer app than this one; carries the minimum version for the message.
     case updateRequired(String)
+    /// A client-integrity threat was detected on this device; coding is locked and the server has been notified.
+    case integrityBlocked
 }
 
 /// Why the app signed this device out; shown once on the sign-in card.
 enum AccountNotice: Equatable {
-    case deviceLimit, deviceRevoked, suspended, sessionEnded, securityLogout
+    case deviceLimit, deviceRevoked, deviceBanned, suspended, sessionEnded, securityLogout
 
     var title: LocalizedStringKey {
         switch self {
         case .deviceLimit: return "Cihaz sınırına ulaşıldı"
         case .deviceRevoked: return "Cihaz erişimi kaldırıldı"
+        case .deviceBanned: return "Cihaz engellendi"
         case .suspended: return "Hesap askıya alındı"
         case .sessionEnded: return "Oturum sonlandırıldı"
         case .securityLogout: return "Güvenlik uyarısı"
@@ -304,6 +309,7 @@ enum AccountNotice: Equatable {
         switch self {
         case .deviceLimit: return "Bu hesap izin verilen cihaz sayısına ulaştı. Başka bir cihazdaki erişimin kaldırılması ya da sınırın artırılması gerekiyor."
         case .deviceRevoked: return "Bu cihazın hesaba erişimi yönetici tarafından kaldırıldı."
+        case .deviceBanned: return "Bu cihaz güvenlik nedeniyle engellendi ve hesaba erişemiyor. Hata olduğunu düşünüyorsan destekle iletişime geç."
         case .suspended: return "Hesabın şu an kullanılamıyor. Ayrıntılar için destekle iletişime geç."
         case .sessionEnded: return "Güvenliğin için oturumun kapatıldı. Devam etmek için tekrar giriş yap."
         case .securityLogout: return "Güvenlik nedeniyle hesabınızdan çıkış yapıldı. Lütfen tekrar giriş yapın."
@@ -314,6 +320,7 @@ enum AccountNotice: Equatable {
         switch self {
         case .deviceLimit: return "iphone.slash"
         case .deviceRevoked: return "iphone.slash"
+        case .deviceBanned: return "exclamationmark.shield.fill"
         case .suspended: return "hand.raised.fill"
         case .sessionEnded: return "lock.rotation"
         case .securityLogout: return "exclamationmark.shield.fill"
@@ -324,6 +331,7 @@ enum AccountNotice: Equatable {
         switch error {
         case .deviceLimit: self = .deviceLimit
         case .deviceRevoked: self = .deviceRevoked
+        case .deviceBanned: self = .deviceBanned
         case .suspended: self = .suspended
         case .sessionEnded: self = .sessionEnded
         case .securityLogout: self = .securityLogout
@@ -380,6 +388,14 @@ final class CodingAccount: ObservableObject {
 
     private func performSync() async {
         guard let api else { return }
+        // Client-integrity gate, before anything else: a compromised runtime (debugger, injection, jailbreak) locks
+        // coding on this device and, when signed in, is reported so the server bans the device. Runs on every status
+        // sync — launch, foreground and the periodic timer — so a threat that appears mid-session is caught too.
+        if let threat = IntegrityGuard.scan() {
+            update(\.service, .integrityBlocked)
+            if signedIn { await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail) }
+            return
+        }
         do {
             let status = try await api.status()
             update(\.registrationOpen, status.registration ?? true)
@@ -527,6 +543,32 @@ final class CodingAccount: ObservableObject {
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
             return try await api.codingRequest(ModuleRequest(module: module, page: page, part: part, dataset: dataset), stage: .module, crypto: crypto, token: token, as: CodingModulePage.self)
+        }
+    }
+
+    /// The app detected a client-integrity threat (jailbreak, debugger, Frida, injected hook, tamper) and reports it.
+    /// The server records a high-severity security event with this device's IP and account, and when auto-ban is on it
+    /// bans the device so the next request ends the session. The server already knows the account and the device
+    /// (identifierForVendor) from the bearer token; `detail` adds the model and OS. iOS never exposes the IMEI, so no
+    /// IMEI is sent — identifierForVendor + model/OS is the strongest device signal available on the platform.
+    @discardableResult
+    func reportIntegrity(kind: String, detail: String = "") async -> Bool {
+        var meta = detail
+        #if canImport(UIKit)
+        meta += (meta.isEmpty ? "" : " · ") + UIDevice.current.model + " iOS " + UIDevice.current.systemVersion
+        #endif
+        let body = ["kind": kind, "detail": String(meta.prefix(160))]
+        struct Ack: Decodable { let banned: Bool? }
+        do {
+            let ack: Ack = try await authorized { api, token in
+                try await api.request("api/v1/security/report", method: "POST", body: body, token: token)
+            }
+            return ack.banned ?? false
+        } catch let client as ClientError where client.endsSession {
+            endSession(notice: AccountNotice(client) ?? .sessionEnded)
+            return true
+        } catch {
+            return false
         }
     }
 
