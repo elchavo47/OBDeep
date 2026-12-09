@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "idiom" : "universal", "filename" : "alfa-romeo.png" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

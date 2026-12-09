@@ -5,6 +5,9 @@ struct OBDeepApp: App {
     @StateObject private var app = Session()
     @Environment(\.scenePhase) private var phase
     @State private var showSplash = true
+    @State private var showOnboarding = false
+    /// Set once the intro has been seen; bump the suffix to show a refreshed intro on a future release.
+    @AppStorage("obdeep.onboarded.v1") private var onboarded = false
 
     var body: some Scene {
         WindowGroup {
@@ -12,13 +15,18 @@ struct OBDeepApp: App {
                 NavigationStack {
                     MainView(app: app).toolbar(.hidden, for: .navigationBar)
                 }
-                if showSplash { SplashView().transition(.opacity).zIndex(1) }
+                if showOnboarding {
+                    OnboardingView { onboarded = true; withAnimation(.easeOut(duration: 0.4)) { showOnboarding = false } }
+                        .transition(.opacity).zIndex(2)
+                }
+                if showSplash { SplashView().transition(.opacity).zIndex(3) }
             }
                 .preferredColorScheme(scheme)
                 .environment(\.locale, Locale(identifier: app.garage.preferences.language ?? "tr"))
                 .onChange(of: phase) { app.active($0 == .active) }
                 .task { app.connectOnLaunch() }
                 .task {
+                    if !onboarded { showOnboarding = true } // ready behind the splash, revealed as it fades
                     try? await Task.sleep(nanoseconds: 1_700_000_000)
                     withAnimation(.easeOut(duration: 0.45)) { showSplash = false }
                 }

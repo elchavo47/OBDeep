@@ -79,7 +79,14 @@ struct CatalogPicker: View {
                     }
                 } else {
                     List(makes.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { item in
-                        Button { make = item; query = "" } label: { Text(verbatim: item.name) }
+                        Button { make = item; query = "" } label: {
+                            HStack(spacing: 12) {
+                                BrandBadge(make: item.name, size: 34)
+                                Text(verbatim: item.name).font(.body.weight(.medium))
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
                     }
                 }
             }

@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "idiom" : "universal", "filename" : "chrysler.png" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

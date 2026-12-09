@@ -52,7 +52,11 @@ struct VehicleEditor: View {
                 Section {
                     Button { pickerMake = nil; showingCatalog = true } label: {
                         HStack(spacing: 12) {
-                            IconTile(symbol: "car.side.fill", color: .blue, size: 38)
+                            if chosen {
+                                BrandBadge(make: vehicle.brand, size: 38)
+                            } else {
+                                IconTile(symbol: "car.side.fill", color: .blue, size: 38)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 if chosen {
                                     Text(verbatim: "\(vehicle.brand) \(vehicle.catalogName ?? vehicle.model)").font(.headline)

@@ -73,9 +73,10 @@ struct ModuleFeaturesView: View {
                 features = []; page = 0; pages = 1
                 await load(0)
             }
-            // Opened from a search hit: jump straight into that feature's write sheet, now that CAN + recipe are loaded.
-            if let fid = autoOpenFeatureId, let match = features.first(where: { $0.id == fid }), match.writable {
-                editing = match
+            // Opened from a search hit: open that feature's sheet, loading further pages until it is in hand (big
+            // modules page their features, so the hit is often past page 0). Consistent: a tapped hit always opens.
+            if let fid = autoOpenFeatureId {
+                await openSearchTarget(fid)
             }
         }
         .sheet(item: $editing) { feature in
@@ -101,6 +102,19 @@ struct ModuleFeaturesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
             }
+        }
+    }
+
+    /// Open a feature that was reached from global search: load pages until it is found, then present its sheet. A
+    /// read-only feature opens too (the sheet shows it read-only), so tapping a hit always lands on the feature.
+    private func openSearchTarget(_ fid: String) async {
+        while features.first(where: { $0.id == fid }) == nil, page + 1 < pages, !loading {
+            await load(page + 1)
+        }
+        if let match = features.first(where: { $0.id == fid }) {
+            editing = match
+        } else {
+            problem = "Bu ayar aracının modül sürümünde bulunamadı."
         }
     }
 
@@ -222,14 +236,19 @@ struct FeatureWriteSheet: View {
                                 .fontWeight(.semibold).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(choice.isEmpty || !loginValid)
+                        .disabled(choice.isEmpty || !loginValid || !feature.writable)
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     } footer: {
                         VStack(alignment: .leading, spacing: 6) {
-                            Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "arrow.uturn.backward")
-                            if feature.fit == "unknown" || feature.fit == nil {
-                                Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al.", systemImage: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                            if !feature.writable {
+                                Label("Bu ayar salt okunur — yalnızca görüntüleniyor.", systemImage: "lock.fill")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "arrow.uturn.backward")
+                                if feature.fit == "unknown" || feature.fit == nil {
+                                    Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al.", systemImage: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                }
                             }
                         }.font(.caption)
                     }
@@ -445,9 +464,10 @@ struct FeatureWriteSheet: View {
         do {
             current = try await app.codingRead(module: module, read: read, did: did)
             restoreLocalBackupState(did: did)
-            if choice.isEmpty {
+            if feature.writable, choice.isEmpty {
                 // Default to a value that is actually one of the offered options, so the picker shows a real
                 // selection and the server never rejects it. Only an on/off toggle can be seeded from the reading.
+                // Read-only features leave the choice empty (the write button stays disabled anyway).
                 let toggle = feature.options.isEmpty ? (feature.isOn(in: current) == true ? feature.valueOff : feature.valueOn) : nil
                 choice = toggle ?? options.first?.value ?? ""
             }

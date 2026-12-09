@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "idiom" : "universal", "filename" : "dacia.png" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}
