@@ -117,18 +117,21 @@ struct DiagnosticsScreen: View {
         let code: UDSTroubleCode
         let color: Color
         let label: LocalizedStringKey
-        @State private var desc: String?
+        @State private var desc: (obd: String?, text: String)?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Circle().fill(color).frame(width: 7, height: 7)
                     Text(verbatim: code.code).font(.footnote.monospaced().weight(.semibold))
+                    if let obd = desc?.obd {
+                        Text(verbatim: obd).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Text(label).font(.caption2.weight(.medium)).foregroundStyle(color)
                 }
-                if let desc {
-                    Text(verbatim: desc).font(.caption2).foregroundStyle(.secondary)
+                if let text = desc?.text {
+                    Text(verbatim: text).font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).padding(.leading, 15)
                 }
             }

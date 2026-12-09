@@ -15,7 +15,7 @@ let package = Package(
                 "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift",
                 "IntegrityGuard.swift",
                 "Session.swift", "Session+Diagnostics.swift", "Session+Coding.swift",
-                "VehicleCatalog.swift", "VehicleCatalog.json", "DTCCatalog.swift", "DTCCatalog.json",
+                "VehicleCatalog.swift", "VehicleCatalog.json", "DTCCatalog.swift", "VAGFaults.json",
                 "Assets.xcassets", "PrivacyInfo.xcprivacy",
                 "en.lproj", "tr.lproj"
             ],
