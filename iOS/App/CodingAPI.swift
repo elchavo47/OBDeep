@@ -649,14 +649,14 @@ final class CodingAccount: ObservableObject {
         let profile: CodingWriteProfile?
     }
     private struct WriteResult: Decodable { let operation: String; let state: String }
-    private struct PrepareMsg: Encodable { let module: Int; let feature: String; let value: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int; let part: String?; let dataset: String? }
+    private struct PrepareMsg: Encodable { let module: Int; let feature: String; let value: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int; let part: String?; let dataset: String?; let did: String? }
     private struct RestoreMsg: Encodable { let operation: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int }
     private struct ResultMsg: Encodable { let operation: String; let observed: String?; let result: String }
 
-    func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil) async throws -> WritePlan {
+    func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil, did: String? = nil) async throws -> WritePlan {
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
-            return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts, part: part, dataset: dataset),
+            return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts, part: part, dataset: dataset, did: did),
                                                stage: .prepare, crypto: crypto, token: token, as: WritePlan.self)
         }
     }

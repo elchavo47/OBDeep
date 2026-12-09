@@ -65,6 +65,12 @@ struct CodingOption: Decodable, Hashable {
     let label: String?
 }
 
+/// One data block of a multi-block feature: the DID to write and the command to read it back (e.g. "22 05 52").
+struct CodingWriteBlock: Decodable, Hashable {
+    let did: String
+    let read: String
+}
+
 /// Server-signed execution recipe for one ECU/DID family.  UDS defines the wire services, but the active
 /// diagnostic session, SecurityAccess level, seed/key algorithm and prerequisite routines are OEM/ECU specific.
 /// Every field is optional/defaulted so older servers continue to use the legacy VAG-compatible path unchanged.
@@ -169,8 +175,13 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
     /// How the feature fits the module in the car (server, from the part number and ASAM dataset read from it):
     /// match, verified, unknown, other. Nil when no identity was sent.
     let fit: String?
+    /// For a feature spread over several data blocks (e.g. a left/right pair), the DIDs to write and how to read each.
+    /// Present only when there is more than one; the app writes each block in turn, backing up and rolling back on
+    /// failure. Empty for an ordinary single-block feature (written via `did`/`readCommand` the normal way).
+    let writeBlocks: [CodingWriteBlock]
+    var isMultiBlock: Bool { writeBlocks.count > 1 }
 
-    enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions, fit }
+    enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions, fit, write_dids }
     private enum Cond: String, CodingKey { case did, command_read, byte_index, bit_mask, value_on, value_off, values }
 
     init(from decoder: Decoder) throws {
@@ -183,6 +194,7 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
         kind = (try? c.decodeIfPresent(String.self, forKey: .value_kind)) ?? ""
         writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? false
         fit = try? c.decodeIfPresent(String.self, forKey: .fit)
+        writeBlocks = (try? c.decodeIfPresent([CodingWriteBlock].self, forKey: .write_dids)) ?? []
         var conditions = try? c.nestedUnkeyedContainer(forKey: .conditions)
         if var conditions, !conditions.isAtEnd, let first = try? conditions.nestedContainer(keyedBy: Cond.self) {
             did = try? first.decodeIfPresent(String.self, forKey: .did)

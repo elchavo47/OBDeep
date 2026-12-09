@@ -461,6 +461,7 @@ struct FeatureWriteSheet: View {
         guard case .ready = phase else { return }
         guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
         guard let did = feature.did else { fail("Tanım eksik."); return }
+        if feature.isMultiBlock { await writeMultiBlock(c); return }
         rememberLocalBackup(did: did)
         beginProgress([
             ProgressStep(title: "Güvenli hazırlık", detail: "Bağlantı kuruldu, yedek alındı"),
@@ -490,6 +491,64 @@ struct FeatureWriteSheet: View {
             if let operationID { _ = try? await account.confirmWrite(operation: operationID, observed: nil) }
             fail(error.localizedDescription)
         }
+    }
+
+    /// A feature spread over several data blocks (e.g. a left/right pair): write each DID in turn, each through the
+    /// same guarded prepare → write → verify path as a single block. Before writing a block its current bytes are kept
+    /// so that, if any later block fails, every block already written is rolled back to where it was — the car is
+    /// never left half-coded. A block the car already holds (server says "unchanged") is skipped, not an error.
+    private func writeMultiBlock(_ c: Session.CodingConditions) async {
+        let blocks = feature.writeBlocks
+        beginProgress([
+            ProgressStep(title: "Güvenli hazırlık", detail: "Bağlantı kuruldu"),
+            ProgressStep(title: "Bloklara yazma", detail: "\(blocks.count) veri bloğu sırayla yazılıyor"),
+            ProgressStep(title: "Doğrulama", detail: "Her blok araçtan onaylanıyor")
+        ])
+        phase = .working
+        var written: [(did: String, backup: [UInt8], operation: String)] = []
+        let id = await app.codingIdentity(module: module)
+        advanceProgress(to: 1)
+        do {
+            for block in blocks {
+                // Read this block's current bytes, back them up (for rollback), then write + verify this block.
+                let before = try await app.codingRead(module: module, read: block.read, did: block.did)
+                do {
+                    let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
+                                                              current: UDS.hex(before), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
+                                                              part: id?.part, dataset: id?.dataset, did: block.did)
+                    let observed = try await app.codingWrite(module: module, command: plan.command, did: block.did, login: loginValue, profile: plan.profile)
+                    let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+                    guard state == "verified" else {
+                        throw OBDError.rejected("\(block.did): yazma doğrulanamadı (durum: \(state))")
+                    }
+                    written.append((block.did, before, plan.operation))
+                } catch ClientError.unchanged {
+                    continue // this block already holds the target value — nothing to write or roll back
+                }
+            }
+            advanceProgress(to: 2)
+            // No single "undo" for a multi-block write (one operation would revert only one block); to revert, the
+            // user picks the other value and writes again — the same path applies it to every block.
+            phase = .done
+            message = written.isEmpty ? "Değer zaten bu; değişiklik yok." : "Yazıldı ve doğrulandı (\(written.count) blok)."
+        } catch {
+            let restored = await rollbackBlocks(written)
+            fail(error.localizedDescription + (written.isEmpty ? "" : (restored ? " Yazılan bloklar eski değerine geri alındı." : " Bazı bloklar geri alınamadı — Ayarlar → Kod yedeklerinden geri yükle.")))
+        }
+    }
+
+    /// Writes each already-written block's backup bytes back, newest first. Returns true only if every rollback
+    /// verified. Used when a multi-block write fails partway so the car does not stay half-coded.
+    private func rollbackBlocks(_ written: [(did: String, backup: [UInt8], operation: String)]) async -> Bool {
+        var allOk = true
+        for item in written.reversed() {
+            guard let ident = ELM.hex(item.did), ident.count == 2 else { allOk = false; continue }
+            let command = UDS.request([0x2E] + ident + item.backup)
+            app.adapter.note("GERİ ALMA: DID \(item.did) · hedef=\(UDS.hex(item.backup))")
+            guard let back = try? await app.codingWrite(module: module, command: command, did: item.did, login: loginValue, profile: nil),
+                  back == item.backup else { allOk = false; continue }
+        }
+        return allOk
     }
 
     private func restore() async {
