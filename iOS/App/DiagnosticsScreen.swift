@@ -58,11 +58,25 @@ struct DiagnosticsScreen: View {
                 }.panel()
             }
         }
-        .confirmationDialog("Arıza bilgileri silinsin mi?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Sil ve tekrar tara", role: .destructive) { app.diagnosticScan(clear: true) }
-        } message: {
-            Text("Araç durmalı ve motor kapalı, kontak açık olmalı. Freeze Frame ve emisyon hazırlık bilgileri sıfırlanabilir. Fiziksel arıza onarılmaz. Kalıcı DTC’ler kalabilir.")
+        .overlay {
+            if confirm {
+                ConfirmDialog(icon: "trash",
+                              title: "Arıza bilgileri silinsin mi?",
+                              message: "Araç durmalı ve motor kapalı, kontak açık olmalı. Freeze Frame ve emisyon hazırlık bilgileri sıfırlanabilir. Fiziksel arıza onarılmaz. Kalıcı DTC’ler kalabilir.",
+                              confirmTitle: "Sil ve tekrar tara",
+                              onConfirm: { confirm = false; app.feedback(); app.diagnosticScan(clear: true) },
+                              onCancel: { confirm = false })
+            } else if let target = moduleToClear {
+                ConfirmDialog(icon: "trash",
+                              title: "Bu modüldeki hata kodları silinsin mi?",
+                              message: "Silme, modülün arıza hafızasını temizler. Arızanın kök nedeni hâlâ varsa kod kısa süre sonra tekrar gelebilir. Araç dursun, kontak açık olsun.",
+                              confirmTitle: "Hataları sil",
+                              onConfirm: { app.feedback(); app.clearModuleFaults(target.module); moduleToClear = nil },
+                              onCancel: { moduleToClear = nil })
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: confirm)
+        .animation(.easeInOut(duration: 0.2), value: moduleToClear != nil)
         .sheet(item: $selectedReport) { report in
             NavigationStack {
                 ScrollView { ReportView(report: report, previous: previousReport(for: report)).padding() }.navigationTitle("Tarama sonucu")
@@ -111,16 +125,6 @@ struct DiagnosticsScreen: View {
             }
         }
         .panel()
-        .confirmationDialog("Bu modüldeki hata kodları silinsin mi?",
-                            isPresented: Binding(get: { moduleToClear != nil }, set: { if !$0 { moduleToClear = nil } }),
-                            titleVisibility: .visible) {
-            if let target = moduleToClear {
-                Button("Hataları sil", role: .destructive) { app.feedback(); app.clearModuleFaults(target.module); moduleToClear = nil }
-            }
-            Button("Vazgeç", role: .cancel) { moduleToClear = nil }
-        } message: {
-            Text("Silme, modülün arıza hafızasını temizler. Arızanın kök nedeni hâlâ varsa kod kısa süre sonra tekrar gelebilir. Araç dursun, kontak açık olsun.")
-        }
     }
 
     /// One DTC line: colored status dot, the code, its status label, and the offline Turkish description
@@ -366,6 +370,58 @@ struct ReportView: View {
                     Text(ready ? "Hazır" : "Hazır değil").font(.caption.weight(.medium)).foregroundStyle(ready ? .green : .orange)
                 }
             }
+        }
+    }
+}
+
+/// OBDeep's own centred confirmation dialog, used in place of the system action sheet (which appears awkwardly at the
+/// top/bottom). A dimmed backdrop, an icon, title + message and a Cancel / destructive button row, styled with the app
+/// palette. Tapping the backdrop or Cancel dismisses it.
+struct ConfirmDialog: View {
+    var icon: String = "exclamationmark.triangle.fill"
+    let title: String
+    let message: String
+    let confirmTitle: String
+    var confirmColor: Color = .red
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    private var theme: Palette { Palette(night: scheme == .dark) }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { onCancel() }
+            VStack(spacing: 0) {
+                VStack(spacing: 11) {
+                    ZStack {
+                        Circle().fill(theme.red.opacity(0.14)).frame(width: 54, height: 54)
+                        Image(systemName: icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(theme.red)
+                    }.padding(.top, 22)
+                    Text(LocalizedStringKey(title)).font(.headline).foregroundStyle(theme.text)
+                        .multilineTextAlignment(.center)
+                    Text(LocalizedStringKey(message)).font(.subheadline).foregroundStyle(theme.muted)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 22).padding(.bottom, 18)
+                Divider()
+                HStack(spacing: 0) {
+                    Button(action: onCancel) {
+                        Text("Vazgeç").font(.body.weight(.semibold)).foregroundStyle(theme.text)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    Divider().frame(height: 52)
+                    Button(action: onConfirm) {
+                        Text(LocalizedStringKey(confirmTitle)).font(.body.weight(.bold)).foregroundStyle(confirmColor)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                }
+            }
+            .frame(maxWidth: 330)
+            .background(theme.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
+            .padding(32)
+            .transition(.scale(scale: 0.92).combined(with: .opacity))
         }
     }
 }

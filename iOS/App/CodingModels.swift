@@ -145,15 +145,19 @@ struct CodingWriteProfile: Decodable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        name = try? c.decodeIfPresent(String.self, forKey: .name)
-        sessionCommand = try? c.decodeIfPresent(String.self, forKey: .sessionCommand)
-        readBeforeSecurity = (try? c.decode(Bool.self, forKey: .readBeforeSecurity)) ?? true
-        security = try? c.decodeIfPresent(Security.self, forKey: .security)
-        preWrite = (try? c.decode([Step].self, forKey: .preWrite)) ?? []
-        postWrite = (try? c.decode([Step].self, forKey: .postWrite)) ?? []
-        transport = (try? c.decode(Transport.self, forKey: .transport)) ?? .automatic
-        expectedDataLength = try? c.decodeIfPresent(Int.self, forKey: .expectedDataLength)
-        retries = min(max((try? c.decode(Int.self, forKey: .retries)) ?? 0, 0), 2)
+        // Strict (OB-11): a write_profile that is PRESENT but malformed must be rejected — using `try` (not `try?`)
+        // makes a bad field throw, which propagates up through WritePlan's `profile` and aborts the whole prepare,
+        // so no physical write starts with an empty/default recipe. An ABSENT key still defaults as before (a server
+        // may legitimately omit transport/steps), so valid profiles are unaffected.
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        sessionCommand = try c.decodeIfPresent(String.self, forKey: .sessionCommand)
+        readBeforeSecurity = try c.decodeIfPresent(Bool.self, forKey: .readBeforeSecurity) ?? true
+        security = try c.decodeIfPresent(Security.self, forKey: .security)
+        preWrite = try c.decodeIfPresent([Step].self, forKey: .preWrite) ?? []
+        postWrite = try c.decodeIfPresent([Step].self, forKey: .postWrite) ?? []
+        transport = try c.decodeIfPresent(Transport.self, forKey: .transport) ?? .automatic
+        expectedDataLength = try c.decodeIfPresent(Int.self, forKey: .expectedDataLength)
+        retries = min(max(try c.decodeIfPresent(Int.self, forKey: .retries) ?? 0, 0), 2)
     }
 }
 

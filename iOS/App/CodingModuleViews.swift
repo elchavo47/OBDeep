@@ -516,15 +516,16 @@ struct FeatureWriteSheet: View {
         guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
         guard let did = feature.did else { fail("Tanım eksik."); return }
         if feature.isMultiBlock { await writeMultiBlock(c); return }
-        rememberLocalBackup(did: did)
         beginProgress([
-            ProgressStep(title: "Güvenli hazırlık", detail: "Bağlantı kuruldu, yedek alındı"),
+            ProgressStep(title: "Güvenli hazırlık", detail: "Yedek alınıyor ve doğrulanıyor"),
             ProgressStep(title: "Araca yazma", detail: "Yeni ayar modüle gönderiliyor"),
             ProgressStep(title: "Doğrulama", detail: "Değer araçtan onaylanıyor")
         ])
         phase = .working
         var operationID: String?
         do {
+            // The backup must be persisted and verified before any physical write; a failure here aborts.
+            try rememberLocalBackup(did: did)
             let id = await app.codingIdentity(module: module)
             let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
@@ -628,7 +629,10 @@ struct FeatureWriteSheet: View {
                 observed = try await app.codingWrite(module: module, command: plan.command, did: did,
                                                      login: loginValue, profile: plan.profile)
                 advanceProgress(to: 2)
-                _ = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+                // Require the server to confirm the restore landed (observed == expected) before the backup is
+                // cleared below; otherwise a failed/unverified restore would still delete the only copy (OB-09).
+                let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+                guard state == "verified" else { throw OBDError.rejected("Sunucu geri yüklemeyi doğrulamadı (durum: \(state)).") }
             } else if let backup = localBackup, let identifier = ELM.hex(did), identifier.count == 2 {
                 let request = UDS.request([0x2E] + identifier + backup)
                 app.adapter.note("YEREL GERİ YÜKLEME: DID \(did) · hedef=\(UDS.hex(backup))")
@@ -650,13 +654,19 @@ struct FeatureWriteSheet: View {
 
     /// Test routes used to lose their server operation when an older build mis-parsed a landed write as failure.
     /// Keep the raw DID locally before every test so rollback never depends on the option list containing "Kapalı".
-    private func rememberLocalBackup(did: String) {
-        guard localBackup == nil, !current.isEmpty else { return }
-        localBackup = current
-        try? SecureStore.write(current, key: localBackupKey(did: did))
-        CodingBackupStore.save(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
+    private func rememberLocalBackup(did: String) throws {
+        guard localBackup == nil else { return } // already backed up this session
+        guard !current.isEmpty else { throw OBDError.rejected("Yedek alınamadı: mevcut değer okunamadı.") }
+        // Persist BEFORE any physical write and confirm it is readable back; only then mark it taken. A keychain
+        // failure here aborts the write instead of telling the user a backup exists when it does not (OB).
+        try SecureStore.write(current, key: localBackupKey(did: did))
+        try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
             address: module.address, response: module.response, login: module.login, did: did.uppercased(),
             featureName: feature.label, value: current, stateLabel: feature.stateLabel(for: current), date: Date()))
+        guard let check: [UInt8] = SecureStore.read(localBackupKey(did: did)), check == current else {
+            throw OBDError.rejected("Yedek doğrulanamadı.")
+        }
+        localBackup = current
         app.adapter.note("YEREL YEDEK: DID \(did) · \(UDS.hex(current))")
     }
 

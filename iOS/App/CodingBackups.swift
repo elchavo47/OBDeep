@@ -40,6 +40,20 @@ enum CodingBackupStore {
         try? SecureStore.write(list, key: indexKey)
     }
 
+    /// Like `save`, but throws if the keychain write fails AND confirms the entry is readable back afterwards. The
+    /// write flow calls this before any physical 2E so a silently-dropped backup can never be reported as taken
+    /// (OB: "yedek alınamazsa bile yazma yapılabiliyor").
+    static func saveVerified(_ entry: CodingBackupEntry) throws {
+        var list: [CodingBackupEntry] = SecureStore.read(indexKey) ?? []
+        list.removeAll { $0.id == entry.id }
+        list.append(entry)
+        try SecureStore.write(list, key: indexKey)
+        let readBack: [CodingBackupEntry] = SecureStore.read(indexKey) ?? []
+        guard readBack.contains(where: { $0.id == entry.id }) else {
+            throw OBDError.rejected("Yedek kaydı doğrulanamadı")
+        }
+    }
+
     /// Drops the backup with this id (built as "vin.moduleID.DID").
     static func remove(id: String) {
         var list: [CodingBackupEntry] = SecureStore.read(indexKey) ?? []
