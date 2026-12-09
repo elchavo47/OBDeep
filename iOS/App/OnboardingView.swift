@@ -12,19 +12,20 @@ struct OnboardingView: View {
 
     private struct Slide: Identifiable {
         let id = UUID()
-        let symbol: String
-        let color: (Palette) -> Color
+        var image: String? = nil
+        var symbol: String = "car.fill"
+        var color: (Palette) -> Color = { $0.accent }
         let title: String
         let message: String
     }
 
     private let slides: [Slide] = [
-        Slide(symbol: "car.circle.fill", color: { $0.accent },
+        Slide(image: "onboard-device",
               title: "OBDeep'e hoş geldin",
               message: "Aracının beynini cebine getir: profesyonel OBD2 arıza teşhisi ve gizli özellik kodlaması — tek uygulamada."),
-        Slide(symbol: "waveform.path.ecg", color: { $0.cyan },
-              title: "Derin arıza teşhisi",
-              message: "Motordan ABS'ye, klimadan konfora kadar bütün modülleri tek tek tara, arıza kodlarını oku ve sil."),
+        Slide(image: "onboard-connect",
+              title: "Tak, bağlan, teşhis et",
+              message: "Adaptörü aracının OBD soketine tak; bütün modülleri tek tek tara, arıza kodlarını oku ve sil."),
         Slide(symbol: "cpu", color: { $0.violet },
               title: "Araç kodlama",
               message: "Aracına özel binlerce doğrulanmış ayar. Selektörle sis farı, sıralı sinyal, Coming Home ve çok daha fazlası."),
@@ -78,18 +79,31 @@ struct OnboardingView: View {
 
     private func slideView(_ slide: Slide) -> some View {
         VStack(spacing: 26) {
-            Spacer(minLength: 10)
-            ZStack {
-                Circle()
-                    .fill(slide.color(theme).opacity(0.14))
-                    .frame(width: 148, height: 148)
-                Image(systemName: slide.symbol)
-                    .font(.system(size: 64, weight: .semibold))
-                    .foregroundStyle(
-                        LinearGradient(colors: [slide.color(theme).opacity(0.85), slide.color(theme)],
-                                       startPoint: .top, endPoint: .bottom)
-                    )
+            Spacer(minLength: 8)
+            if let image = slide.image {
+                Image(image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 360)
+                    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.55 : 0.18), radius: 22, y: 12)
+                    .padding(.horizontal, 22)
                     .accessibilityHidden(true)
+            } else {
+                ZStack {
+                    Circle()
+                        .fill(slide.color(theme).opacity(0.14))
+                        .frame(width: 148, height: 148)
+                    Image(systemName: slide.symbol)
+                        .font(.system(size: 64, weight: .semibold))
+                        .foregroundStyle(
+                            LinearGradient(colors: [slide.color(theme).opacity(0.85), slide.color(theme)],
+                                           startPoint: .top, endPoint: .bottom)
+                        )
+                        .accessibilityHidden(true)
+                }
             }
             VStack(spacing: 12) {
                 Text(verbatim: slide.title)
