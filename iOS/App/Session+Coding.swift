@@ -113,15 +113,21 @@ extension Session {
         // Fail-closed: a precondition that cannot be read live, fresh and finite blocks the write. A missing reading
         // is NOT treated as zero (that would let a write through when the bus is silent or the car is moving but the
         // PID did not arrive). Values are checked unrounded so a small positive speed/RPM is never rounded down to 0.
+        // Fail-closed: a reading must be finite AND fresh — its age in [0, 6). A future timestamp (negative age) is
+        // treated as not-fresh, so a bad clock or stale/garbage sample can't be accepted as live.
         func fresh(_ pid: Int) -> Double? {
-            guard let sample = samples[pid], Date().timeIntervalSince(sample.date) < 6, sample.value.isFinite else { return nil }
+            guard let sample = samples[pid], sample.value.isFinite else { return nil }
+            let age = Date().timeIntervalSince(sample.date)
+            guard age >= 0, age < 6 else { return nil }
             return sample.value
         }
         guard let speed = fresh(13) else { return .blocked(String(localized: "Hız verisi okunamıyor. Kodlama için canlı hız gerekli.")) }
+        guard speed >= 0 else { return .blocked(String(localized: "Hız verisi geçersiz. Kodlama için güvenilir hız gerekli.")) }
         guard speed <= 0 else { return .blocked(String(localized: "Araç hareket halinde. Kodlama için araç durmalı.")) }
         guard let rpm = fresh(12) else { return .blocked(String(localized: "Devir verisi okunamıyor. Kodlama için canlı devir gerekli.")) }
+        guard rpm >= 0 else { return .blocked(String(localized: "Devir verisi geçersiz. Kodlama için güvenilir devir gerekli.")) }
         guard rpm <= 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
-        guard let v = voltage, let at = voltageAt, Date().timeIntervalSince(at) < 6, v.isFinite else {
+        guard let v = voltage, let at = voltageAt, case let voltageAge = Date().timeIntervalSince(at), voltageAge >= 0, voltageAge < 6, v.isFinite else {
             return .blocked(String(localized: "Akü voltajı okunamıyor. Kodlama için güncel voltaj gerekli."))
         }
         let mv = Int((v * 1000).rounded())
