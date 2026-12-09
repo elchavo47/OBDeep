@@ -111,6 +111,31 @@ struct DiagnosticsScreen: View {
         }.panel()
     }
 
+    /// One DTC line: colored status dot, the code, its status label, and the offline Turkish description
+    /// (loaded lazily from DTCCatalog) under the code when known.
+    private struct DTCRow: View {
+        let code: UDSTroubleCode
+        let color: Color
+        let label: LocalizedStringKey
+        @State private var desc: String?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Circle().fill(color).frame(width: 7, height: 7)
+                    Text(verbatim: code.code).font(.footnote.monospaced().weight(.semibold))
+                    Spacer()
+                    Text(label).font(.caption2.weight(.medium)).foregroundStyle(color)
+                }
+                if let desc {
+                    Text(verbatim: desc).font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.leading, 15)
+                }
+            }
+            .task { desc = await DTCCatalog.shared.describe(code.code) }
+        }
+    }
+
     /// One faulty module as a compact card: the module, a fault count and its codes with a colored status dot each.
     private func faultyModuleCard(_ result: Session.ModuleScanResult) -> some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -125,12 +150,7 @@ struct DiagnosticsScreen: View {
                     .padding(.horizontal, 7).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule())
             }
             ForEach(result.codes ?? [], id: \.code) { code in
-                HStack(spacing: 8) {
-                    Circle().fill(dtcColor(code)).frame(width: 7, height: 7)
-                    Text(verbatim: code.code).font(.footnote.monospaced().weight(.semibold))
-                    Spacer()
-                    Text(dtcLabel(code)).font(.caption2.weight(.medium)).foregroundStyle(dtcColor(code))
-                }
+                DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code))
             }
         }
         .padding(11)
