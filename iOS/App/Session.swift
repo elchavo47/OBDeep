@@ -84,14 +84,19 @@ final class Session: ObservableObject {
 
     func activate(_ id: UUID) {
         guard garage.active != id else { return }
-        disconnect()
+        // The adapter link is a physical connection to the car, not tied to the chosen profile, so switching
+        // profiles keeps it live. Only drop it when the brand changes, where the protocol/module context differs.
+        let newBrand = garage.vehicles.first { $0.id == id }?.brand
+        if (connected || working), let current = vehicle?.brand, !current.isEmpty, newBrand != current { disconnect() }
         garage.active = id
     }
 
     func saveVehicle(_ vehicle: Vehicle) {
         if let index = garage.vehicles.firstIndex(where: { $0.id == vehicle.id }) {
+            let brandChanged = garage.vehicles[index].brand != vehicle.brand
             garage.vehicles[index] = vehicle
-            if garage.active == vehicle.id { disconnect() }
+            // Editing the active profile keeps the live connection unless its brand changed.
+            if garage.active == vehicle.id, brandChanged, (connected || working) { disconnect() }
         } else {
             garage.vehicles.append(vehicle)
             activate(vehicle.id)
