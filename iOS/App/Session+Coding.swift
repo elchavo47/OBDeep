@@ -40,6 +40,12 @@ extension Session {
     /// restore (VAG fingerprint, verify re-read). Returns the observed value; throws if it does not match the backup.
     func restoreCodingBackup(_ entry: CodingBackupEntry) async throws -> [UInt8] {
         guard connected else { throw OBDError.disconnected }
+        // Bind the restore to the car the backup was taken from: never write one car's saved value onto another, even
+        // if the same module/DID exists on both. The current VIN must match the backup's VIN (OB-01).
+        let currentVin = (vehicle?.vin ?? "").uppercased()
+        guard !entry.vin.isEmpty, currentVin == entry.vin.uppercased() else {
+            throw OBDError.rejected("Bu yedek başka bir araca ait. Yalnızca yedeğin alındığı araçta geri yüklenebilir.")
+        }
         guard case .ok = codingReadiness() else { throw OBDError.rejected("Araç kodlamaya hazır değil") }
         guard let identifier = ELM.hex(entry.did), identifier.count == 2 else { throw OBDError.invalid }
         let module = CodingModule(id: entry.moduleID, name: entry.moduleName, address: entry.address,
