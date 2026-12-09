@@ -27,22 +27,13 @@ struct Dashboard: View {
             Text("Sensörler").font(.headline)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 10)], spacing: 10) {
                 ForEach(PID.registry) { pid in
-                    let current = value(pid.id).map { app.converted($0, unit: pid.unit) }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(LocalizedStringKey(pid.title)).font(.caption.weight(.medium)).foregroundStyle(theme.muted)
-                        if let current {
-                            Text("\(current.0.formatted(.number.precision(.fractionLength(0...1)))) \(current.1)").font(.title3.monospacedDigit().weight(.semibold))
-                        } else {
-                            Text(app.connected ? (app.supported.contains(pid.id) ? "Veri alınamıyor" : "Desteklenmiyor") : "Bağlantı bekleniyor")
-                                .font(.caption.weight(.semibold))
-                        }
-                    }.panel()
+                    SensorCard(title: pid.title,
+                               reading: value(pid.id).map { app.converted($0, unit: pid.unit) },
+                               placeholder: app.connected ? (app.supported.contains(pid.id) ? "Veri alınamıyor" : "Desteklenmiyor") : "Bağlantı bekleniyor",
+                               tint: theme.accent)
                 }
                 if let voltage = app.voltage {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Adaptör voltajı").font(.caption).foregroundStyle(theme.muted)
-                        Text("\(voltage.formatted(.number.precision(.fractionLength(0...2)))) V").font(.title3.monospacedDigit().weight(.semibold))
-                    }.panel()
+                    SensorCard(title: "Adaptör voltajı", reading: (voltage, "V"), placeholder: "", tint: theme.green)
                 }
             }
         }
@@ -152,6 +143,54 @@ struct Dashboard: View {
                 }
             }
         }.panel()
+    }
+}
+
+/// A live sensor readout card styled to match the dials: corner accent, large rounded value, and a thin fill bar
+/// for percentage sensors. `reading` is the already-converted value + unit; nil shows the placeholder state.
+struct SensorCard: View {
+    let title: String
+    let reading: (Double, String)?
+    let placeholder: String
+    var tint: Color = .blue
+    @Environment(\.colorScheme) private var scheme
+    var theme: Palette { Palette(night: scheme == .dark) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(LocalizedStringKey(title)).font(.caption2.weight(.heavy)).tracking(0.8).textCase(.uppercase)
+                .foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.75)
+            if let reading {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(reading.0.formatted(.number.precision(.fractionLength(0...1))))
+                        .font(.system(.title2, design: .rounded).weight(.bold).monospacedDigit())
+                        .foregroundStyle(theme.text)
+                    Text(LocalizedStringKey(reading.1)).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                }
+                if reading.1.contains("%") {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(theme.raised).frame(height: 4)
+                            Capsule().fill(tint).frame(width: max(4, geo.size.width * min(1, max(0, reading.0 / 100))), height: 4)
+                        }
+                    }.frame(height: 4)
+                } else {
+                    Capsule().fill(tint.opacity(0.55)).frame(width: 24, height: 3)
+                }
+            } else {
+                Text(placeholder).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                Capsule().fill(theme.raised).frame(width: 24, height: 3)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(.linearGradient(colors: [theme.panel, theme.raised.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 3).padding(.vertical, 14)
+        }
+        .shadow(color: .black.opacity(scheme == .dark ? 0.30 : 0.04), radius: 8, y: 3)
     }
 }
 

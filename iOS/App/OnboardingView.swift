@@ -22,16 +22,10 @@ struct OnboardingView: View {
     private let slides: [Slide] = [
         Slide(image: "onboard-device",
               title: "OBDeep'e hoş geldin",
-              message: "Aracının beynini cebine getir: profesyonel OBD2 arıza teşhisi ve gizli özellik kodlaması — tek uygulamada."),
+              message: "Aracının beynini cebine getir: profesyonel OBD2 arıza teşhisi ve canlı sensör verileri — tek uygulamada."),
         Slide(image: "onboard-connect",
               title: "Tak, bağlan, teşhis et",
               message: "Adaptörü aracının OBD soketine tak; bütün modülleri tek tek tara, arıza kodlarını oku ve sil."),
-        Slide(symbol: "cpu", color: { $0.violet },
-              title: "Araç kodlama",
-              message: "Aracına özel binlerce doğrulanmış ayar. Selektörle sis farı, sıralı sinyal, Coming Home ve çok daha fazlası."),
-        Slide(symbol: "lock.shield.fill", color: { $0.green },
-              title: "Güvenli ve geri alınabilir",
-              message: "Her yazmadan önce otomatik yedek alınır, sonuç araçtan doğrulanır. Airbag/ABS gibi güvenlik modülleri her zaman korumada."),
     ]
 
     var body: some View {
