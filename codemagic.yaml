@@ -27,6 +27,9 @@ workflows:
           cp -R build/iphoneos/Build/Products/Release-iphoneos/OBDeep.app build/package/Payload/
           cd build/package
           zip -qr OBDeep-unsigned.ipa Payload
+          # Wrap the IPA in a .zip so Safari/iOS downloads it as a file instead of trying to
+          # install it over the air (an unsigned .ipa tapped directly only offers "install").
+          zip -q OBDeep-unsigned-ipa.zip OBDeep-unsigned.ipa
           unzip -tq OBDeep-unsigned.ipa
     artifacts:
-      - build/package/OBDeep-unsigned.ipa
+      - build/package/OBDeep-unsigned-ipa.zip
