@@ -145,10 +145,10 @@ extension Session {
             var loginOffered = true
             var reply = ""
             let want = command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3).map { $0 }
-            // Exactly what the working reference app does, captured from its live BLE traffic on this cluster: extended
-            // session, read the block in-session, then the F199/F198 workshop fingerprint with NO SecurityAccess, then
-            // the coding 2E. No 27 login anywhere. So stage 0 = read → fingerprint (no login) → 2E. Only if the module
-            // actually refuses (7F 2E 33/35 security, or 24 sequence) does stage 1 add a login before the same steps.
+            // Order VAG clusters accept: extended session, read the block in-session, then the F199/F198 workshop
+            // fingerprint with NO SecurityAccess, then the coding 2E. No 27 login anywhere. So stage 0 = read →
+            // fingerprint (no login) → 2E. Only if the module actually refuses (7F 2E 33/35 security, or 24
+            // sequence) does stage 1 add a login before the same steps.
             for stage in 0..<2 {
                 if stage > 0 {
                     _ = try? await self.adapter.command("10 01", seconds: 3)
@@ -420,10 +420,10 @@ extension Session {
         return reply
     }
 
-    /// VAG workshop fingerprint, captured verbatim from the working reference app's live BLE traffic on this cluster:
-    /// NO SecurityAccess, F199 (programming date) first as a single frame, then F198 (tester ID) as exactly the ASCII
-    /// bytes "OBDEEP" — 6 bytes, no zero padding — over ISO-TP. The module answers 6E F199 and 6E F198 and then accepts
-    /// the coding 2E. A zero-padded or wrong-width F198 draws 7F 2E 13, and that is what then made the module refuse
+    /// VAG workshop fingerprint the cluster requires before a coding 2E: NO SecurityAccess, F199 (programming date)
+    /// first as a single frame, then F198 (tester ID) as exactly the ASCII bytes "OBDEEP" — 6 bytes, no zero
+    /// padding — over ISO-TP. The module answers 6E F199 and 6E F198 and then accepts the coding 2E. A zero-padded
+    /// or wrong-width F198 draws 7F 2E 13, and that is what then made the module refuse
     /// the coding 2E with 7F 2E 24 — the whole bug. F199 is the one step allowed to fail the prep; F198 is best-effort.
     private func sendVagCodingFingerprint() async throws {
         var calendar = Calendar(identifier: .gregorian)
@@ -451,7 +451,7 @@ extension Session {
 
     /// Sends a UDS write. A short write (≤7 payload bytes) goes in one command. For a long write there are three
     /// paths, best first: (1) on an STN adapter, hand the whole payload to the firmware's ISO-TP segmentation
-    /// (`STPX`) — reliable, and what the reference app uses on this hardware; (2) else the plain ELM firmware
+    /// (`STPX`) — the reliable path on STN hardware; (2) else the plain ELM firmware
     /// (auto-formatting + auto flow control, set in `codingSession`); (3) if the adapter can't (ERR75/?/BUFFER
     /// FULL/no reply), frame it by hand. Any adapter-side failure falls through to the next path. Reply normalised
     /// to a plain 6E/7F line.

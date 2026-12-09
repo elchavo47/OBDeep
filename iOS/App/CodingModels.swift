@@ -151,7 +151,7 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
     let detail: String?
     let kind: String
     let writable: Bool
-    // From conditions[0]: what the app reads from the ECU and the values it may set.
+    // From conditions[0]: the DID OBDeep reads from the ECU and the values it may set.
     let did: String?
     let readCommand: String?
     let byteIndex: Int?

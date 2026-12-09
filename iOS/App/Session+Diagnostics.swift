@@ -165,10 +165,10 @@ extension Session {
                 _ = try? await adapter.command("ATSH " + module.request, seconds: 3)
                 _ = try? await adapter.command("ATCRA " + module.response, seconds: 3)
                 _ = try? await adapter.command("ATFCSH " + module.request, seconds: 3)
-                // Captured from a working session (BLE sniff of the reference app): open an extended diagnostic
-                // session, then read DTCs with status mask 0xAE — NOT 0xFF. Several VAG modules report nothing to
-                // 0xFF but return their faults to 0xAE, and some only answer 19 02 inside 10 03. Example: the
-                // climate ECU (714->7B0) replies 59 02 19 05 06 06 09 (P050606) to 19 02 AE but is silent to FF.
+                // Open an extended diagnostic session, then read DTCs with status mask 0xAE — NOT 0xFF. Several
+                // VAG modules report nothing to 0xFF but return their faults to 0xAE, and some answer 19 02 only
+                // inside 10 03. Example: the climate ECU (714->7B0) replies 59 02 19 05 06 06 09 to 19 02 AE but
+                // is silent to 19 02 FF.
                 _ = try? await adapter.command("10 03", seconds: 4)
                 guard let raw = try? await adapter.command("19 02 AE", seconds: 6) else { continue }
                 if let codes = UDS.troubleCodes(raw) {
