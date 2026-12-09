@@ -180,8 +180,15 @@ struct Dial: View {
             Text(title).font(.caption2.weight(.heavy)).tracking(1.2).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7)
             ZStack {
                 Circle().fill(.radialGradient(colors: [theme.panel, theme.raised], center: .topLeading, startRadius: 0, endRadius: 220))
+                // Brushed-metal bezel highlight: a light top edge fading to a dark bottom, like a real instrument ring.
+                Circle().strokeBorder(.linearGradient(colors: [.white.opacity(scheme == .dark ? 0.12 : 0.55), .clear, .black.opacity(0.22)], startPoint: .top, endPoint: .bottom), lineWidth: 2)
                 // Fill bar: track + animated arc over the same 270° sweep as the scale.
                 GaugeArc(fraction: 1).stroke(theme.raised, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                // Redline zone: a dim red band from the redline to full scale, as on a real tachometer/temperature gauge.
+                if let redline, redline > minimum, redline < maximum {
+                    GaugeZone(from: (redline - minimum) / span, to: 1)
+                        .stroke(theme.red.opacity(scheme == .dark ? 0.40 : 0.30), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                }
                 GaugeArc(fraction: value == nil ? 0 : fraction)
                     .stroke(AngularGradient(colors: [tint.opacity(0.45), hot ? theme.red : tint], center: .center,
                                             startAngle: .degrees(135), endAngle: .degrees(405)),
@@ -215,16 +222,34 @@ struct Dial: View {
                     .shadow(color: theme.red.opacity(scheme == .dark ? 0.5 : 0.2), radius: 3)
                     .opacity(value == nil ? 0.85 : 1)
                     .animation(animate ? .easeOut(duration: 0.22) : nil, value: fraction)
-                Circle().fill(.linearGradient(colors: [theme.muted, theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 11, height: 11)
+                // Needle hub: a small machined cap with a soft rim, covering the needle's pivot.
+                Circle().fill(.linearGradient(colors: [theme.text.opacity(0.55), theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 14, height: 14)
+                    .overlay(Circle().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.2), radius: 2, y: 1)
                 VStack(spacing: 1) {
                     Text(unsupported ? "—" : (value.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—"))
-                        .font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit())
+                        .font(.system(.title2, design: .rounded).weight(.bold).monospacedDigit())
                         .foregroundStyle(hot ? theme.red : theme.text)
                     Text(unsupported ? "Desteklenmiyor" : LocalizedStringKey(unit)).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
                 }.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 8)
             }.aspectRatio(1, contentMode: .fit)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A fixed arc segment between two fractions of the 270° sweep — used for the static redline zone.
+struct GaugeZone: Shape {
+    var from: Double
+    var to: Double
+    func path(in rect: CGRect) -> Path {
+        let radius = min(rect.width, rect.height) / 2 - 6
+        var path = Path()
+        path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: radius,
+                    startAngle: .degrees(135 + 270 * max(0, min(1, from))), endAngle: .degrees(135 + 270 * max(0, min(1, to))),
+                    clockwise: false)
+        return path
     }
 }
 

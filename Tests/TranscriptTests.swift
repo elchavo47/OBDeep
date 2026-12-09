@@ -162,6 +162,10 @@ final class UDSTests: XCTestCase {
         XCTAssertEqual(UDS.troubleCodes("5902FF\r>")?.count, 0, "module answered, no codes")
         XCTAssertNil(UDS.troubleCodes("NO DATA\r>"))
         XCTAssertNil(UDS.troubleCodes("7F 19 11\r>"))
+        // Same reply as raw ISO-TP multi-frame (auto-formatting OFF): First Frame "10 0F" (len 15) + two Consecutive
+        // Frames padded with 0xFF/0xAA. The declared length must trim the padding, or it decodes as phantom DTCs.
+        let raw = UDS.troubleCodes("10 0F 59 02 FF 90 9C 15\r21 09 52 34 00 04 00 11\r22 07 10 FF FF FF FF FF\r>")
+        XCTAssertEqual(raw?.map(\.code), ["B109C15", "C123400"], "raw multi-frame reassembles and drops padding, no phantom codes")
     }
 
     func testModulesPerBrand() throws {

@@ -265,6 +265,11 @@ enum UDS {
         var output: [[UInt8]] = []
         var assembled: [UInt8] = []
         var announced: Int?
+        // Raw ISO-TP reassembly (auto-formatting OFF): First Frame "1L LL" + Consecutive Frames "2N", each a full
+        // 8-byte CAN frame padded with 0x00/0xFF. We must trim to the First Frame's declared length, or the padding
+        // bytes get parsed as data — e.g. a long 19 02 DTC reply would grow phantom "FF FF .." trouble codes.
+        var rawLen = 0
+        var rawBuf: [UInt8] = []
         for line in ELM.rows(raw, request: "") {
             let pieces = line.split(separator: ":", omittingEmptySubsequences: false)
             if pieces.count == 2, let length = announced, let values = ELM.hex(String(pieces[1])) {
@@ -283,6 +288,25 @@ enum UDS {
                 continue
             }
             if let bytes = ELM.hex(line) {
+                // Raw First Frame: high nibble 1, full CAN frame (PCI 2 bytes + 6 data). 12-bit length in 1L LL.
+                if bytes.count >= 7, bytes[0] >> 4 == 1 {
+                    rawLen = (Int(bytes[0] & 0x0F) << 8) | Int(bytes[1])
+                    rawBuf = Array(bytes.dropFirst(2))
+                    if rawLen > 0, rawBuf.count >= rawLen {
+                        output.append(Array(rawBuf.prefix(rawLen))); rawLen = 0; rawBuf = []
+                    }
+                    continue
+                }
+                // Raw Consecutive Frame (high nibble 2) while a First Frame is open: append its 7 data bytes.
+                if rawLen > 0, bytes.count >= 2, bytes[0] >> 4 == 2 {
+                    rawBuf += bytes.dropFirst()
+                    if rawBuf.count >= rawLen {
+                        output.append(Array(rawBuf.prefix(rawLen))); rawLen = 0; rawBuf = []
+                    }
+                    continue
+                }
+                // Flow-control frame (high nibble 3) during assembly is control, not data: skip it.
+                if rawLen > 0, bytes.count >= 1, bytes[0] >> 4 == 3 { continue }
                 if bytes.count >= 2, bytes[0] >> 4 == 0 {
                     let length = Int(bytes[0] & 0x0F)
                     if length > 0, bytes.count >= length + 1 {
@@ -293,6 +317,7 @@ enum UDS {
                 output.append(bytes)
             }
         }
+        if rawLen > 0, !rawBuf.isEmpty { output.append(Array(rawBuf.prefix(rawLen))) } // truncated raw multi-frame
         if !assembled.isEmpty { output.append(assembled) } // truncated answer: keep what arrived
         return output
     }
