@@ -148,6 +148,7 @@ struct FeatureWriteSheet: View {
     @State private var phase = Phase.reading
     @State private var current: [UInt8] = []
     @State private var choice = ""
+    @State private var numericValue = 0
     @State private var lastOperation: String?
     @State private var localBackup: [UInt8]?
     @State private var steps: [ProgressStep] = []
@@ -175,6 +176,21 @@ struct FeatureWriteSheet: View {
     private var loginValid: Bool { !needsLogin || loginValue != nil }
 
     private var vin: String { app.vehicle?.vin ?? "" }
+
+    // MARK: numeric field (Method 1) — a number chosen within the range derived from the condition's bit-mask.
+    private var isNumeric: Bool { feature.kind == "numeric" }
+    private var numericMask: UInt8 { feature.bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF }
+    private var numericShift: Int { numericMask == 0 ? 0 : numericMask.trailingZeroBitCount }
+    private var numericMax: Int { Int(numericMask >> UInt8(numericShift)) }
+    private var numericCurrent: Int {
+        guard let bi = feature.byteIndex, bi < current.count else { return 0 }
+        return Int((current[bi] & numericMask) >> UInt8(numericShift))
+    }
+    /// The chosen number positioned back into the field's bits, as a hex byte the server accepts (see allowedValue).
+    private func numericHex(_ logical: Int) -> String {
+        String(format: "%02X", UInt8((logical << numericShift) & Int(numericMask)))
+    }
+
     private var options: [CodingOption] {
         if !feature.options.isEmpty { return feature.options }
         var list: [CodingOption] = []
@@ -202,7 +218,18 @@ struct FeatureWriteSheet: View {
                 case .ready:
                     Section {
                         valueCompareRow
-                        if options.isEmpty {
+                        if isNumeric {
+                            Stepper(value: $numericValue, in: 0...max(numericMax, 0)) {
+                                HStack {
+                                    Text("Değer")
+                                    Spacer()
+                                    Text(verbatim: "\(numericValue)").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(.tint)
+                                    Text(verbatim: "/ \(numericMax)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                            .disabled(!feature.writable)
+                            .onChange(of: numericValue) { choice = numericHex($0) }
+                        } else if options.isEmpty {
                             Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
                         } else if options.count <= 3 {
                             Picker("", selection: $choice) {
@@ -323,6 +350,7 @@ struct FeatureWriteSheet: View {
     }
 
     private var newLabel: String {
+        if isNumeric { return "\(numericValue)" }
         guard !choice.isEmpty else { return "—" }
         return options.first(where: { $0.value == choice })?.label ?? choice
     }
@@ -437,6 +465,7 @@ struct FeatureWriteSheet: View {
     /// the coding log for anyone who wants it.
     private var currentText: String {
         guard !current.isEmpty else { return "—" }
+        if isNumeric { return "\(numericCurrent)" }
         // Only an on/off toggle can be mapped from the data block the app holds; a multi-value enum can't be (the
         // byte index lives on the server), so show "—" rather than a label that contradicts the options.
         guard feature.options.isEmpty, let on = feature.isOn(in: current) else { return "—" }
@@ -468,8 +497,13 @@ struct FeatureWriteSheet: View {
                 // Default to a value that is actually one of the offered options, so the picker shows a real
                 // selection and the server never rejects it. Only an on/off toggle can be seeded from the reading.
                 // Read-only features leave the choice empty (the write button stays disabled anyway).
-                let toggle = feature.options.isEmpty ? (feature.isOn(in: current) == true ? feature.valueOff : feature.valueOn) : nil
-                choice = toggle ?? options.first?.value ?? ""
+                if isNumeric {
+                    numericValue = numericCurrent
+                    choice = numericHex(numericValue)
+                } else {
+                    let toggle = feature.options.isEmpty ? (feature.isOn(in: current) == true ? feature.valueOff : feature.valueOn) : nil
+                    choice = toggle ?? options.first?.value ?? ""
+                }
             }
             phase = .ready
         } catch { fail(error.localizedDescription) }
