@@ -560,6 +560,14 @@ extension UDS {
         return codes
     }
 
+    /// True when a module positively acknowledged a clear-DTC request (service 14 -> 54), with or without the
+    /// extended-address (gateway/F1) byte in front.
+    static func cleared(_ raw: String) -> Bool {
+        messages(raw).contains { m in
+            m.first == 0x54 || (m.count >= 2 && m[0] != 0x7F && m[1] == 0x54)
+        }
+    }
+
     /// True when a module answered a request for `service` negatively (7F <service> <code>), with or without the
     /// extended-address byte in front.
     static func refused(_ raw: String, service: UInt8) -> Bool {

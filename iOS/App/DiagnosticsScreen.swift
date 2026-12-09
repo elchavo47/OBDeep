@@ -4,6 +4,7 @@ struct DiagnosticsScreen: View {
     @ObservedObject var app: Session
     @State private var confirm = false
     @State private var selectedReport: Report?
+    @State private var moduleToClear: Session.ModuleScanResult?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Arıza teşhisi").font(.largeTitle.bold())
@@ -108,7 +109,18 @@ struct DiagnosticsScreen: View {
                         .padding(.top, 2)
                 }
             }
-        }.panel()
+        }
+        .panel()
+        .confirmationDialog("Bu modüldeki hata kodları silinsin mi?",
+                            isPresented: Binding(get: { moduleToClear != nil }, set: { if !$0 { moduleToClear = nil } }),
+                            titleVisibility: .visible) {
+            if let target = moduleToClear {
+                Button("Hataları sil", role: .destructive) { app.feedback(); app.clearModuleFaults(target.module); moduleToClear = nil }
+            }
+            Button("Vazgeç", role: .cancel) { moduleToClear = nil }
+        } message: {
+            Text("Silme, modülün arıza hafızasını temizler. Arızanın kök nedeni hâlâ varsa kod kısa süre sonra tekrar gelebilir. Araç dursun, kontak açık olsun.")
+        }
     }
 
     /// One DTC line: colored status dot, the code, its status label, and the offline Turkish description
@@ -155,6 +167,13 @@ struct DiagnosticsScreen: View {
             ForEach(result.codes ?? [], id: \.code) { code in
                 DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code))
             }
+            Button(role: .destructive) { moduleToClear = result } label: {
+                Label("Hataları sil", systemImage: "trash").font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(.orange)
+            .disabled(!app.connected || app.working)
+            .padding(.top, 3)
         }
         .padding(11)
         .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))

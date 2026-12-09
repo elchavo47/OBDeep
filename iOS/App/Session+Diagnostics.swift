@@ -188,6 +188,66 @@ extension Session {
         }
     }
 
+    /// Clears the stored trouble codes of ONE module found by `scanModules` (UDS 14 FF FF FF — clear all groups),
+    /// then re-reads 19 02 AE to show what remains. This is the piece the module scan was missing: the scan is
+    /// read-only, so faults could be seen but not cleared per module. A standard clear needs no SecurityAccess —
+    /// ignition on is enough — but a live fault or a permanent (kalıcı) DTC can come straight back, which the
+    /// result message makes explicit.
+    func clearModuleFaults(_ module: DiagModule) {
+        if demo {
+            moduleResults = moduleResults.map { $0.module.code == module.code ? ModuleScanResult(module: $0.module, codes: []) : $0 }
+            message = "\(module.name): hatalar silindi (demo)."
+            return
+        }
+        guard connected, !working else { return }
+        let token = epoch
+        let currentPoller = poller
+        currentPoller?.cancel()
+        working = true
+        cancelScan = false
+        moduleProgress = (0, 1, module.name)
+        job = Task {
+            await currentPoller?.value
+            for setting in ["ATAL", "ATCAF1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
+            // Same addressing the scan uses, including the BMW gateway's extended-address byte on flow control.
+            if let ext = module.extended {
+                _ = try? await adapter.command("ATCEA " + ext, seconds: 3)
+                _ = try? await adapter.command("ATFCSD " + ext + " 30 00 00", seconds: 3)
+            } else {
+                _ = try? await adapter.command("ATCEA", seconds: 3)
+                _ = try? await adapter.command("ATFCSD 30 00 00", seconds: 3)
+            }
+            _ = try? await adapter.command("ATSH " + module.request, seconds: 3)
+            _ = try? await adapter.command("ATCRA " + module.response, seconds: 3)
+            _ = try? await adapter.command("ATFCSH " + module.request, seconds: 3)
+            // Many modules only accept the clear inside an extended session.
+            _ = try? await adapter.command("10 03", seconds: 4)
+            let clearRaw = try? await adapter.command("14 FF FF FF", seconds: 8)
+            let cleared = clearRaw.map { UDS.cleared($0) } ?? false
+            // Confirm by re-reading the module's DTCs the same way the scan does.
+            _ = try? await adapter.command("10 03", seconds: 4)
+            var remaining: [UDSTroubleCode]?
+            if let reread = try? await adapter.command("19 02 AE", seconds: 6) {
+                remaining = UDS.troubleCodes(reread)
+            }
+            for command in ["ATCEA", "ATFCSM 0", "ATCRA", "ATSH 7DF"] { _ = try? await adapter.command(command, seconds: 3) }
+            guard token == epoch else { return }
+            if let remaining {
+                moduleResults = moduleResults.map { $0.module.code == module.code ? ModuleScanResult(module: $0.module, codes: remaining) : $0 }
+            }
+            if cleared {
+                message = (remaining?.isEmpty ?? true)
+                    ? "\(module.name): hatalar silindi."
+                    : "\(module.name): silme kabul edildi ama bazı hatalar hâlâ var (aktif/kalıcı arıza olabilir)."
+            } else {
+                message = "\(module.name): modül silmeyi kabul etmedi."
+            }
+            moduleProgress = nil
+            working = false
+            startPolling(token)
+        }
+    }
+
     // MARK: Demo mode
 
     /// Simulated DTC scan / clear. Builds a report from `demoCodes` without touching an ECU or the saved history.

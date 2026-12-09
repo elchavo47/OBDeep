@@ -203,6 +203,22 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
         let mask = bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF
         return (data[byteIndex] & mask) == (on & mask)
     }
+
+    /// A short, user-facing state for a data block: "Açık"/"Kapalı" for a toggle, the matching option label for an
+    /// enum, or nil when it can't be determined. Used so a saved backup shows what state it holds (open/closed or the
+    /// chosen option) instead of raw hex, which means nothing to a normal user.
+    func stateLabel(for data: [UInt8]) -> String? {
+        if let on = isOn(in: data) { return on ? "Açık" : "Kapalı" }
+        if !options.isEmpty, let byteIndex, byteIndex < data.count {
+            let mask = bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF
+            let current = data[byteIndex] & mask
+            for option in options {
+                guard let raw = UInt8(option.value, radix: 16) else { continue }
+                if (raw & mask) == current { return option.label ?? option.value }
+            }
+        }
+        return nil
+    }
 }
 
 struct CodingModulePage: Decodable {

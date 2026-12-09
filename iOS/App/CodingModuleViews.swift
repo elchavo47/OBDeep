@@ -493,7 +493,13 @@ struct FeatureWriteSheet: View {
     }
 
     private func restore() async {
-        guard case .ok(let c) = app.codingReadiness(), let did = feature.did else { return }
+        guard let did = feature.did else { return }
+        // Don't silently do nothing when the car isn't ready — tell the user why. The backup is untouched here (it is
+        // only cleared on the verified success path below), so it stays available for another try.
+        guard case .ok(let c) = app.codingReadiness() else {
+            if case .blocked(let reason) = app.codingReadiness() { fail(reason) }
+            return
+        }
         beginProgress([
             ProgressStep(title: "Güvenli hazırlık", detail: "Yedek değer alınıyor"),
             ProgressStep(title: "Geri yazma", detail: "Eski ayar modüle gönderiliyor"),
@@ -537,7 +543,7 @@ struct FeatureWriteSheet: View {
         try? SecureStore.write(current, key: localBackupKey(did: did))
         CodingBackupStore.save(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
             address: module.address, response: module.response, login: module.login, did: did.uppercased(),
-            featureName: feature.label, value: current, date: Date()))
+            featureName: feature.label, value: current, stateLabel: feature.stateLabel(for: current), date: Date()))
         app.adapter.note("YEREL YEDEK: DID \(did) · \(UDS.hex(current))")
     }
 

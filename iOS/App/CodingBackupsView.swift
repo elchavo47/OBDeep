@@ -26,14 +26,16 @@ struct CodingBackupsView: View {
             ForEach(backups) { backup in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: backup.featureName).font(.subheadline.weight(.semibold))
-                    Text(verbatim: "\(backup.moduleName) · DID \(backup.did)").font(.caption).foregroundStyle(.secondary)
-                    Text(verbatim: "Önceki değer: \(UDS.hex(backup.value))").font(.caption.monospaced())
+                    Text(verbatim: backup.moduleName).font(.caption).foregroundStyle(.secondary)
+                    if let state = backup.stateLabel {
+                        Text(verbatim: "Yedeklenen durum: \(state)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
                     Text(backup.date.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
                     HStack(spacing: 16) {
                         Button { Task { await restore(backup) } } label: {
                             Label("Geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
                         }
-                        .disabled(!app.connected || busy != nil)
+                        .disabled(busy != nil)
                         Spacer()
                         Button(role: .destructive) { remove(backup) } label: {
                             Label("Sil", systemImage: "trash")
@@ -57,11 +59,16 @@ struct CodingBackupsView: View {
         defer { busy = nil }
         do {
             _ = try await app.restoreCodingBackup(backup)
+            // Only a verified restore removes the backup. Everything above throws before touching it, so the entry is
+            // dropped here and nowhere else.
             CodingBackupStore.remove(id: backup.id)
             backups = CodingBackupStore.all()
             message = "\(backup.featureName): eski değere dönüldü, yedek kaldırıldı."
         } catch {
-            message = "\(backup.featureName): geri yüklenemedi — \(error.localizedDescription)"
+            // Not connected, car not ready, or a read-back mismatch: keep the backup so it can be retried. It is never
+            // lost on a failed restore.
+            backups = CodingBackupStore.all()
+            message = "\(backup.featureName): geri yüklenemedi, yedek korundu — \(error.localizedDescription)"
         }
     }
 

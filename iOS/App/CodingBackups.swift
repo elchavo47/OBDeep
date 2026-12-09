@@ -13,6 +13,10 @@ struct CodingBackupEntry: Codable, Identifiable, Hashable {
     let did: String
     let featureName: String
     let value: [UInt8]
+    /// Human-readable pre-write state for this backup — "Açık"/"Kapalı" for a toggle, the option label for an enum,
+    /// or nil when it can't be determined. Shown in the list instead of the raw hex bytes. Optional so backups saved
+    /// by older builds (which have no label) still decode: a missing key becomes nil.
+    var stateLabel: String?
     let date: Date
 }
 
