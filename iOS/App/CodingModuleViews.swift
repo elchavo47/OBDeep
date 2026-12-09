@@ -535,6 +535,9 @@ struct FeatureWriteSheet: View {
         guard localBackup == nil, !current.isEmpty else { return }
         localBackup = current
         try? SecureStore.write(current, key: localBackupKey(did: did))
+        CodingBackupStore.save(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
+            address: module.address, response: module.response, login: module.login, did: did.uppercased(),
+            featureName: feature.label, value: current, date: Date()))
         app.adapter.note("YEREL YEDEK: DID \(did) · \(UDS.hex(current))")
     }
 
@@ -586,6 +589,7 @@ struct FeatureWriteSheet: View {
         localBackup = nil
         SecureStore.delete(localBackupKey(did: did))
         UserDefaults.standard.removeObject(forKey: localBackupKey(did: did)) // also drop any legacy plaintext copy
+        CodingBackupStore.remove(id: "\(vin).\(module.id).\(did.uppercased())")
     }
 
     private func localBackupKey(did: String) -> String {

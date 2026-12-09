@@ -33,6 +33,26 @@ extension Session {
         }
     }
 
+    // MARK: Central backup restore
+
+    /// Restores a backed-up coding value from the central Settings list. Rebuilds a minimal module from the backup
+    /// (addressing + login), gates on `codingReadiness`, and writes through the same guarded path as the per-module
+    /// restore (VAG fingerprint, verify re-read). Returns the observed value; throws if it does not match the backup.
+    func restoreCodingBackup(_ entry: CodingBackupEntry) async throws -> [UInt8] {
+        guard connected else { throw OBDError.disconnected }
+        guard case .ok = codingReadiness() else { throw OBDError.rejected("Araç kodlamaya hazır değil") }
+        guard let identifier = ELM.hex(entry.did), identifier.count == 2 else { throw OBDError.invalid }
+        let module = CodingModule(id: entry.moduleID, name: entry.moduleName, address: entry.address,
+                                  response: entry.response, login: entry.login)
+        let login = entry.login.flatMap { UInt32($0) }
+        let command = UDS.request([0x2E] + identifier + entry.value)
+        adapter.note("YEDEKTEN GERİ YÜKLEME: \(entry.moduleName) · DID \(entry.did) · hedef=\(UDS.hex(entry.value))")
+        let observed = try await codingWriteTest(module: module, command: command, did: entry.did,
+                                                 login: login, mode: .vagFingerprintSecure)
+        guard observed == entry.value else { throw OBDError.rejected("Geri okunan değer yedekle uyuşmuyor") }
+        return observed
+    }
+
     // MARK: Coding write (car side)
 
     /// Explicit transport/session combinations exposed only by the coding test buttons. The normal write button

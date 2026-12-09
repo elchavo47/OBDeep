@@ -31,6 +31,13 @@ struct CodingModule: Decodable, Identifiable, Hashable {
     /// VAG login code offered before a write (panel value or the known default); nil when the make has no login.
     let login: String?
 
+    /// Minimal module for a central restore (Settings backups), where only addressing and login matter, not the
+    /// catalogue of features/categories.
+    init(id: Int, name: String, address: String?, response: String?, login: String?) {
+        self.id = id; self.name = name; self.address = address; self.response = response
+        self.features = 0; self.categories = [:]; self.writable = true; self.login = login
+    }
+
     enum CodingKeys: String, CodingKey { case id, name, address, response, features, categories, writable, login }
 
     init(from decoder: Decoder) throws {
