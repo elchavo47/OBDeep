@@ -429,7 +429,11 @@ extension Session {
                 up.contains("BUFFER") || up.contains("?") {
                 throw CodingAccessError.slowAdapter
             }
-            _ = try UDS.payload(reply, service: 0x6E, did: did)
+            // The ECU may answer 2E with 7F 2E 78 (response pending) and only then the positive 6E, sometimes buffered
+            // together. Like codingWrite, wait it out and confirm by read-back instead of mis-reading it as no data.
+            let want = Array(command.split(separator: " ").compactMap { UInt8($0, radix: 16) }.dropFirst(3))
+            let settled = try await self.resolvePendingWrite(reply, did: did, want: want)
+            _ = try UDS.payload(settled, service: 0x6E, did: did)
             let back = try await self.adapter.command(UDS.read(did: did), seconds: 6)
             return try UDS.payload(back, service: 0x62, did: did)
         }
