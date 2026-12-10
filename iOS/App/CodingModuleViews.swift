@@ -418,92 +418,9 @@ struct FeatureWriteSheet: View {
         }
     }
 
-    /// The write-in-progress view: a premium vertical stepper. A completed step is a green check, the active step a
-    /// spinning accent ring, a pending step a hollow dot; a filled rail links them and a top bar tracks overall
-    /// progress. Plain language only, with a standing reassurance that a backup was taken.
+    /// The write-in-progress view (shared with the Leuchte channel editor).
     private var codingProgress: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.15))
-                        Image(systemName: "cpu").font(.system(size: 20)).foregroundStyle(.tint)
-                    }.frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Araca yazılıyor").font(.headline)
-                        Text(verbatim: feature.label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    if !steps.isEmpty {
-                        Text(verbatim: "\(min(progressStep + 1, steps.count))/\(steps.count)")
-                            .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.tint)
-                    }
-                }
-
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.secondary.opacity(0.2))
-                        Capsule().fill(Color.accentColor).frame(width: geo.size.width * progressFraction)
-                    }
-                }.frame(height: 4).padding(.top, 14).padding(.bottom, 20)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                        stepRow(index: index, step: step, isLast: index == steps.count - 1)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    Image(systemName: "lock.shield.fill").font(.footnote).foregroundStyle(.secondary)
-                    Text("Yedek alındı · kesinti olsa bile ayarların güvende").font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.09)))
-                .padding(.top, 18)
-            }
-            .padding(.vertical, 6)
-            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-        }
-    }
-
-    private var progressFraction: Double {
-        guard !steps.isEmpty else { return 0 }
-        return (Double(progressStep) + 0.5) / Double(steps.count)
-    }
-
-    @ViewBuilder
-    private func stepRow(index: Int, step: ProgressStep, isLast: Bool) -> some View {
-        let done = index < progressStep
-        let active = index == progressStep
-        HStack(alignment: .top, spacing: 14) {
-            VStack(spacing: 0) {
-                ZStack {
-                    if done {
-                        Circle().fill(Color.green.opacity(0.18)).frame(width: 30, height: 30)
-                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.green)
-                    } else if active {
-                        Circle().stroke(Color.accentColor.opacity(0.25), lineWidth: 3).frame(width: 30, height: 30)
-                        ProgressView().controlSize(.small).tint(.accentColor)
-                    } else {
-                        Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 1).frame(width: 30, height: 30)
-                    }
-                }
-                .frame(width: 30, height: 30)
-                if !isLast {
-                    Rectangle().fill(done ? Color.green.opacity(0.5) : Color.secondary.opacity(0.22))
-                        .frame(width: 2).frame(maxHeight: .infinity)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: step.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(active ? Color.accentColor : (done ? .primary : .secondary))
-                Text(verbatim: step.detail).font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.top, 4)
-            .padding(.bottom, isLast ? 0 : 20)
-            Spacer(minLength: 0)
-        }
+        CodingProgressCard(subtitle: feature.label, steps: steps, progressStep: progressStep)
     }
 
     /// The current setting in plain words (the matching option's label), never the raw data block — the hex stays in
@@ -957,5 +874,99 @@ private struct CodingLogViewer: View {
         if line.contains("←") { return .green }
         if upper.contains("TEST") || upper.contains("YAZMA YOLU") { return .purple }
         return .primary
+    }
+}
+
+/// The write-in-progress view: a premium vertical stepper. A completed step is a green check, the active step a
+/// spinning accent ring, a pending step a hollow dot; a filled rail links them and a top bar tracks overall
+/// progress. Plain language only, with a standing reassurance that a backup was taken. Used as a List/Form section.
+struct CodingProgressCard: View {
+    let subtitle: String
+    let steps: [FeatureWriteSheet.ProgressStep]
+    let progressStep: Int
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.15))
+                        Image(systemName: "cpu").font(.system(size: 20)).foregroundStyle(.tint)
+                    }.frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Araca yazılıyor").font(.headline)
+                        Text(verbatim: subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if !steps.isEmpty {
+                        Text(verbatim: "\(min(progressStep + 1, steps.count))/\(steps.count)")
+                            .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.tint)
+                    }
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.2))
+                        Capsule().fill(Color.accentColor).frame(width: geo.size.width * progressFraction)
+                    }
+                }.frame(height: 4).padding(.top, 14).padding(.bottom, 20)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        stepRow(index: index, step: step, isLast: index == steps.count - 1)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield.fill").font(.footnote).foregroundStyle(.secondary)
+                    Text("Yedek alındı · kesinti olsa bile ayarların güvende").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.09)))
+                .padding(.top, 18)
+            }
+            .padding(.vertical, 6)
+            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+        }
+    }
+
+    private var progressFraction: Double {
+        guard !steps.isEmpty else { return 0 }
+        return (Double(progressStep) + 0.5) / Double(steps.count)
+    }
+
+    @ViewBuilder
+    private func stepRow(index: Int, step: FeatureWriteSheet.ProgressStep, isLast: Bool) -> some View {
+        let done = index < progressStep
+        let active = index == progressStep
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 0) {
+                ZStack {
+                    if done {
+                        Circle().fill(Color.green.opacity(0.18)).frame(width: 30, height: 30)
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.green)
+                    } else if active {
+                        Circle().stroke(Color.accentColor.opacity(0.25), lineWidth: 3).frame(width: 30, height: 30)
+                        ProgressView().controlSize(.small).tint(.accentColor)
+                    } else {
+                        Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 1).frame(width: 30, height: 30)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                if !isLast {
+                    Rectangle().fill(done ? Color.green.opacity(0.5) : Color.secondary.opacity(0.22))
+                        .frame(width: 2).frame(maxHeight: .infinity)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: step.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(active ? Color.accentColor : (done ? .primary : .secondary))
+                Text(verbatim: step.detail).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+            .padding(.bottom, isLast ? 0 : 20)
+            Spacer(minLength: 0)
+        }
     }
 }

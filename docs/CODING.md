@@ -137,6 +137,9 @@ their other bytes (the write patches one byte at its index).
 - Turning `leuchte_editor` off stops new writes; a restore of an earlier Leuchte write still resolves.
 - App: `LeuchteEditor.swift` (channel list → channel view that reads the block once and shows every field) opens the
   usual `FeatureWriteSheet`, which for Leuchte fields names the current value and starts on it (never on "off").
+  "Kanalı tek seferde düzenle" switches the same channel view into in-place editing (menus, sliders, "Değişti"
+  markers); the changes go out as one `leuchte:<channel>:block` write and the shared `CodingProgressCard` stepper
+  shows the progress inside the view.
 
 ## Full module backup (VAG)
 

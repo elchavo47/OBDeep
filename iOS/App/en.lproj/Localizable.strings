@@ -509,7 +509,6 @@
 "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır." = "Every field you change is sent to the car in a single write; a backup is taken first and the result is verified by reading it back.";
 "Değişti" = "Changed";
 "Yaz (%lld değişiklik)" = "Write (%lld changes)";
-"Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç." = "The channel changed after this screen opened. Close it and open it again.";
 "Tüm değişiklikler tek seferde yazıldı ve doğrulandı." = "All changes were written in one go and verified.";
 "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil." = "The write could not be verified (state: %@). The value is not as expected.";
 
@@ -563,3 +562,10 @@
 "Yedek silinsin mi?" = "Delete the backup?";
 "Geri yükle" = "Restore";
 "Işık kontrolü baytları ham değer olarak yazılır. Ne yaptığından emin değilsen değiştirme." = "The light control bytes are written as raw values. Leave them alone unless you know what they do.";
+"Güvenli hazırlık" = "Safe preparation";
+"Yedek alınıyor ve doğrulanıyor" = "Taking and checking a backup";
+"Araca yazma" = "Writing to the car";
+"Doğrulama" = "Verification";
+"Değer araçtan onaylanıyor" = "Confirming the value from the car";
+"%lld değişiklik tek seferde gönderiliyor" = "Sending %lld changes in one write";
+"Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene." = "The channel changed after you started editing. Cancel and try again.";

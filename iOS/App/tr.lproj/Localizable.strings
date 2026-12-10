@@ -509,7 +509,6 @@
 "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır." = "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.";
 "Değişti" = "Değişti";
 "Yaz (%lld değişiklik)" = "Yaz (%lld değişiklik)";
-"Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç." = "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç.";
 "Tüm değişiklikler tek seferde yazıldı ve doğrulandı." = "Tüm değişiklikler tek seferde yazıldı ve doğrulandı.";
 "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil." = "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil.";
 
@@ -563,3 +562,10 @@
 "Yedek silinsin mi?" = "Yedek silinsin mi?";
 "Geri yükle" = "Geri yükle";
 "Işık kontrolü baytları ham değer olarak yazılır. Ne yaptığından emin değilsen değiştirme." = "Işık kontrolü baytları ham değer olarak yazılır. Ne yaptığından emin değilsen değiştirme.";
+"Güvenli hazırlık" = "Güvenli hazırlık";
+"Yedek alınıyor ve doğrulanıyor" = "Yedek alınıyor ve doğrulanıyor";
+"Araca yazma" = "Araca yazma";
+"Doğrulama" = "Doğrulama";
+"Değer araçtan onaylanıyor" = "Değer araçtan onaylanıyor";
+"%lld değişiklik tek seferde gönderiliyor" = "%lld değişiklik tek seferde gönderiliyor";
+"Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene." = "Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene.";

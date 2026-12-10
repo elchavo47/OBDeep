@@ -81,7 +81,14 @@ struct LeuchteChannelView: View {
     @State private var reading = false
     @State private var problem: String?
     @State private var editing: CodingFeature?
-    @State private var editingBlock = false
+    /// In-place edit of the whole channel: changed values per field key, written together in one step.
+    @State private var editMode = false
+    @State private var values: [String: Int] = [:]
+    @State private var loginCode = ""
+    @State private var working = false
+    @State private var steps: [FeatureWriteSheet.ProgressStep] = []
+    @State private var progressStep = 0
+    @State private var result: (ok: Bool, text: String)?
 
     private struct FieldGroup: Identifiable {
         let id: String
@@ -96,6 +103,28 @@ struct LeuchteChannelView: View {
         FieldGroup(id: "gh", title: "Fonksiyon G / H", keys: ["fg", "fh", "dgh", "rgh"]),
         FieldGroup(id: "raw", title: "Gelişmiş (ham baytlar)", keys: ["ca", "cb", "cc"]),
     ]
+
+    /// Fields the in-place editor changes (the raw control bytes stay in the per-field editor).
+    private func inlineEditable(_ field: LeuchteCatalog.Field) -> Bool {
+        field.kind != "raw" && field.byte < block.count && !(field.kind == "dir" && catalog.options(for: field).isEmpty)
+    }
+
+    private func original(_ field: LeuchteCatalog.Field) -> Int { Int(block[field.byte] & field.mask) }
+    private func value(_ field: LeuchteCatalog.Field) -> Int { values[field.key] ?? original(field) }
+
+    private var changes: [(field: LeuchteCatalog.Field, value: Int)] {
+        catalog.fields.compactMap { field in
+            guard inlineEditable(field), let v = values[field.key], v != original(field) else { return nil }
+            return (field, v)
+        }
+    }
+
+    private var loginValue: UInt32? {
+        guard module.login != nil else { return nil }
+        let digits = loginCode.trimmingCharacters(in: .whitespaces)
+        guard (1...6).contains(digits.count), digits.allSatisfy(\.isNumber) else { return nil }
+        return UInt32(digits)
+    }
 
     var body: some View {
         List {
@@ -113,31 +142,36 @@ struct LeuchteChannelView: View {
                 } else if block.isEmpty {
                     Text("Araca bağlanınca kanalın mevcut ayarları burada görünür.").font(.caption).foregroundStyle(.secondary)
                 }
-                if !block.isEmpty, catalog.writable {
-                    Button { editingBlock = true } label: {
+                if editMode {
+                    Text("Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Label("Motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar yalnızca motor kapalıyken uygulanır.", systemImage: "info.circle")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if !block.isEmpty, catalog.writable, !working {
+                    Button { startEditing() } label: {
                         Label("Kanalı tek seferde düzenle", systemImage: "square.and.pencil")
                     }
-                    .sheet(isPresented: $editingBlock, onDismiss: { Task { await read() } }) {
-                        LeuchteBlockSheet(app: app, account: account, module: module, catalog: catalog, channel: channel, block: block)
-                    }
+                }
+            }
+            if working {
+                CodingProgressCard(subtitle: "Leuchte \(channel.index) · \(channel.hint)", steps: steps, progressStep: progressStep)
+            }
+            if let result, !working {
+                Section {
+                    Label(result.text, systemImage: result.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .font(.subheadline).foregroundStyle(result.ok ? Color.green : Color.orange)
                 }
             }
             ForEach(sections) { section in
                 let fields = section.keys.compactMap { key in catalog.fields.first(where: { $0.key == key }) }
-                if !fields.isEmpty {
+                if !fields.isEmpty, !(editMode && section.id == "raw") {
                     Section {
                         ForEach(fields) { field in
-                            Button { editing = catalog.feature(channel: channel, field: field) } label: {
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(verbatim: field.label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                        Text(verbatim: block.isEmpty ? "—" : catalog.valueText(field, in: block))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: catalog.writable ? "slider.horizontal.3" : "eye").foregroundStyle(.tint)
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            if editMode && inlineEditable(field) {
+                                inlineRow(field)
+                            } else {
+                                displayRow(field)
+                            }
                         }
                     } header: { Text(section.title) } footer: {
                         if section.id == "raw" {
@@ -146,14 +180,100 @@ struct LeuchteChannelView: View {
                     }
                 }
             }
+            if editMode {
+                if module.login != nil {
+                    Section {
+                        TextField("Login kodu", text: $loginCode).keyboardType(.numberPad)
+                    } header: { Text("Login kodu") }
+                }
+                Section {
+                    Button {
+                        Task { await write() }
+                    } label: {
+                        Text(String(format: String(localized: "Yaz (%lld değişiklik)"), changes.count))
+                            .fontWeight(.semibold).frame(maxWidth: .infinity)
+                    }
+                    .disabled(working || changes.isEmpty || (module.login != nil && loginValue == nil))
+                    Button("Vazgeç", role: .cancel) { stopEditing() }
+                        .frame(maxWidth: .infinity)
+                        .disabled(working)
+                }
+            }
         }
         .navigationTitle(Text(verbatim: "Leuchte \(channel.index)"))
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await read() }
+        .navigationBarBackButtonHidden(working)
+        .refreshable { if !editMode { await read() } }
         .task { if block.isEmpty { await read() } }
         .sheet(item: $editing, onDismiss: { Task { await read() } }) { feature in
             FeatureWriteSheet(app: app, account: account, module: module, feature: feature)
         }
+    }
+
+    /// A field as read from the car; tapping opens the single-field write sheet.
+    private func displayRow(_ field: LeuchteCatalog.Field) -> some View {
+        Button { editing = catalog.feature(channel: channel, field: field) } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: field.label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Text(verbatim: block.isEmpty ? "—" : catalog.valueText(field, in: block))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: catalog.writable ? "slider.horizontal.3" : "eye").foregroundStyle(.tint)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(working)
+    }
+
+    /// A field edited in place: a menu for lists, a slider for brightness, with a "changed" marker.
+    private func inlineRow(_ field: LeuchteCatalog.Field) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(verbatim: field.label).font(.subheadline.weight(.semibold))
+                if values[field.key].map({ $0 != original(field) }) == true {
+                    Spacer()
+                    Text("Değişti").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                }
+            }
+            if field.kind == "dim" {
+                let ceiling = max(field.max ?? 100, 1)
+                HStack {
+                    Slider(value: Binding(get: { Double(min(value(field), ceiling)) }, set: { values[field.key] = Int($0.rounded()) }),
+                           in: 0...Double(ceiling), step: 1)
+                    Text(verbatim: "%\(Int((Double(value(field)) / Double(ceiling) * 100).rounded()))")
+                        .font(.callout.monospacedDigit()).frame(width: 52, alignment: .trailing)
+                }
+            } else {
+                Picker(selection: Binding(get: { value(field) }, set: { values[field.key] = $0 })) {
+                    let options = catalog.options(for: field)
+                    if !options.contains(where: { Int($0.value, radix: 16) == original(field) }) {
+                        Text(verbatim: String(format: String(localized: "Bilinmeyen değer (0x%@)"), String(format: "%02X", original(field))))
+                            .tag(original(field))
+                    }
+                    ForEach(options, id: \.value) { option in
+                        Text(verbatim: option.label ?? option.value).tag(Int(option.value, radix: 16) ?? -1)
+                    }
+                } label: { EmptyView() }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+        }
+        .disabled(working)
+        .padding(.vertical, 2)
+    }
+
+    private func startEditing() {
+        values = [:]
+        result = nil
+        if loginCode.isEmpty { loginCode = module.login ?? "" }
+        withAnimation { editMode = true }
+    }
+
+    private func stopEditing() {
+        values = [:]
+        withAnimation { editMode = false }
     }
 
     private func read() async {
@@ -167,149 +287,37 @@ struct LeuchteChannelView: View {
             problem = error.localizedDescription
         }
     }
-}
 
-/// Edits the lamp type, the light functions and the brightness values of one channel together and writes them in a
-/// single step: one read, one backup, one 2E, one read-back verification (server feature "leuchte:<channel>:block").
-/// The raw control bytes stay in the per-field editor.
-struct LeuchteBlockSheet: View {
-    @ObservedObject var app: Session
-    @ObservedObject var account: CodingAccount
-    let module: CodingModule
-    let catalog: LeuchteCatalog
-    let channel: LeuchteCatalog.Channel
-    /// The block as read when the sheet opened; the write starts from it only if the car still holds it.
-    let block: [UInt8]
-    @Environment(\.dismiss) private var dismiss
-    @State private var values: [String: Int] = [:]
-    @State private var loginCode = ""
-    @State private var working = false
-    @State private var finished = false
-    @State private var message: String?
-
-    private var editable: [LeuchteCatalog.Field] {
-        catalog.fields.filter { $0.kind != "raw" && $0.byte < block.count && !($0.kind == "dir" && catalog.options(for: $0).isEmpty) }
+    private func advance(to step: Int) {
+        progressStep = min(max(step, 0), max(steps.count - 1, 0))
+        if steps.indices.contains(progressStep) { app.adapter.note("İŞLEM • \(steps[progressStep].title)") }
     }
 
-    private func original(_ field: LeuchteCatalog.Field) -> Int {
-        Int(block[field.byte] & field.mask)
-    }
-
-    private func value(_ field: LeuchteCatalog.Field) -> Int { values[field.key] ?? original(field) }
-
-    private var changes: [(field: LeuchteCatalog.Field, value: Int)] {
-        editable.compactMap { field in
-            guard let v = values[field.key], v != original(field) else { return nil }
-            return (field, v)
-        }
-    }
-
-    private var loginValue: UInt32? {
-        guard module.login != nil else { return nil }
-        let digits = loginCode.trimmingCharacters(in: .whitespaces)
-        guard (1...6).contains(digits.count), digits.allSatisfy(\.isNumber) else { return nil }
-        return UInt32(digits)
-    }
-
-    private func binding(_ field: LeuchteCatalog.Field) -> Binding<Int> {
-        Binding(get: { value(field) }, set: { values[field.key] = $0 })
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: channel.hint).font(.headline)
-                        Text(verbatim: "\(channel.name) · DID \(channel.did)").font(.caption.monospaced()).foregroundStyle(.secondary)
-                    }
-                    Text("Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Label("Motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar yalnızca motor kapalıyken uygulanır.", systemImage: "info.circle")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(editable) { field in
-                    Section {
-                        if field.kind == "dim" {
-                            let ceiling = max(field.max ?? 100, 1)
-                            HStack {
-                                Slider(value: Binding(get: { Double(min(value(field), ceiling)) }, set: { values[field.key] = Int($0.rounded()) }),
-                                       in: 0...Double(ceiling), step: 1)
-                                Text(verbatim: "%\(Int((Double(value(field)) / Double(ceiling) * 100).rounded()))")
-                                    .font(.callout.monospacedDigit()).frame(width: 52, alignment: .trailing)
-                            }
-                        } else {
-                            Picker(selection: binding(field)) {
-                                let options = catalog.options(for: field)
-                                if !options.contains(where: { Int($0.value, radix: 16) == original(field) }) {
-                                    Text(verbatim: String(format: String(localized: "Bilinmeyen değer (0x%@)"), String(format: "%02X", original(field))))
-                                        .tag(original(field))
-                                }
-                                ForEach(options, id: \.value) { option in
-                                    Text(verbatim: option.label ?? option.value).tag(Int(option.value, radix: 16) ?? -1)
-                                }
-                            } label: { EmptyView() }
-                            .pickerStyle(.menu)
-                        }
-                    } header: {
-                        HStack {
-                            Text(verbatim: field.label)
-                            if values[field.key].map({ $0 != original(field) }) == true {
-                                Spacer()
-                                Text("Değişti").foregroundStyle(.orange)
-                            }
-                        }
-                    }
-                }
-                if module.login != nil {
-                    Section {
-                        TextField("Login kodu", text: $loginCode).keyboardType(.numberPad)
-                    } header: { Text("Login kodu") }
-                }
-                Section {
-                    Button {
-                        Task { await write() }
-                    } label: {
-                        HStack {
-                            if working { ProgressView() }
-                            Text(String(format: String(localized: "Yaz (%lld değişiklik)"), changes.count)).fontWeight(.semibold)
-                        }
-                    }
-                    .disabled(working || finished || changes.isEmpty || (module.login != nil && loginValue == nil))
-                    if let message {
-                        Text(verbatim: message).font(.caption).foregroundStyle(finished ? Color.green : Color.orange)
-                    }
-                }
-            }
-            .navigationTitle(Text(verbatim: "Leuchte \(channel.index)"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { finished ? Text("Bitti") : Text("Kapat") }.disabled(working)
-                }
-            }
-            .interactiveDismissDisabled(working)
-            .onAppear { if loginCode.isEmpty { loginCode = module.login ?? "" } }
-        }
-    }
-
+    /// One read, one backup, one 2E, one read-back verification (server feature "leuchte:<channel>:block").
     private func write() async {
         guard !working, !changes.isEmpty else { return }
         let readiness = app.codingReadiness(engineMayRun: true)
         guard case .ok(let c) = readiness else {
-            if case .blocked(let reason) = readiness { message = reason }
+            if case .blocked(let reason) = readiness { result = (false, reason) }
             return
         }
-        working = true
-        message = nil
-        defer { working = false }
+        steps = [
+            .init(title: String(localized: "Güvenli hazırlık"), detail: String(localized: "Yedek alınıyor ve doğrulanıyor")),
+            .init(title: String(localized: "Araca yazma"), detail: String(format: String(localized: "%lld değişiklik tek seferde gönderiliyor"), changes.count)),
+            .init(title: String(localized: "Doğrulama"), detail: String(localized: "Değer araçtan onaylanıyor")),
+        ]
+        progressStep = 0
+        result = nil
+        withAnimation { working = true }
+        defer { withAnimation { working = false } }
+        app.adapter.note("İŞLEM • \(steps[0].title)")
         let vin = app.vehicle?.vin ?? ""
         let spec = changes.map { "\($0.field.key)=\(String(format: "%02X", $0.value))" }.joined(separator: ";")
         var operation: String?
         do {
             let current = try await app.codingRead(module: module, read: "22 \(channel.did.prefix(2)) \(channel.did.suffix(2))", did: channel.did)
             guard current == block else {
-                throw OBDError.rejected(String(localized: "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç."))
+                throw OBDError.rejected(String(localized: "Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene."))
             }
             // The backup must be stored before any physical write; a failure here aborts.
             try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
@@ -320,18 +328,22 @@ struct LeuchteBlockSheet: View {
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm,
                                                       millivolts: c.millivolts, part: id?.part, dataset: id?.dataset)
             operation = plan.operation
+            advance(to: 1)
             let observed = try await app.codingWrite(module: module, command: plan.command, did: channel.did,
                                                      login: loginValue, profile: plan.profile)
+            advance(to: 2)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            block = observed
             if state == "verified" {
-                finished = true
-                message = String(localized: "Tüm değişiklikler tek seferde yazıldı ve doğrulandı.")
+                values = [:]
+                withAnimation { editMode = false }
+                result = (true, String(localized: "Tüm değişiklikler tek seferde yazıldı ve doğrulandı."))
             } else {
-                message = String(format: String(localized: "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil."), state)
+                result = (false, String(format: String(localized: "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil."), state))
             }
         } catch {
             if let operation { _ = try? await account.confirmWrite(operation: operation, observed: nil) }
-            message = error.localizedDescription
+            result = (false, error.localizedDescription)
         }
     }
 }
