@@ -90,10 +90,10 @@ struct LeuchteChannelView: View {
     }
 
     private let sections = [
-        FieldGroup(id: "main", title: "Temel", keys: ["type", "fa", "fb", "dab"]),
-        FieldGroup(id: "cd", title: "Fonksiyon C / D", keys: ["fc", "fd", "dcd"]),
-        FieldGroup(id: "ef", title: "Fonksiyon E / F", keys: ["fe", "ff", "def"]),
-        FieldGroup(id: "gh", title: "Fonksiyon G / H", keys: ["fg", "fh", "dgh"]),
+        FieldGroup(id: "main", title: "Temel", keys: ["type", "fa", "fb", "dab", "rab"]),
+        FieldGroup(id: "cd", title: "Fonksiyon C / D", keys: ["fc", "fd", "dcd", "rcd"]),
+        FieldGroup(id: "ef", title: "Fonksiyon E / F", keys: ["fe", "ff", "def", "ref"]),
+        FieldGroup(id: "gh", title: "Fonksiyon G / H", keys: ["fg", "fh", "dgh", "rgh"]),
         FieldGroup(id: "raw", title: "Gelişmiş (ham baytlar)", keys: ["ca", "cb", "cc"]),
     ]
 
@@ -141,7 +141,7 @@ struct LeuchteChannelView: View {
                         }
                     } header: { Text(section.title) } footer: {
                         if section.id == "raw" {
-                            Text("Işık kontrolü ve karartma yönü baytları ham değer olarak yazılır. Ne yaptığından emin değilsen değiştirme.")
+                            Text("Işık kontrolü baytları ham değer olarak yazılır. Ne yaptığından emin değilsen değiştirme.")
                         }
                     }
                 }
@@ -187,10 +187,12 @@ struct LeuchteBlockSheet: View {
     @State private var finished = false
     @State private var message: String?
 
-    private var editable: [LeuchteCatalog.Field] { catalog.fields.filter { $0.kind != "raw" && $0.byte < block.count } }
+    private var editable: [LeuchteCatalog.Field] {
+        catalog.fields.filter { $0.kind != "raw" && $0.byte < block.count && !($0.kind == "dir" && catalog.options(for: $0).isEmpty) }
+    }
 
     private func original(_ field: LeuchteCatalog.Field) -> Int {
-        Int(block[field.byte]) & (field.kind == "dim" ? 0x7F : 0xFF)
+        Int(block[field.byte] & field.mask)
     }
 
     private func value(_ field: LeuchteCatalog.Field) -> Int { values[field.key] ?? original(field) }

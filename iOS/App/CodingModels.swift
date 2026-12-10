@@ -318,12 +318,22 @@ struct LeuchteCatalog: Decodable, Hashable {
     struct Field: Decodable, Hashable, Identifiable {
         let key: String
         let byte: Int
-        /// type (load type list), function (light function list), dim (0...max percentage), raw (a plain byte)
+        /// type (load type list), function (light function list), dim (0...max percentage, bits 0-6),
+        /// dir (dimming direction, bit 7 of the pair's dim byte), raw (a plain byte)
         let kind: String
         let label: String
         /// For a dim field: the brightness ceiling (Dimmwert is 0..100). Absent for other kinds.
         let max: Int?
         var id: String { key }
+
+        /// The bits of its byte this field owns.
+        var mask: UInt8 {
+            switch kind {
+            case "dim": return 0x7F
+            case "dir": return 0x80
+            default: return 0xFF
+            }
+        }
     }
 
     let writable: Bool
@@ -331,11 +341,14 @@ struct LeuchteCatalog: Decodable, Hashable {
     let fields: [Field]
     let types: [CodingOption]
     let functions: [CodingOption]
+    /// Dimming direction choices (00 = maximize, 80 = minimize); absent on servers before 3.7.6.
+    let directions: [CodingOption]?
 
     func options(for field: Field) -> [CodingOption] {
         switch field.kind {
         case "type": return types
         case "function": return functions
+        case "dir": return directions ?? []
         default: return []
         }
     }
@@ -345,8 +358,8 @@ struct LeuchteCatalog: Decodable, Hashable {
         guard field.byte < block.count else { return "—" }
         let byte = block[field.byte]
         switch field.kind {
-        case "type", "function":
-            let hex = String(format: "%02X", byte)
+        case "type", "function", "dir":
+            let hex = String(format: "%02X", byte & field.mask)
             if let label = options(for: field).first(where: { $0.value.uppercased() == hex })?.label { return label }
             return String(format: String(localized: "Bilinmeyen değer (0x%@)"), hex)
         case "dim":
@@ -363,11 +376,11 @@ struct LeuchteCatalog: Decodable, Hashable {
         CodingFeature(leuchteID: "leuchte:\(channel.index):\(field.key)",
                       label: "Leuchte \(channel.index) · \(field.label)",
                       detail: "\(channel.hint) (\(channel.name))",
-                      kind: (field.kind == "type" || field.kind == "function") ? "enum" : "numeric",
+                      kind: ["type", "function", "dir"].contains(field.kind) ? "enum" : "numeric",
                       writable: writable,
                       did: channel.did,
                       byteIndex: field.byte,
-                      bitMask: field.kind == "dim" ? "7F" : nil,
+                      bitMask: field.mask == 0xFF ? nil : String(format: "%02X", field.mask),
                       valueMax: field.kind == "dim" ? field.max : nil,
                       options: options(for: field))
     }

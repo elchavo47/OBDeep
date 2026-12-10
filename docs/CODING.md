@@ -120,10 +120,11 @@ confirmed, yellow pending, gray past) and tinted rounded cards — keep the two 
 
 ## Light channel editor (Leuchte, MQB BCM)
 
-MQB central electronics (09) keep one data block per output channel: Leuchte 0–34 at DIDs 0550–0572. The first 17
-bytes are, in order: load type, functions A/B, dim AB, light control AB, functions C/D, dim CD, dimming direction CD,
-functions E/F, dim EF, functions G/H, dim GH, dimming direction GH, dimming direction EF. Longer blocks keep their
-other bytes (the write patches one byte at its index).
+MQB central electronics (09) keep one data block per output channel: Leuchte 0–34 at DIDs 0550–0572. The first 16
+bytes are, in order: load type, three light-control bytes (bit-packed, still raw), then four pairs of
+[function, function, dim] for A/B, C/D, E/F, G/H. Each dim byte holds the dim value 0–100 in bits 0–6 and the pair's
+dimming direction in bit 7 (0 = maximize, 1 = minimize; confirmed by toggling CD on a Golf 7 BCM). Longer blocks keep
+their other bytes (the write patches one byte at its index).
 
 - The server (`app/lib/Leuchte.php`) adds a `leuchte` catalogue (channels, fields, load types, light functions) to the
   first page of `/coding/module` only for a VAG central electronics module on an MQB series whose own profile already
@@ -131,7 +132,8 @@ other bytes (the write patches one byte at its index).
 - Each field is the synthetic feature `leuchte:<channel>:<field>`, resolved in `Coding::locateFeature`; it goes
   through the normal prepare → write → result flow (backup, re-read verification, rollback, preconditions, 31347
   login). Types and functions are `enum` (undefined codes are refused), dim values are `numeric` with mask `7F`
-  (bit 7 kept as read), the four control bytes are plain `numeric` bytes.
+  (bit 7 kept as read), dimming directions (`rab`/`rcd`/`ref`/`rgh`) are `enum` 00/80 with mask `80` on the same byte,
+  the three control bytes are plain `numeric` bytes. A block write may set a dim and its direction together.
 - Turning `leuchte_editor` off stops new writes; a restore of an earlier Leuchte write still resolves.
 - App: `LeuchteEditor.swift` (channel list → channel view that reads the block once and shows every field) opens the
   usual `FeatureWriteSheet`, which for Leuchte fields names the current value and starts on it (never on "off").

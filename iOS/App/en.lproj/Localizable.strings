@@ -562,3 +562,4 @@
 "İlk yedek silinsin mi?" = "Delete the first backup?";
 "Yedek silinsin mi?" = "Delete the backup?";
 "Geri yükle" = "Restore";
+"Işık kontrolü baytları ham değer olarak yazılır. Ne yaptığından emin değilsen değiştirme." = "The light control bytes are written as raw values. Leave them alone unless you know what they do.";
