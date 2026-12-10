@@ -95,6 +95,12 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   server-gated to the car's module variant (fit `match`/`verified`, else `409 unverified_profile`) unless the panel
   opens unverified writes. Don't collapse new `prepare` errors into `ClientError.response`; a new coding envelope
   stage goes in both `CodingEnvelope.swift` and the server.
+- **Backups and rollback.** `CodingBackupStore` keeps the ORIGINAL per VIN+module+DID (first write wins, never
+  overwritten, never removed by a restore — only the user deletes it) and links the first verified write's server
+  operation to it (`attach`). Every restore/rollback goes through the server (`prepareRestore` on that operation, so
+  the ECU's write profile is used); the raw VAG-fingerprint restore is only a fallback for old operation-less backups
+  on VAG cars. Multi-block writes persist a `CodingJournal` before each physical 2E; Settings → Yedekler recovers it.
+  Profile pre/post steps must pass `UDS.profileStepAllowed` (tested in `Tests/CodingSafetyTests.swift`).
 - The app offers exactly the vehicles of the coding database (no free-text form, no online model lists);
   `Vehicle.catalogID` is the server generation id.
   Coding is online-only. After editing vehicle_map.json, rerun `scripts/build_vehicle_catalog.py`.

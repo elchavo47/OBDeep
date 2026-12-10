@@ -203,7 +203,7 @@ abstract class Transport implements Closeable {
             }
 
             @Override public void onCharacteristicWrite(BluetoothGatt gatt, BluetoothGattCharacteristic item, int status) {
-                writing.release();
+                releaseWrite();
             }
 
             @Override public void onCharacteristicChanged(BluetoothGatt gatt, BluetoothGattCharacteristic item, byte[] value) {
@@ -215,10 +215,17 @@ abstract class Transport implements Closeable {
             }
         };
 
+        /** Binary lock: a late or duplicate callback must never raise the permit count above one. */
+        private void releaseWrite() {
+            synchronized (writing) {
+                if (writing.availablePermits() == 0) writing.release();
+            }
+        }
+
         private void lost() {
             active = false;
             ready.countDown();
-            writing.release();
+            releaseWrite();
             chunks.clear();
             chunks.offer(SIGNAL_END);
         }
@@ -246,7 +253,12 @@ abstract class Transport implements Closeable {
 
         private void send(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic, byte[] data, int type) throws IOException {
             try {
-                if (!writing.tryAcquire(1500, TimeUnit.MILLISECONDS)) writing.drainPermits();
+                // Never write without the lock: a missing write callback fails this command instead of letting two
+                // GATT writes overlap. The permit is restored (at most one) so the next command can go out cleanly.
+                if (!writing.tryAcquire(1500, TimeUnit.MILLISECONDS)) {
+                    releaseWrite();
+                    throw new IOException("BLE write timed out");
+                }
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
                 throw new IOException(error);
@@ -259,7 +271,7 @@ abstract class Transport implements Closeable {
                 characteristic.setValue(data);
                 sent = gatt.writeCharacteristic(characteristic);
             }
-            if (!sent) { writing.release(); throw new IOException("BLE transmit failed"); }
+            if (!sent) { releaseWrite(); throw new IOException("BLE transmit failed"); }
         }
 
         @Override String command(String text, int timeout) throws IOException {

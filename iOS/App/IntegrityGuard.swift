@@ -250,8 +250,7 @@ enum IntegrityGuard {
     /// A compact "key=value·…" snapshot of everything the device can report at the moment a threat fires, for the
     /// security event. `UIDevice.model`/`.name` only ever say "iPhone" (iOS 16+ withholds the real name without a
     /// special entitlement), so the real hardware model comes from sysctl. The server records the public IP it sees;
-    /// this adds the on-device local IP (useful against a VPN/proxy), hardware model, OS, locale, battery, storage,
-    /// memory and uptime.
+    /// this adds the on-device local IP (useful against a VPN/proxy), hardware model, OS, locale, battery and memory.
     static func deviceReport() -> String {
         var fields: [String] = []
         let model = sysctlString("hw.machine")
@@ -266,13 +265,9 @@ enum IntegrityGuard {
         let ip = localIP()
         if !ip.isEmpty { fields.append("ip=" + ip) }
         fields.append("loc=" + Locale.current.identifier)
-        if let caps = try? URL(fileURLWithPath: NSHomeDirectory())
-            .resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey]),
-           let free = caps.volumeAvailableCapacity, let total = caps.volumeTotalCapacity {
-            fields.append("disk=" + String(free / 1_000_000_000) + "/" + String(total / 1_000_000_000) + "G")
-        }
+        // Disk space and system uptime are deliberately not reported: both are fingerprinting signals Apple lists as
+        // required-reason APIs, and neither helps judge a tampering event.
         fields.append("ram=" + String(ProcessInfo.processInfo.physicalMemory / 1_000_000_000) + "G")
-        fields.append("up=" + String(Int(ProcessInfo.processInfo.systemUptime / 3600)) + "h")
         return fields.joined(separator: "·")
     }
 

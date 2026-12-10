@@ -244,7 +244,7 @@ struct SettingsScreen: View {
                     SettingsPage(title: "Gizlilik") {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("OBDeep, araç profillerini, seçtiğin ayarları ve DTC tarama geçmişini yalnızca cihazda saklar.")
-                            Text("VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır.")
+                            Text("VIN, araçtan okumayı seçersen cihazda saklanır; araç cihazda tanınır. Kodlama yaparken VIN, yedeğin aynı araca geri yüklenmesi için şifreli olarak sunucuya gönderilir.")
                             Text("Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.")
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }

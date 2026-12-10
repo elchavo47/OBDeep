@@ -9,6 +9,7 @@ struct CodingScreen: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var unfinishedWrite = false
     @State private var modules: [CodingModule] = []
     @State private var loadedKey: String?
     @State private var loading = false
@@ -288,6 +289,12 @@ struct CodingScreen: View {
                     }
                 }
             }
+            if unfinishedWrite {
+                Label("Yarım kalan bir yazma var. Ayarlar → Yedekler'den geri al.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(theme.amber)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
             if let problem {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.amber)
@@ -324,6 +331,7 @@ struct CodingScreen: View {
             featureResults
         }
         .panel()
+        .onAppear { unfinishedWrite = CodingJournalStore.load() != nil }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: modules)
     }
 

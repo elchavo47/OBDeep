@@ -24,6 +24,9 @@ struct ModuleSnapshot: Codable, Identifiable, Hashable {
     /// Blocks in the module's backup list and how many of them the user chose (fewer = a partial backup).
     var listed: Int? = nil
     var requested: Int? = nil
+    /// Whether the server allowed writes to this module when the snapshot was taken (safety modules: false). Snapshots
+    /// without it (older builds) are treated as not restorable outside the module's own page.
+    var restorable: Bool? = nil
 }
 
 /// Snapshots live as JSON files in Application Support/ModuleBackups/<VIN>/<module id>/, protected until first unlock
@@ -51,7 +54,19 @@ enum ModuleSnapshotStore {
             .sorted { $0.date > $1.date }
     }
 
+    /// Root folder, kept out of iCloud / computer backups: snapshots hold the VIN and coding blocks and stay on this
+    /// device unless the user shares one.
+    private static func prepareRoot() {
+        var root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ModuleBackups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? root.setResourceValues(values)
+    }
+
     static func save(_ snapshot: ModuleSnapshot) throws {
+        prepareRoot()
         let dir = folder(vin: snapshot.vin, moduleID: snapshot.moduleID)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
@@ -66,6 +81,7 @@ enum ModuleSnapshotStore {
 
     /// Every snapshot on this device, newest first (all cars, all modules).
     static func all() -> [ModuleSnapshot] {
+        prepareRoot() // also marks folders written by older builds
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ModuleBackups", isDirectory: true)
         let fm = FileManager.default
@@ -118,7 +134,7 @@ struct ModuleBackupView: View {
     @State private var selected: Set<String> = []
     @State private var choosing = false
 
-    private var vin: String { app.vehicle?.vin ?? "" }
+    private var vin: String { app.codingVIN }
     private var chosen: [String] { list.dids.filter(selected.contains) }
 
     var body: some View {
@@ -251,7 +267,8 @@ struct ModuleBackupView: View {
                                               address: module.address, response: module.response, login: module.login,
                                               part: identity?.part, date: Date(), blocks: read.mapValues { UDS.hex($0) },
                                               first: existing.isEmpty, beforeRestore: false,
-                                              vehicle: car.vehicle, platform: car.platform, listed: list.dids.count, requested: dids.count)
+                                              vehicle: car.vehicle, platform: car.platform, listed: list.dids.count, requested: dids.count,
+                                              restorable: list.restorable && module.writable)
                 try ModuleSnapshotStore.save(snapshot)
                 snapshots = ModuleSnapshotStore.list(vin: vin, moduleID: module.id)
                 message = String(format: String(localized: "%lld blok yedeklendi (%lld blok modülde yok)."), read.count, dids.count - read.count)
@@ -322,7 +339,7 @@ struct ModuleSnapshotView: View {
 
     private var targets: [String] { changed.filter(selected.contains) }
 
-    private var vin: String { (app.vehicle?.vin ?? "").uppercased() }
+    private var vin: String { app.codingVIN.uppercased() }
     private var sameCar: Bool { !snapshot.vin.isEmpty && snapshot.vin.uppercased() == vin }
 
     /// Blocks that differ from the car now and may be put back (same length, not an identification record).
@@ -489,7 +506,8 @@ struct ModuleSnapshotView: View {
                 try ModuleSnapshotStore.save(ModuleSnapshot(id: UUID().uuidString, vin: vin, moduleID: module.id, moduleName: module.name,
                                                             address: module.address, response: module.response, login: module.login,
                                                             part: identity?.part, date: Date(), blocks: now.mapValues { UDS.hex($0) },
-                                                            first: false, beforeRestore: true, vehicle: car.vehicle, platform: car.platform))
+                                                            first: false, beforeRestore: true, vehicle: car.vehicle, platform: car.platform,
+                                                            restorable: list.restorable && module.writable))
                 onChange()
             }
             let login = module.login.flatMap { UInt32($0) }

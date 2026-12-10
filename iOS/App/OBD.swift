@@ -368,6 +368,22 @@ enum UDS {
     /// The module's requested separation time (STmin from a flow-control frame) as nanoseconds: 0x00–0x7F is
     /// milliseconds, 0xF1–0xF9 is 100–900 µs (ISO 15765-2). Reserved values use the standard's conservative
     /// 127 ms fallback rather than being treated as zero separation.
+    /// Which UDS requests a signed coding write profile may run before (`postWrite` false) or after the main 2E.
+    /// Before: session (default/extended only), read DID, SecurityAccess, TesterPresent. After: session, read DID,
+    /// TesterPresent and ECU reset (hard/key-off-on/soft). Never another write (2E), a routine (31), a programming
+    /// session (10 02) or anything else; the main 2E itself is pinned to the plan's DID elsewhere.
+    static func profileStepAllowed(_ request: [UInt8], postWrite: Bool) -> Bool {
+        guard let sid = request.first else { return false }
+        switch sid {
+        case 0x10: return request.count == 2 && (request[1] & 0x7F == 0x01 || request[1] & 0x7F == 0x03)
+        case 0x22: return request.count >= 3 && (request.count - 1) % 2 == 0
+        case 0x3E: return request.count == 2 && request[1] & 0x7F == 0x00
+        case 0x27: return !postWrite && request.count >= 2
+        case 0x11: return postWrite && request.count == 2 && (0x01...0x03).contains(request[1] & 0x7F)
+        default: return false
+        }
+    }
+
     static func stMinNanos(_ st: UInt8) -> UInt64 {
         if st <= 0x7F { return UInt64(st) * 1_000_000 }
         if (0xF1...0xF9).contains(st) { return UInt64(st - 0xF0) * 100_000 }

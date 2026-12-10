@@ -7,14 +7,19 @@ extension Session {
 
     /// After a fresh connection, if the active vehicle has no catalogue match yet, read the VIN in the
     /// background and set the generation from a unique match — so the user never has to open the editor and
-    /// run "find VIN" by hand. The VIN itself is NOT stored (privacy); only the matched catalogue id/name are
+    /// run "find VIN" by hand. The VIN is NOT stored in the garage (privacy): it lives in `sessionVIN` for this connection
+    /// only, so coding can use it; only the matched catalogue id/name are
     /// written, straight into the garage array to avoid `saveVehicle`'s active-vehicle disconnect. Silent on
     /// ambiguity or no match: the manual editor still covers those.
     func autoIdentifyVehicle() {
         guard connected, !emulated, let active = garage.active,
-              let current = garage.vehicles.first(where: { $0.id == active }), current.catalogID == nil else { return }
+              let current = garage.vehicles.first(where: { $0.id == active }),
+              current.catalogID == nil || (current.vin ?? "").isEmpty else { return }
         Task {
             guard let vin = try? await readVIN(), ELM.isVIN(vin) else { return }
+            // Kept for this connection only, so coding works without a manual "find VIN" (cleared on disconnect).
+            if connected, garage.active == active { sessionVIN = vin.uppercased() }
+            guard current.catalogID == nil else { return }
             let matches = VINResolver.resolve(vin, in: await VehicleCatalog.shared.makes(),
                                               currentYear: Calendar.current.component(.year, from: Date())).matches
             guard matches.count == 1, let match = matches.first,
@@ -35,22 +40,53 @@ extension Session {
 
     // MARK: Central backup restore
 
-    /// Restores a backed-up coding value from the central Settings list. Rebuilds a minimal module from the backup
-    /// (addressing + login), gates on `codingReadiness`, and writes through the same guarded path as the per-module
-    /// restore (VAG fingerprint, verify re-read). Returns the observed value; throws if it does not match the backup.
+    /// VAG group car (or no brand set, the common case for this VAG-first app): the only make the legacy
+    /// identification-block restore path is meant for.
+    var isVAGCar: Bool {
+        let b = (vehicle?.brand ?? "").lowercased()
+        return b.isEmpty || ["volkswagen", "vw", "audi", "seat", "cupra", "skoda", "škoda", "porsche", "bentley"].contains { b.contains($0) }
+    }
+
+    /// Restores a backed-up coding value from the central Settings list onto the car it was taken from. A backup that
+    /// carries its server operation is restored through the server (`prepareRestore`): signed plan, the ECU's own
+    /// write recipe, server-side verification. Older backups without one fall back to the VAG path, VAG cars only.
+    /// Returns the observed value; throws if it does not match the backup.
     func restoreCodingBackup(_ entry: CodingBackupEntry) async throws -> [UInt8] {
         guard connected else { throw OBDError.disconnected }
         // Bind the restore to the car the backup was taken from: never write one car's saved value onto another, even
         // if the same module/DID exists on both. The current VIN must match the backup's VIN (OB-01).
-        let currentVin = (vehicle?.vin ?? "").uppercased()
+        let currentVin = codingVIN.uppercased()
         guard !entry.vin.isEmpty, currentVin == entry.vin.uppercased() else {
             throw OBDError.rejected("Bu yedek başka bir araca ait. Yalnızca yedeğin alındığı araçta geri yüklenebilir.")
         }
-        guard case .ok = codingReadiness() else { throw OBDError.rejected("Araç kodlamaya hazır değil") }
+        guard case .ok(let c) = codingReadiness() else { throw OBDError.rejected("Araç kodlamaya hazır değil") }
         guard let identifier = ELM.hex(entry.did), identifier.count == 2 else { throw OBDError.invalid }
         let module = CodingModule(id: entry.moduleID, name: entry.moduleName, address: entry.address,
                                   response: entry.response, login: entry.login)
         let login = entry.login.flatMap { UInt32($0) }
+        if let operation = entry.operation {
+            let read = "22 \(entry.did.prefix(2)) \(entry.did.suffix(2))"
+            let current = try await codingRead(module: module, read: read, did: entry.did)
+            guard current != entry.value else { return current }
+            adapter.note("YEDEKTEN GERİ YÜKLEME (sunucu planı): \(entry.moduleName) · DID \(entry.did)")
+            let plan = try await codingAccount.prepareRestore(operation: operation, current: UDS.hex(current), vin: currentVin,
+                                                              speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+            var observed: [UInt8]?
+            do {
+                observed = try await codingWrite(module: module, command: plan.command, did: entry.did, login: login, profile: plan.profile)
+            } catch {
+                _ = try? await codingAccount.confirmWrite(operation: plan.operation, observed: nil)
+                throw error
+            }
+            let state = try await codingAccount.confirmWrite(operation: plan.operation, observed: observed.map(UDS.hex))
+            guard state == "verified", let observed, observed == entry.value else {
+                throw OBDError.rejected("Geri okunan değer yedekle uyuşmuyor")
+            }
+            return observed
+        }
+        guard isVAGCar else {
+            throw OBDError.rejected(String(localized: "Bu yedek sunucu planı olmadan alınmış; VAG dışı araçta doğrudan geri yüklenemez."))
+        }
         let command = UDS.request([0x2E] + identifier + entry.value)
         adapter.note("YEDEKTEN GERİ YÜKLEME: \(entry.moduleName) · DID \(entry.did) · hedef=\(UDS.hex(entry.value))")
         let observed = try await codingWriteTest(module: module, command: command, did: entry.did,
@@ -300,6 +336,12 @@ extension Session {
         for (index, step) in steps.enumerated() {
             do {
                 let request = try validatedProfileCommand(step.command)
+                // Second safety boundary next to the server's: a signed profile may only run the services a coding
+                // step needs (no extra 2E, no routines, no programming session) — see UDS.profileStepAllowed.
+                guard UDS.profileStepAllowed(request, postWrite: phase == "yazma sonrası") else {
+                    adapter.note("✗ Profil \(phase) adımı izinli değil: \(UDS.request(request))")
+                    throw OBDError.rejected(String(localized: "Yazma profili izinli olmayan bir komut içeriyor; yazma yapılmadı."))
+                }
                 adapter.note("Profil \(phase) \(index + 1)/\(steps.count): \(UDS.request(request))")
                 let response: String
                 if request.count > 7 {
@@ -598,11 +640,12 @@ extension Session {
             var reply = ""
             var responsesOn = true
             var sinceFC = 0
-            // STmin applies between the FC and the first CF too. ELM AT-command latency is usually already longer,
-            // but sleeping explicitly makes fast STN/USB transports correct as well.
-            if separation > 0 { try? await Task.sleep(nanoseconds: separation) }
             for (index, frame) in consecutive.enumerated() {
                 let last = index == consecutive.count - 1
+                // STmin is the gap before EVERY consecutive frame: after the first FC, between frames and after each
+                // fresh FC of a new block (whose STmin may differ). ELM AT-command latency is usually longer anyway,
+                // but sleeping explicitly keeps fast STN/USB transports correct.
+                if separation > 0 { try? await Task.sleep(nanoseconds: separation) }
                 // A boundary frame completes a block, so its reply carries the module's next flow-control frame;
                 // the last frame's reply carries the ECU's write answer. Both need responses on; the rest don't.
                 let boundary = !last && blockSize > 0 && sinceFC + 1 == blockSize
@@ -622,10 +665,8 @@ extension Session {
                     default:  await restore(); throw OBDError.rejected(UDS.reason(0x21))
                     }
                     blockSize = fc?.blockSize ?? blockSize
-                    separation = UDS.stMinNanos(fc?.stMin ?? 0)
+                    separation = UDS.stMinNanos(fc?.stMin ?? 0) // applied before the next frame, at the loop top
                     sinceFC = 0
-                } else if !last, separation > 0 {
-                    try? await Task.sleep(nanoseconds: separation) // honour the module's requested separation time
                 }
             }
             await restore()

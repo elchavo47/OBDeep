@@ -116,7 +116,7 @@ struct VehicleEditor: View {
                     }
                 }
             } message: {
-                Text("VIN, bu araç profilinde cihazda saklanır.")
+                Text("VIN bu araç profilinde cihazda saklanır. Kodlama yaparken, yedeğin aynı araca geri yüklenmesini sağlamak için şifreli olarak sunucuya da gönderilir.")
             }
             .confirmationDialog("Hangisi senin aracın?", isPresented: Binding(get: { !candidates.isEmpty }, set: { if !$0 { candidates = [] } }),
                                 titleVisibility: .visible, presenting: candidates) { list in

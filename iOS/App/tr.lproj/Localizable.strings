@@ -170,7 +170,6 @@
 "Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır." = "Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır.";
 "VIN kaydedilsin mi?" = "VIN kaydedilsin mi?";
 "Araçtan VIN oku" = "Araçtan VIN oku";
-"VIN, bu araç profilinde cihazda saklanır." = "VIN, bu araç profilinde cihazda saklanır.";
 "VIN’i oku" = "VIN’i oku";
 "VIN’i kaldır" = "VIN’i kaldır";
 "Protokol" = "Protokol";
@@ -234,7 +233,6 @@
 "Kasayı bilmiyorum" = "Kasayı bilmiyorum";
 "Kasa seç" = "Kasa seç";
 "Modellere dön" = "Modellere dön";
-"VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır." = "VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır.";
 "Liste kodlama veritabanıyla aynıdır" = "Liste kodlama veritabanıyla aynıdır";
 "Sunucu adresi geçersiz." = "Sunucu adresi geçersiz.";
 "Sunucu yanıtı doğrulanamadı." = "Sunucu yanıtı doğrulanamadı.";
@@ -661,3 +659,16 @@
 "Sanal modül · gerçek araç değil, yedek kaydedilmez" = "Sanal modül · gerçek araç değil, yedek kaydedilmez";
 "Simüle veriler · gerçek araç değil" = "Simüle veriler · gerçek araç değil";
 "Emülatör" = "Emülatör";
+"VIN bu araç profilinde cihazda saklanır. Kodlama yaparken, yedeğin aynı araca geri yüklenmesini sağlamak için şifreli olarak sunucuya da gönderilir." = "VIN bu araç profilinde cihazda saklanır. Kodlama yaparken, yedeğin aynı araca geri yüklenmesini sağlamak için şifreli olarak sunucuya da gönderilir.";
+"VIN, araçtan okumayı seçersen cihazda saklanır; araç cihazda tanınır. Kodlama yaparken VIN, yedeğin aynı araca geri yüklenmesi için şifreli olarak sunucuya gönderilir." = "VIN, araçtan okumayı seçersen cihazda saklanır; araç cihazda tanınır. Kodlama yaparken VIN, yedeğin aynı araca geri yüklenmesi için şifreli olarak sunucuya gönderilir.";
+"Bloklar araçta olduğu gibi kalır; bu kayıt olmadan uygulama onları geri alamaz." = "Bloklar araçta olduğu gibi kalır; bu kayıt olmadan uygulama onları geri alamaz.";
+"Geri al" = "Geri al";
+"Kaydı sil" = "Kaydı sil";
+"Yarım kalan bir yazma var. Ayarlar → Yedekler'den geri al." = "Yarım kalan bir yazma var. Ayarlar → Yedekler'den geri al.";
+"Yarım kalan yazma" = "Yarım kalan yazma";
+"Yarım yazma kaydı silinsin mi?" = "Yarım yazma kaydı silinsin mi?";
+"Bu yedek sunucu planı olmadan alınmış; VAG dışı araçta doğrudan geri yüklenemez." = "Bu yedek sunucu planı olmadan alınmış; VAG dışı araçta doğrudan geri yüklenemez.";
+"Yazma profili izinli olmayan bir komut içeriyor; yazma yapılmadı." = "Yazma profili izinli olmayan bir komut içeriyor; yazma yapılmadı.";
+"%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner." = "%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner.";
+"Yarım kalan yazma geri alındı." = "Yarım kalan yazma geri alındı.";
+"Bazı bloklar geri alınamadı; tekrar dene." = "Bazı bloklar geri alınamadı; tekrar dene.";

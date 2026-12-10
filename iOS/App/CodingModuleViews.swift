@@ -225,7 +225,7 @@ struct FeatureWriteSheet: View {
     }
     private var loginValid: Bool { !needsLogin || loginValue != nil }
 
-    private var vin: String { app.vehicle?.vin ?? "" }
+    private var vin: String { app.codingVIN }
 
     // MARK: numeric field (Method 1) — a number chosen within the range derived from the condition's bit-mask.
     private var isNumeric: Bool { feature.kind == "numeric" }
@@ -474,6 +474,9 @@ struct FeatureWriteSheet: View {
         if let did = feature.did, !app.emulated { loadLocalBackup(did: did) }
         if case .blocked(let reason) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(reason); return }
         guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
+        if vin.isEmpty, app.connected, !app.emulated, let read = try? await app.readVIN(), ELM.isVIN(read) {
+            app.sessionVIN = read.uppercased() // read now so coding needs no trip to the vehicle editor
+        }
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
         do {
             current = try await app.codingRead(module: module, read: read, did: did)
@@ -530,6 +533,9 @@ struct FeatureWriteSheet: View {
             advanceProgress(to: 2)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
             lastOperation = plan.operation
+            if state == "verified", !app.emulated {
+                CodingBackupStore.attach(operation: plan.operation, id: backupID(did: did), before: current)
+            }
             current = observed
             if state == "verified" { phase = .done; message = "Yazıldı ve doğrulandı." }
             else { phase = .failed; message = "Yazma doğrulanamadı (durum: \(state)). Değer beklenen gibi değil." }
@@ -542,9 +548,10 @@ struct FeatureWriteSheet: View {
     }
 
     /// A feature spread over several data blocks (e.g. a left/right pair): write each DID in turn, each through the
-    /// same guarded prepare → write → verify path as a single block. Before writing a block its current bytes are kept
-    /// so that, if any later block fails, every block already written is rolled back to where it was — the car is
-    /// never left half-coded. A block the car already holds (server says "unchanged") is skipped, not an error.
+    /// same guarded prepare → write → verify path as a single block. Every block's pre-write bytes and server operation
+    /// go into a persisted journal BEFORE its physical write, so a failure — or the app dying halfway — can always put
+    /// the written blocks back through the server's restore plan (with the ECU's own write recipe). A block the car
+    /// already holds (server says "unchanged") is skipped, not an error.
     private func writeMultiBlock(_ c: Session.CodingConditions) async {
         let blocks = feature.writeBlocks
         beginProgress([
@@ -553,50 +560,54 @@ struct FeatureWriteSheet: View {
             ProgressStep(title: "Doğrulama", detail: "Her blok araçtan onaylanıyor")
         ])
         phase = .working
-        var written: [(did: String, backup: [UInt8], operation: String)] = []
+        var journal = CodingJournal(vin: vin, moduleID: module.id, moduleName: module.name, address: module.address,
+                                    response: module.response, login: loginValue.map { String($0) } ?? module.login,
+                                    feature: feature.label, date: Date(), blocks: [])
+        var written = 0
         let id = await app.codingIdentity(module: module)
         advanceProgress(to: 1)
         do {
             for block in blocks {
-                // Read this block's current bytes, back them up (for rollback), then write + verify this block.
                 let before = try await app.codingRead(module: module, read: block.read, did: block.did)
+                var operation: String?
                 do {
                     let plan = try await account.prepareWrite(module: module.id, feature: feature.id, value: choice,
                                                               current: UDS.hex(before), vin: vin, speed: c.speed, rpm: c.rpm, millivolts: c.millivolts,
                                                               part: id?.part, dataset: id?.dataset, did: block.did)
+                    operation = plan.operation
+                    journal.blocks.append(.init(did: block.did, read: block.read, before: before, operation: plan.operation))
+                    if !app.emulated { try CodingJournalStore.save(journal) } // persisted before the physical write
                     let observed = try await app.codingWrite(module: module, command: plan.command, did: block.did, login: loginValue, profile: plan.profile)
                     let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+                    operation = nil // reported
                     guard state == "verified" else {
                         throw OBDError.rejected("\(block.did): yazma doğrulanamadı (durum: \(state))")
                     }
-                    written.append((block.did, before, plan.operation))
+                    written += 1
                 } catch ClientError.unchanged {
                     continue // this block already holds the target value — nothing to write or roll back
+                } catch {
+                    // The write may or may not have landed: tell the server so the operation does not stay "prepared".
+                    if let operation { _ = try? await account.confirmWrite(operation: operation, observed: nil) }
+                    throw error
                 }
             }
             advanceProgress(to: 2)
+            CodingJournalStore.clear()
             // No single "undo" for a multi-block write (one operation would revert only one block); to revert, the
             // user picks the other value and writes again — the same path applies it to every block.
             phase = .done
-            message = written.isEmpty ? "Değer zaten bu; değişiklik yok." : "Yazıldı ve doğrulandı (\(written.count) blok)."
+            message = written == 0 ? "Değer zaten bu; değişiklik yok." : "Yazıldı ve doğrulandı (\(written) blok)."
         } catch {
-            let restored = await rollbackBlocks(written)
-            fail(error.localizedDescription + (written.isEmpty ? "" : (restored ? " Yazılan bloklar eski değerine geri alındı." : " Bazı bloklar geri alınamadı — Ayarlar → Kod yedeklerinden geri yükle.")))
+            var restored = true
+            for block in journal.blocks.reversed() {
+                if !(await app.rollbackJournalBlock(block, module: module, login: loginValue, conditions: c)) { restored = false }
+            }
+            if restored { CodingJournalStore.clear() }
+            fail(error.localizedDescription + (journal.blocks.isEmpty ? "" : (restored
+                ? " Yazılan bloklar eski değerine geri alındı."
+                : " Bazı bloklar geri alınamadı — Ayarlar → Yedekler'deki \"Yarım kalan yazma\" ile tekrar dene.")))
         }
-    }
-
-    /// Writes each already-written block's backup bytes back, newest first. Returns true only if every rollback
-    /// verified. Used when a multi-block write fails partway so the car does not stay half-coded.
-    private func rollbackBlocks(_ written: [(did: String, backup: [UInt8], operation: String)]) async -> Bool {
-        var allOk = true
-        for item in written.reversed() {
-            guard let ident = ELM.hex(item.did), ident.count == 2 else { allOk = false; continue }
-            let command = UDS.request([0x2E] + ident + item.backup)
-            app.adapter.note("GERİ ALMA: DID \(item.did) · hedef=\(UDS.hex(item.backup))")
-            guard let back = try? await app.codingWrite(module: module, command: command, did: item.did, login: loginValue, profile: nil),
-                  back == item.backup else { allOk = false; continue }
-        }
-        return allOk
     }
 
     private func restore() async {
@@ -626,7 +637,23 @@ struct FeatureWriteSheet: View {
                 // cleared below; otherwise a failed/unverified restore would still delete the only copy (OB-09).
                 let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
                 guard state == "verified" else { throw OBDError.rejected("Sunucu geri yüklemeyi doğrulamadı (durum: \(state)).") }
+            } else if let backup = localBackup, let original = CodingBackupStore.all().first(where: { $0.id == backupID(did: did) }),
+                      original.value == backup, let operation = original.operation {
+                // The original's own server operation: the server plans the restore with the ECU's write recipe.
+                let plan = try await account.prepareRestore(operation: operation, current: UDS.hex(current), vin: vin,
+                                                            speed: c.speed, rpm: c.rpm, millivolts: c.millivolts)
+                advanceProgress(to: 1)
+                observed = try await app.codingWrite(module: module, command: plan.command, did: did,
+                                                     login: loginValue, profile: plan.profile)
+                advanceProgress(to: 2)
+                let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+                guard state == "verified" else { throw OBDError.rejected("Sunucu geri yüklemeyi doğrulamadı (durum: \(state)).") }
             } else if let backup = localBackup, let identifier = ELM.hex(did), identifier.count == 2 {
+                // A backup with no server operation (older builds): only the VAG write path exists for it, so it is
+                // refused on other makes instead of sending VAG identification blocks to a foreign ECU.
+                guard app.isVAGCar else {
+                    throw OBDError.rejected(String(localized: "Bu yedek sunucu planı olmadan alınmış; VAG dışı araçta doğrudan geri yüklenemez."))
+                }
                 let request = UDS.request([0x2E] + identifier + backup)
                 app.adapter.note("YEREL GERİ YÜKLEME: DID \(did) · hedef=\(UDS.hex(backup))")
                 advanceProgress(to: 1)
@@ -719,8 +746,10 @@ struct FeatureWriteSheet: View {
         localBackup = nil
         SecureStore.delete(localBackupKey(did: did))
         UserDefaults.standard.removeObject(forKey: localBackupKey(did: did)) // also drop any legacy plaintext copy
-        CodingBackupStore.remove(id: "\(vin).\(module.id).\(did.uppercased())")
+        // The central original (Settings → Yedekler) is never removed by a restore; only the user deletes it.
     }
+
+    private func backupID(did: String) -> String { "\(vin).\(module.id).\(did.uppercased())" }
 
     private func localBackupKey(did: String) -> String {
         "coding.backup.\(vin).\(module.id).\(did.uppercased())"

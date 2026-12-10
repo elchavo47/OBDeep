@@ -48,7 +48,7 @@ struct CodingModule: Decodable, Identifiable, Hashable {
         response = try c.decodeIfPresent(String.self, forKey: .response)
         features = try c.decode(Int.self, forKey: .features)
         categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
-        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
+        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? false // fail closed: no flag, no writes
         login = try? c.decodeIfPresent(String.self, forKey: .login)
     }
 
@@ -192,8 +192,9 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let text = try? c.decode(String.self, forKey: .id) { id = text }
-        else { id = String((try? c.decode(Int.self, forKey: .id)) ?? Int.random(in: 0...Int.max)) }
+        if let text = try? c.decode(String.self, forKey: .id), !text.isEmpty { id = text }
+        else if let number = try? c.decode(Int.self, forKey: .id) { id = String(number) }
+        else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "feature without id") }
         category = try? c.decodeIfPresent(String.self, forKey: .category)
         label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? "—"
         detail = try? c.decodeIfPresent(String.self, forKey: .description)
@@ -266,10 +267,11 @@ struct CodingModulePage: Decodable {
         page = try c.decode(Int.self, forKey: .page)
         pages = try c.decode(Int.self, forKey: .pages)
         categories = (try? c.decode([String: CodingCategory].self, forKey: .categories)) ?? [:]
-        features = try c.decode([CodingFeature].self, forKey: .features)
+        // One malformed feature must not hide the whole page: it is dropped, the others stay.
+        features = try c.decode([Lossy<CodingFeature>].self, forKey: .features).compactMap(\.value)
         address = try? c.decodeIfPresent(String.self, forKey: .address)
         response = try? c.decodeIfPresent(String.self, forKey: .response)
-        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
+        writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? false // fail closed: no flag, no writes
         login = try? c.decodeIfPresent(String.self, forKey: .login)
         leuchte = try? c.decodeIfPresent(LeuchteCatalog.self, forKey: .leuchte)
         backup = try? c.decodeIfPresent(ModuleBackupList.self, forKey: .backup)
@@ -409,4 +411,10 @@ extension CodingFeature {
     }
 
     var isLeuchte: Bool { category == "leuchte" && id.hasPrefix("leuchte:") }
+}
+
+/// Decodes an element of an array, keeping nil instead of failing the whole array when that one element is malformed.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }

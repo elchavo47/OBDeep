@@ -16,6 +16,8 @@ struct CodingBackupsView: View {
     @State private var message: String?
     @State private var pendingRestore: CodingBackupEntry?
     @State private var pendingDelete: CodingBackupEntry?
+    @State private var journal: CodingJournal?
+    @State private var dropJournal = false
 
     private var theme: Palette { Palette(night: scheme == .dark) }
 
@@ -27,6 +29,7 @@ struct CodingBackupsView: View {
                     Text(String(format: String(localized: "Modül yedekleri (%lld)"), snapshots.count)).tag(1)
                 }
                 .pickerStyle(.segmented)
+                if let journal { journalCard(journal) }
                 if let message {
                     Label(message, systemImage: "info.circle.fill").font(.footnote).foregroundStyle(theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,6 +68,48 @@ struct CodingBackupsView: View {
     private func reload() {
         backups = CodingBackupStore.all()
         snapshots = ModuleSnapshotStore.all()
+        journal = CodingJournalStore.load()
+    }
+
+    /// An unfinished multi-block write (the app stopped halfway): offer to put the written blocks back.
+    private func journalCard(_ journal: CodingJournal) -> some View {
+        card {
+            Label("Yarım kalan yazma", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.bold)).foregroundStyle(theme.amber)
+            Text(verbatim: "\(journal.feature) · \(ModuleName(journal.moduleName).title)").font(.subheadline.weight(.semibold))
+            Text(String(format: String(localized: "%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner."), journal.blocks.count))
+                .font(.caption).foregroundStyle(theme.muted)
+            infoRow("clock.fill", journal.date.formatted(date: .long, time: .shortened))
+            if !journal.vin.isEmpty { infoRow("number", journal.vin, mono: true) }
+            HStack(spacing: 10) {
+                Button {
+                    Task {
+                        busy = "journal"; message = nil
+                        defer { busy = nil }
+                        do {
+                            let ok = try await app.recoverJournal(journal)
+                            message = ok ? String(localized: "Yarım kalan yazma geri alındı.") : String(localized: "Bazı bloklar geri alınamadı; tekrar dene.")
+                        } catch { message = error.localizedDescription }
+                        reload()
+                    }
+                } label: {
+                    Label("Geri al", systemImage: "arrow.uturn.backward")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8).background(theme.amber, in: Capsule())
+                }
+                .disabled(busy != nil || !app.connected)
+                if busy == "journal" { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Kaydı sil", role: .destructive) { dropJournal = true }
+                    .font(.footnote.weight(.semibold)).disabled(busy != nil)
+            }
+            .buttonStyle(.borderless)
+        }
+        .confirmationDialog("Yarım yazma kaydı silinsin mi?", isPresented: $dropJournal, titleVisibility: .visible) {
+            Button("Sil", role: .destructive) { CodingJournalStore.clear(); reload() }
+        } message: {
+            Text("Bloklar araçta olduğu gibi kalır; bu kayıt olmadan uygulama onları geri alamaz.")
+        }
     }
 
     /// The car of a backup: what was stored with it, else the garage car with that VIN.
@@ -163,7 +208,7 @@ struct CodingBackupsView: View {
             ForEach(snapshots) { snapshot in
                 NavigationLink {
                     ModuleSnapshotView(app: app, account: account, module: snapshotModule(snapshot),
-                                       list: ModuleBackupList(dids: snapshot.blocks.keys.sorted(), restorable: true),
+                                       list: ModuleBackupList(dids: snapshot.blocks.keys.sorted(), restorable: snapshot.restorable ?? false),
                                        snapshot: snapshot, onChange: { reload() })
                 } label: { snapshotCard(snapshot) }
                 .buttonStyle(.plain)
@@ -173,13 +218,13 @@ struct CodingBackupsView: View {
 
     private func snapshotModule(_ snapshot: ModuleSnapshot) -> CodingModule {
         CodingModule(id: snapshot.moduleID, name: snapshot.moduleName, address: snapshot.address, response: snapshot.response,
-                     features: 0, categories: [:], writable: true, login: snapshot.login)
+                     features: 0, categories: [:], writable: snapshot.restorable ?? false, login: snapshot.login)
     }
 
     private func snapshotCard(_ snapshot: ModuleSnapshot) -> some View {
         let plain = ModuleName(snapshot.moduleName)
         let car = carLine(vin: snapshot.vin, stored: snapshot.vehicle, platform: snapshot.platform)
-        let other = !snapshot.vin.isEmpty && !(app.vehicle?.vin ?? "").isEmpty && snapshot.vin.uppercased() != (app.vehicle?.vin ?? "").uppercased()
+        let other = !snapshot.vin.isEmpty && !app.codingVIN.isEmpty && snapshot.vin.uppercased() != app.codingVIN.uppercased()
         return card {
             HStack(alignment: .top, spacing: 12) {
                 IconTile(symbol: "externaldrive.fill", color: plain.system.color(theme), size: 38)
@@ -217,7 +262,7 @@ struct CodingBackupsView: View {
 
     /// The backup was taken on a different car than the one selected now (different VIN).
     private func carMismatch(_ b: CodingBackupEntry) -> Bool {
-        let current = (app.vehicle?.vin ?? "").uppercased()
+        let current = app.codingVIN.uppercased()
         return !b.vin.isEmpty && !current.isEmpty && b.vin.uppercased() != current
     }
 

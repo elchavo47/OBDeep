@@ -125,6 +125,26 @@ private final class TLSDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// One ephemeral URLSession per server host (and pin set) for the app's lifetime, so TLS connections are reused
+/// instead of a fresh handshake for every request. Ephemeral: no cookies, cache or credential storage on disk.
+private enum SharedSession {
+    private static let lock = NSLock()
+    private static var cache: [String: URLSession] = [:]
+
+    static func session(host: String, pins: Set<Data>) -> URLSession {
+        let key = host.lowercased() + "|" + pins.map { $0.base64EncodedString() }.sorted().joined(separator: ",")
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = cache[key] { return existing }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        let session = URLSession(configuration: config, delegate: TLSDelegate(host: host, pins: pins), delegateQueue: nil)
+        cache[key] = session
+        return session
+    }
+}
+
 struct CodingAPI {
     let base: URL
     let pins: Set<Data>
@@ -160,11 +180,7 @@ struct CodingAPI {
                 request.setValue(device, forHTTPHeaderField: "X-Device")
             }
         }
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.urlCredentialStorage = nil
-        let session = URLSession(configuration: config, delegate: TLSDelegate(host: host, pins: pins), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        let session = SharedSession.session(host: host, pins: pins)
         let data: Data
         let response: URLResponse
         do { (data, response) = try await session.data(for: request) }
@@ -252,7 +268,14 @@ private struct ModuleRequest: Encodable { let module: Int; let page: Int; let pa
 private struct ModulesRequest: Encodable { let generation: String }
 
 private struct SearchRequest: Encodable { let generation: String; let query: String }
-private struct SearchResponse: Decodable { let results: [CodingSearchHit] }
+private struct SearchResponse: Decodable {
+    let results: [CodingSearchHit]
+    private enum CodingKeys: String, CodingKey { case results }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        results = try c.decode([Lossy<CodingSearchHit>].self, forKey: .results).compactMap(\.value) // drop malformed hits
+    }
+}
 
 enum SecureStore {
     static func base(_ key: String) -> [String: Any] {

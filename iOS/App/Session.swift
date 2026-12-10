@@ -39,6 +39,11 @@ final class Session: ObservableObject {
     /// The adapter answers but the car does not (ignition off is the usual cause): the connection stays open and keeps
     /// probing until the car answers, instead of failing with "ECU veri döndürmedi".
     @Published var waitingForIgnition = false
+    /// The VIN read from the car on this connection. Not stored in the garage unless the user saves it, but coding
+    /// can use it so a recognised car does not have to be identified by hand again.
+    @Published var sessionVIN: String?
+    /// VIN for coding: the one saved on the active car, else the one read on this connection.
+    var codingVIN: String { (vehicle?.vin).flatMap { $0.isEmpty ? nil : $0 } ?? sessionVIN ?? "" }
     /// A virtual ECU is answering instead of a real car. `connected` is true (the coding flow is gated on it), but
     /// this flag keeps the UI honest and lets `codingReadiness` skip the live speed/RPM/voltage preconditions.
     @Published var emulated = false
@@ -340,6 +345,7 @@ final class Session: ObservableObject {
 
     func disconnect() {
         waitingForIgnition = false
+        sessionVIN = nil
         identified.removeAll()
         identities.removeAll()
         if demo {

@@ -496,7 +496,7 @@ struct LeuchteChannelView: View {
         withAnimation { working = true }
         defer { withAnimation { working = false } }
         app.adapter.note("İŞLEM • \(steps[0].title)")
-        let vin = app.vehicle?.vin ?? ""
+        let vin = app.codingVIN
         let spec = changes.map { "\($0.field.key)=\(String(format: "%02X", $0.value))" }.joined(separator: ";")
         var operation: String?
         do {
@@ -522,6 +522,9 @@ struct LeuchteChannelView: View {
                                                      login: loginValue, profile: plan.profile)
             advance(to: 2)
             let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            if state == "verified", !app.emulated {
+                CodingBackupStore.attach(operation: plan.operation, id: "\(vin).\(module.id).\(channel.did.uppercased())", before: current)
+            }
             block = observed
             if state == "verified" {
                 values = [:]

@@ -170,7 +170,6 @@
 "Sunucu hesabı isteğe bağlıdır ve oturum belirteçleri Keychain’de saklanır." = "The server account is optional. Session tokens are stored in Keychain.";
 "VIN kaydedilsin mi?" = "Save VIN?";
 "Araçtan VIN oku" = "Read VIN from vehicle";
-"VIN, bu araç profilinde cihazda saklanır." = "VIN is stored on this device in this vehicle profile.";
 "VIN’i oku" = "Read VIN";
 "VIN’i kaldır" = "Remove VIN";
 "Protokol" = "Protocol";
@@ -234,7 +233,6 @@
 "Kasayı bilmiyorum" = "I don't know the generation";
 "Kasa seç" = "Choose generation";
 "Modellere dön" = "Back to models";
-"VIN, sen araçtan okumayı seçersen cihazda saklanır ve aracı tanımak için yalnızca cihazda kullanılır." = "The VIN is stored on the device only if you choose to read it from the car, and is used only on the device to identify the car.";
 "Liste kodlama veritabanıyla aynıdır" = "The list matches the coding database";
 "Sunucu adresi geçersiz." = "The server address is invalid.";
 "Sunucu yanıtı doğrulanamadı." = "The server reply could not be verified.";
@@ -661,3 +659,16 @@
 "Sanal modül · gerçek araç değil, yedek kaydedilmez" = "Virtual module · not a real car, no backups saved";
 "Simüle veriler · gerçek araç değil" = "Simulated data · not a real car";
 "Emülatör" = "Emulator";
+"VIN bu araç profilinde cihazda saklanır. Kodlama yaparken, yedeğin aynı araca geri yüklenmesini sağlamak için şifreli olarak sunucuya da gönderilir." = "The VIN is stored on this device in this vehicle profile. When coding, it is also sent encrypted to the server so a backup can only be restored to the same car.";
+"VIN, araçtan okumayı seçersen cihazda saklanır; araç cihazda tanınır. Kodlama yaparken VIN, yedeğin aynı araca geri yüklenmesi için şifreli olarak sunucuya gönderilir." = "The VIN is stored on the device if you choose to read it; the car is recognised on the device. When coding, the VIN is sent encrypted to the server so a backup can only be restored to the same car.";
+"Bloklar araçta olduğu gibi kalır; bu kayıt olmadan uygulama onları geri alamaz." = "The blocks stay as they are in the car; without this record the app cannot put them back.";
+"Geri al" = "Undo";
+"Kaydı sil" = "Delete record";
+"Yarım kalan bir yazma var. Ayarlar → Yedekler'den geri al." = "A write was left unfinished. Undo it in Settings → Backups.";
+"Yarım kalan yazma" = "Unfinished write";
+"Yarım yazma kaydı silinsin mi?" = "Delete the unfinished write record?";
+"Bu yedek sunucu planı olmadan alınmış; VAG dışı araçta doğrudan geri yüklenemez." = "This backup was taken without a server plan; it cannot be restored directly on a non-VAG car.";
+"Yazma profili izinli olmayan bir komut içeriyor; yazma yapılmadı." = "The write profile contains a command that is not allowed; nothing was written.";
+"%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner." = "The write stopped halfway through %lld blocks. Undo it while the car is ready; the blocks return to their state before the write.";
+"Yarım kalan yazma geri alındı." = "The unfinished write was undone.";
+"Bazı bloklar geri alınamadı; tekrar dene." = "Some blocks could not be put back; try again.";
