@@ -8,7 +8,7 @@ import XCTest
 /// The client-side allowlist for the steps of a signed coding write profile (second boundary next to the server).
 final class CodingSafetyTests: XCTestCase {
     private func allowed(_ hex: String, post: Bool) -> Bool {
-        UDS.profileStepAllowed(ELM.hex(hex) ?? [], postWrite: post)
+        UDS.profileStepAllowed(ELM.hex(hex.replacingOccurrences(of: " ", with: "")) ?? [], postWrite: post)
     }
 
     func testPreWriteAllowsOnlySessionReadSecurityTesterPresent() {

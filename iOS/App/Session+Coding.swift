@@ -255,7 +255,8 @@ extension Session {
     /// routines and transport without adding another make-specific `if` to the app. Legacy plans never enter here.
     private func codingWriteProfiled(command: String, did: String, login: UInt32?,
                                      profile: CodingWriteProfile) async throws -> [UInt8] {
-        guard let target = ELM.hex(command), target.count >= 4, target.count <= 4095,
+        // The server sends the 2E spaced ("2E 06 00 …"); ELM.hex only reads packed hex.
+        guard let target = ELM.hex(command.filter { !$0.isWhitespace }), target.count >= 4, target.count <= 4095,
               target[0] == 0x2E, UDS.hex(Array(target[1...2])).caseInsensitiveCompare(did) == .orderedSame else {
             throw OBDError.invalid
         }
@@ -310,7 +311,9 @@ extension Session {
     }
 
     private func validatedProfileCommand(_ command: String, allowedServices: Set<UInt8>? = nil) throws -> [UInt8] {
-        guard let bytes = ELM.hex(command), !bytes.isEmpty, bytes.count <= 4095,
+        // Profiles carry spaced hex ("10 03", the server accepts both forms); ELM.hex only reads packed hex.
+        let packed = command.filter { !$0.isWhitespace }
+        guard let bytes = ELM.hex(packed), !bytes.isEmpty, bytes.count <= 4095,
               allowedServices?.contains(bytes[0]) ?? true else { throw OBDError.invalid }
         return bytes
     }
