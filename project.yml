@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3.52"
-    CURRENT_PROJECT_VERSION: "68"
+    MARKETING_VERSION: "1.3.53"
+    CURRENT_PROJECT_VERSION: "69"
 targets:
   OBDeep:
     type: application

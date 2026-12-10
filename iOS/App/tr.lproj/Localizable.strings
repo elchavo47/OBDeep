@@ -672,3 +672,16 @@
 "%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner." = "%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner.";
 "Yarım kalan yazma geri alındı." = "Yarım kalan yazma geri alındı.";
 "Bazı bloklar geri alınamadı; tekrar dene." = "Bazı bloklar geri alınamadı; tekrar dene.";
+"%@ bu araçta desteklenmiyor; yerine %@ gösteriliyor." = "%@ bu araçta desteklenmiyor; yerine %@ gösteriliyor.";
+"%lld değişiklik" = "%lld değişiklik";
+"Bu ayar yalnız görüntülenebilir." = "Bu ayar yalnız görüntülenebilir.";
+"Bu ayar yalnız görüntülenebilir. Mevcut değeri görmek için araca bağlan." = "Bu ayar yalnız görüntülenebilir. Mevcut değeri görmek için araca bağlan.";
+"Değişiklik özeti" = "Değişiklik özeti";
+"Eski: %@" = "Eski: %@";
+"Yeni: %@" = "Yeni: %@";
+"Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34)." = "Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34).";
+"Kadranda göster" = "Kadranda göster";
+"Modül hazırlanıyor…" = "Modül hazırlanıyor…";
+"Yaz" = "Yaz";
+"· sana uygun ayarlar üstte" = "· sana uygun ayarlar üstte";
+"Yükleniyor…" = "Yükleniyor…";

@@ -672,3 +672,16 @@
 "%lld blok yazılırken işlem yarıda kaldı. Araç hazırken geri al; bloklar yazmadan önceki haline döner." = "The write stopped halfway through %lld blocks. Undo it while the car is ready; the blocks return to their state before the write.";
 "Yarım kalan yazma geri alındı." = "The unfinished write was undone.";
 "Bazı bloklar geri alınamadı; tekrar dene." = "Some blocks could not be put back; try again.";
+"%@ bu araçta desteklenmiyor; yerine %@ gösteriliyor." = "%@ is not supported on this car; showing %@ instead.";
+"%lld değişiklik" = "%lld changes";
+"Bu ayar yalnız görüntülenebilir." = "This setting can only be viewed.";
+"Bu ayar yalnız görüntülenebilir. Mevcut değeri görmek için araca bağlan." = "This setting can only be viewed. Connect to the car to see its current value.";
+"Değişiklik özeti" = "Change summary";
+"Eski: %@" = "Old: %@";
+"Yeni: %@" = "New: %@";
+"Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34)." = "Edit headlight, brake, indicator and interior light channels one by one (Leuchte 0–34).";
+"Kadranda göster" = "Show on dial";
+"Modül hazırlanıyor…" = "Preparing the module…";
+"Yaz" = "Write";
+"· sana uygun ayarlar üstte" = "· settings for your car first";
+"Yükleniyor…" = "Loading…";

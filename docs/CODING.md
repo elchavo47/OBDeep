@@ -138,8 +138,8 @@ their other bytes (the write patches one byte at its index).
 - App: `LeuchteEditor.swift` (channel list → channel view that reads the block once and shows every field) opens the
   usual `FeatureWriteSheet`, which for Leuchte fields names the current value and starts on it (never on "off").
   Once the block is read the channel view (cards per function pair, searchable option sheets, segmented dimming
-  direction, a sticky write bar at the bottom; the raw control bytes still open the single-field sheet) is edited in
-  place; the changes go out as one `leuchte:<channel>:block` write and the shared `CodingProgressCard` stepper
+  direction, unused pairs collapsed, "Değişti" badges with old → new, a sticky write bar with a change summary; the
+  raw control bytes are not shown to users) is edited in place; the changes go out as one `leuchte:<channel>:block` write and the shared `CodingProgressCard` stepper
   shows the progress as a popup over the blurred view.
 
 ## Full module backup (VAG)

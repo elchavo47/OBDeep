@@ -13,6 +13,8 @@ struct Dashboard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     var theme: Palette { Palette(night: scheme == .dark) }
+    /// The fourth dial's sensor (oil temperature by default); the user can pick another from the dial's menu.
+    @AppStorage("obdeep.dash.fourth") private var fourthChoice = 0x5C
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
@@ -21,7 +23,10 @@ struct Dashboard: View {
             }
             connectionCard
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                speed; rpm; coolant; oil
+                speed; rpm; coolant; fourth
+            }
+            if let note = fourthNote {
+                Label(note, systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(theme.muted)
             }
             graph
             Text("Sensörler").font(.headline)
@@ -102,7 +107,77 @@ struct Dashboard: View {
                     redline: redline, tint: theme.violet, animate: animate).panel(10)
     }
     private var coolant: some View { temperature(title: "SU SICAKLIĞI", pid: 0x05, hotC: 110) }
-    private var oil: some View { temperature(title: "YAĞ SICAKLIĞI", pid: 0x5C, hotC: 130) }
+    /// Sensors that read well on a dial, with their scale: the fourth dial shows one of these.
+    private struct DialSpec {
+        let pid: Int
+        let minimum: Double
+        let maximum: Double
+        let step: Double
+        let hot: Double?
+    }
+    private static let dialSpecs: [DialSpec] = [
+        .init(pid: 0x5C, minimum: 40, maximum: 140, step: 5, hot: 130),   // engine oil °C
+        .init(pid: 0x0F, minimum: -20, maximum: 80, step: 5, hot: 60),    // intake air °C
+        .init(pid: 0x04, minimum: 0, maximum: 100, step: 5, hot: 90),     // engine load %
+        .init(pid: 0x11, minimum: 0, maximum: 100, step: 5, hot: nil),    // throttle %
+        .init(pid: 0x0B, minimum: 0, maximum: 260, step: 10, hot: nil),   // manifold pressure kPa
+        .init(pid: 0x2F, minimum: 0, maximum: 100, step: 5, hot: nil),    // fuel level %
+        .init(pid: 0x42, minimum: 8, maximum: 16, step: 0.5, hot: 15),    // ECU voltage V
+        .init(pid: 0x46, minimum: -20, maximum: 50, step: 5, hot: nil),   // ambient °C
+        .init(pid: 0x10, minimum: 0, maximum: 250, step: 10, hot: nil),   // air flow g/s
+    ]
+
+    /// True once the car has said which PIDs it supports (or in demo); before that nothing is replaced.
+    private var knowsSupport: Bool { (app.connected || app.demo) && !app.supported.isEmpty }
+
+    /// The chosen sensor, or — when the car does not support it — the first supported one, so a dead "Desteklenmiyor"
+    /// dial never takes a quarter of the screen (e.g. no oil temperature on many Golfs).
+    private var fourthSpec: DialSpec {
+        let chosen = Self.dialSpecs.first { $0.pid == fourthChoice } ?? Self.dialSpecs[0]
+        guard knowsSupport, !app.supported.contains(chosen.pid) else { return chosen }
+        return Self.dialSpecs.first { app.supported.contains($0.pid) } ?? chosen
+    }
+
+    private var fourthNote: String? {
+        let chosen = Self.dialSpecs.first { $0.pid == fourthChoice } ?? Self.dialSpecs[0]
+        guard fourthSpec.pid != chosen.pid, let name = PID.registry.first(where: { $0.id == chosen.pid })?.title,
+              let shown = PID.registry.first(where: { $0.id == fourthSpec.pid })?.title else { return nil }
+        return String(format: String(localized: "%@ bu araçta desteklenmiyor; yerine %@ gösteriliyor."),
+                      NSLocalizedString(name, comment: ""), NSLocalizedString(shown, comment: ""))
+    }
+
+    private var fourth: some View {
+        let spec = fourthSpec
+        let pid = PID.registry.first { $0.id == spec.pid }
+        let unit = pid?.unit ?? ""
+        let shownUnit = app.converted(0, unit: unit).1
+        let convert: (Double) -> Double = { app.converted($0, unit: unit).0 }
+        let scale = (convert(spec.maximum) - convert(spec.minimum)) / max(spec.maximum - spec.minimum, 1)
+        return Dial(title: LocalizedStringKey(pid?.title ?? ""), unit: shownUnit,
+                    value: value(spec.pid).map(convert),
+                    minimum: convert(spec.minimum), maximum: convert(spec.maximum),
+                    step: spec.step * scale,
+                    redline: spec.hot.map(convert), tint: theme.cyan, animate: animate,
+                    unsupported: knowsSupport && !app.supported.contains(spec.pid))
+            .panel(10)
+            .overlay(alignment: .topTrailing) {
+                Menu {
+                    Picker("Kadranda göster", selection: $fourthChoice) {
+                        ForEach(Self.dialSpecs, id: \.pid) { spec in
+                            if let item = PID.registry.first(where: { $0.id == spec.pid }) {
+                                Label(LocalizedStringKey(item.title),
+                                      systemImage: knowsSupport && !app.supported.contains(spec.pid) ? "xmark.circle" : "gauge.with.dots.needle.33percent")
+                                    .tag(spec.pid)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle.fill").font(.body).foregroundStyle(theme.muted)
+                        .padding(8).contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Kadranda göster"))
+            }
+    }
 
     /// Temperature dials run 40–140 °C (100–290 °F); the bar turns red past `hotC`.
     private func temperature(title: LocalizedStringKey, pid: Int, hotC: Double) -> some View {
@@ -217,7 +292,7 @@ struct Dial: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            Text(title).font(.caption2.weight(.heavy)).tracking(1.2).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).font(.caption2.weight(.heavy)).tracking(1.2).textCase(.uppercase).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7)
             ZStack {
                 Circle().fill(.radialGradient(colors: [theme.panel, theme.raised], center: .topLeading, startRadius: 0, endRadius: 220))
                 // Brushed-metal bezel highlight: a light top edge fading to a dark bottom, like a real instrument ring.

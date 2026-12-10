@@ -36,89 +36,80 @@ struct ModuleFeaturesView: View {
         return out
     }
 
+    @Environment(\.colorScheme) private var scheme
+    /// True until the first page, the module identity and (when known) the car-specific page are all in hand: the
+    /// list is shown once, never filled → emptied → refilled.
+    @State private var preparing = true
+    private var theme: Palette { Palette(night: scheme == .dark) }
+
+    private var visibleFeatures: [CodingFeature] {
+        features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }
+    }
+
     var body: some View {
-        List {
-            identitySection
-            if let leuchte, query.isEmpty {
-                Section {
-                    NavigationLink {
-                        LeuchteEditorView(app: app, account: account, module: resolved ?? module, catalog: leuchte)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "lightbulb.fill").font(.title3).foregroundStyle(.tint)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Leuchte editörü").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                                Text("Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34).")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                headerCard
+                if preparing {
+                    skeletonCard
+                } else {
+                    if query.isEmpty && (leuchte != nil || backupList != nil) { toolsCard }
+                    if let problem {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote).foregroundStyle(theme.amber)
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(theme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                }
-            }
-            if let backupList, query.isEmpty {
-                Section {
-                    NavigationLink {
-                        ModuleBackupView(app: app, account: account, module: resolved ?? module, list: backupList, names: blockNames)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "externaldrive.fill").font(.title3).foregroundStyle(.tint)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Tam modül yedeği").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
-                                Text(String(format: String(localized: "Modülün %lld ayar bloğunu yedekle, karşılaştır, geri yükle."), backupList.dids.count))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            if let problem { Text(problem).foregroundStyle(.orange) }
-            ForEach(features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }) { feature in
-                Button { if feature.writable { editing = feature } } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: feature.label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            if let detail = feature.detail, !detail.isEmpty {
-                                Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                            HStack(spacing: 6) {
-                                FitBadge(fit: feature.fit)
-                                if let category = feature.category, let label = categories[category]?.label {
-                                    Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    if !visibleFeatures.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(visibleFeatures.enumerated()), id: \.element.id) { index, feature in
+                                featureRow(feature)
+                                if index < visibleFeatures.count - 1 {
+                                    Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 16)
                                 }
                             }
                         }
-                        Spacer()
-                        if feature.writable {
-                            Image(systemName: "slider.horizontal.3").foregroundStyle(.tint)
-                        } else {
-                            Text("Salt okunur").font(.caption2).foregroundStyle(.secondary)
+                        .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+                    } else if !query.isEmpty {
+                        Text("Aramana uyan özellik yok.").font(.subheadline).foregroundStyle(theme.muted).padding(.top, 8)
+                    }
+                    if page + 1 < pages || loading {
+                        Button { Task { await load(page + 1) } } label: {
+                            HStack(spacing: 8) {
+                                if loading { ProgressView().controlSize(.small) }
+                                Text(loading ? "Yükleniyor…" : "Daha fazla yükle").font(.subheadline.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .background(theme.raised, in: Capsule())
                         }
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(!feature.writable)
-            }
-            if page + 1 < pages || loading {
-                HStack {
-                    Spacer()
-                    if loading { ProgressView() } else { Button("Daha fazla yükle") { Task { await load(page + 1) } } }
-                    Spacer()
+                        .buttonStyle(.plain).disabled(loading)
+                    }
                 }
             }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
+        .background(theme.background.ignoresSafeArea())
         .searchable(text: $query, prompt: "Özellik ara")
         .navigationTitle(Text(verbatim: ModuleName(module.name).title))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .task {
-            guard features.isEmpty else { return }
-            // Fetch page 0 first: module() carries the CAN addresses + login the list no longer does. The identity
-            // read needs that CAN header, so it runs after, then we refetch so the car's own variant sorts first.
+            guard features.isEmpty else { preparing = false; return }
+            // Page 0 carries the CAN addresses + login the identity read needs. With a known identity the server
+            // sorts the car's own variant first, so that page is fetched again — all behind the skeleton, and the
+            // list appears once.
             await load(0)
             identifying = true
             identity = await app.codingIdentity(module: resolved ?? module)
             identifying = false
             if identity?.part != nil {
+                let first = features
                 features = []; page = 0; pages = 1
                 await load(0)
+                if features.isEmpty && problem != nil { features = first } // keep the first list if the refetch failed
             }
+            withAnimation(.easeOut(duration: 0.2)) { preparing = false }
             // Opened from a search hit: open that feature's sheet, loading further pages until it is in hand (big
             // modules page their features, so the hit is often past page 0). Consistent: a tapped hit always opens.
             if let fid = autoOpenFeatureId {
@@ -130,25 +121,133 @@ struct ModuleFeaturesView: View {
         }
     }
 
-    /// Which module variant is in the car; with it the server puts matching settings first and leaves out the rest.
-    @ViewBuilder private var identitySection: some View {
-        Section {
-            if identifying {
-                HStack(spacing: 10) { ProgressView(); Text("Modül sürümü araçtan okunuyor…").font(.subheadline).foregroundStyle(.secondary) }
-            } else if let part = identity?.part {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label { Text(verbatim: part + (identity?.dataset.map { " · " + $0 } ?? "")).font(.subheadline.monospaced().weight(.semibold)) }
-                        icon: { Image(systemName: "cpu").foregroundStyle(.green) }
-                    Text("Aracındaki modüle uygun ayarlar en üstte. Başka modül sürümleri için yazılmış ayarlar gösterilmez.")
-                        .font(.caption).foregroundStyle(.secondary)
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+    }
+
+    /// The module and which variant of it is in the car (with it the server lists the matching settings first).
+    private var headerCard: some View {
+        let plain = ModuleName(module.name)
+        return card {
+            HStack(spacing: 14) {
+                IconTile(symbol: plain.system.symbol, color: plain.system.color(theme), size: 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: plain.title).font(.headline).foregroundStyle(theme.text)
+                    Text(verbatim: module.name.replacingOccurrences(of: "_", with: " ")).font(.caption).foregroundStyle(theme.muted)
                 }
-            } else {
-                Label {
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            HStack(spacing: 8) {
+                if identifying || (preparing && app.connected) {
+                    ProgressView().controlSize(.small)
+                    Text("Modül hazırlanıyor…").font(.caption).foregroundStyle(theme.muted)
+                } else if let part = identity?.part {
+                    Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(theme.green)
+                    Text(verbatim: part + (identity?.dataset.map { " · " + $0 } ?? "")).font(.caption.monospaced().weight(.semibold))
+                    Text("· sana uygun ayarlar üstte").font(.caption).foregroundStyle(theme.muted)
+                } else {
+                    Image(systemName: "info.circle").font(.caption).foregroundStyle(theme.muted)
                     Text(app.connected ? "Modül sürümü okunamadı; ayarların hepsi gösteriliyor." : "Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
+                        .font(.caption).foregroundStyle(theme.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.bottom, 14)
+        }
+    }
+
+    private var skeletonCard: some View {
+        card {
+            ForEach(0..<5, id: \.self) { index in
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 5).fill(theme.raised).frame(width: index % 2 == 0 ? 210 : 160, height: 13)
+                    RoundedRectangle(cornerRadius: 4).fill(theme.raised.opacity(0.7)).frame(height: 10)
+                    RoundedRectangle(cornerRadius: 4).fill(theme.raised.opacity(0.7)).frame(width: 120, height: 10)
+                }
+                .padding(16)
+                if index < 4 { Rectangle().fill(theme.border.opacity(0.5)).frame(height: 0.5).padding(.leading, 16) }
             }
         }
+        .redacted(reason: .placeholder)
+        .accessibilityLabel(Text("Modül hazırlanıyor…"))
+    }
+
+    /// Leuchte editor and full module backup, when the server offers them for this module.
+    private var toolsCard: some View {
+        card {
+            if let leuchte {
+                NavigationLink {
+                    LeuchteEditorView(app: app, account: account, module: resolved ?? module, catalog: leuchte)
+                } label: {
+                    toolRow("lightbulb.fill", theme.amber, title: "Leuchte editörü",
+                            detail: String(localized: "Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34)."))
+                }
+                .buttonStyle(.plain)
+                if backupList != nil { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 66) }
+            }
+            if let backupList {
+                NavigationLink {
+                    ModuleBackupView(app: app, account: account, module: resolved ?? module, list: backupList, names: blockNames)
+                } label: {
+                    toolRow("externaldrive.fill", theme.accent, title: "Tam modül yedeği",
+                            detail: String(format: String(localized: "Modülün %lld ayar bloğunu yedekle, karşılaştır, geri yükle."), backupList.dids.count))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func toolRow(_ symbol: String, _ color: Color, title: LocalizedStringKey, detail: String) -> some View {
+        HStack(spacing: 12) {
+            IconTile(symbol: symbol, color: color, size: 38)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                Text(verbatim: detail).font(.caption).foregroundStyle(theme.muted).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+        }
+        .padding(14)
+        .contentShape(Rectangle())
+    }
+
+    /// Every feature opens its sheet; a read-only one opens it read-only (the car's value, no write).
+    private func featureRow(_ feature: CodingFeature) -> some View {
+        Button { editing = feature } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: feature.label).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(feature.writable ? theme.text : theme.muted)
+                        .multilineTextAlignment(.leading)
+                    if let detail = feature.detail, !detail.isEmpty {
+                        Text(verbatim: detail).font(.caption).foregroundStyle(theme.muted).lineLimit(3).multilineTextAlignment(.leading)
+                    }
+                    HStack(spacing: 6) {
+                        FitBadge(fit: feature.fit)
+                        if let category = feature.category, let label = categories[category]?.label {
+                            Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
+                        }
+                    }
+                }
+                Spacer(minLength: 8)
+                if feature.writable {
+                    Image(systemName: "slider.horizontal.3").font(.body.weight(.semibold)).foregroundStyle(theme.accent)
+                        .frame(width: 34, height: 34).background(theme.accent.opacity(0.1), in: Circle())
+                } else {
+                    VStack(spacing: 3) {
+                        Image(systemName: "eye").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
+                        Text("Salt okunur").font(.caption2).foregroundStyle(theme.muted)
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Open a feature that was reached from global search: load pages until it is found, then present its sheet. A
@@ -265,6 +364,16 @@ struct FeatureWriteSheet: View {
                 switch phase {
                 case .reading:
                     statusRow("Araçtan mevcut değer okunuyor…", spinning: true)
+                case .ready where !feature.writable:
+                    // Read-only: the same sheet from every entry (module list or search) — the car's value, no write.
+                    Section {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Şu an").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: currentText).font(.headline)
+                        }.padding(.vertical, 2)
+                    } header: { Text("Değer") } footer: {
+                        Label("Bu ayar yalnız görüntülenebilir.", systemImage: "lock.fill").font(.caption)
+                    }
                 case .ready:
                     Section {
                         valueCompareRow
@@ -472,12 +581,14 @@ struct FeatureWriteSheet: View {
         // Surface any persisted pre-write backup immediately, before the live read: it must stay visible after the
         // user leaves and re-enters the module even with no adapter connected or when the read below fails.
         if let did = feature.did, !app.emulated { loadLocalBackup(did: did) }
-        if case .blocked(let reason) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(reason); return }
+        // Viewing a read-only setting needs only a connection; the write preconditions apply to writable ones.
+        if !feature.writable, !app.connected { fail(String(localized: "Bu ayar yalnız görüntülenebilir. Mevcut değeri görmek için araca bağlan.")); return }
+        if feature.writable, case .blocked(let reason) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(reason); return }
         guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
         if vin.isEmpty, app.connected, !app.emulated, let read = try? await app.readVIN(), ELM.isVIN(read) {
             app.sessionVIN = read.uppercased() // read now so coding needs no trip to the vehicle editor
         }
-        guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
+        guard !vin.isEmpty || !feature.writable else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
         do {
             current = try await app.codingRead(module: module, read: read, did: did)
             restoreLocalBackupState(did: did)
