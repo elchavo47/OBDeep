@@ -440,10 +440,12 @@ struct FeatureWriteSheet: View {
         return options.first(where: { $0.value == value })?.label ?? (on ? "Açık" : "Kapalı")
     }
 
-    /// The current byte of a light channel field, as two hex digits.
+    /// The current value of a light channel field, as two hex digits, masked to the field's own bits (a dimming
+    /// direction owns only bit 7 of its pair's dim byte).
     private var leuchteCurrentHex: String? {
         guard let bi = feature.byteIndex, bi < current.count else { return nil }
-        return String(format: "%02X", current[bi])
+        let mask = feature.bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF
+        return String(format: "%02X", current[bi] & mask)
     }
 
     private func start() async {
