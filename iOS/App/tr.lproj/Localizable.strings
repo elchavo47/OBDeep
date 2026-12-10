@@ -516,3 +516,8 @@
 /* Module scan */
 "Etkin olmayan (arşiv) hataları göster" = "Etkin olmayan (arşiv) hataları göster";
 "Ham tarama günlüğünü paylaş" = "Ham tarama günlüğünü paylaş";
+
+/* Leuchte: engine may run */
+"Devir çok yüksek. Motor rölantideyken ya da kapalıyken yaz." = "Devir çok yüksek. Motor rölantideyken ya da kapalıyken yaz.";
+"Leuchte ayarları motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar ise yalnızca motor kapalıyken (kontak açık) uygulanır." = "Leuchte ayarları motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar ise yalnızca motor kapalıyken (kontak açık) uygulanır.";
+"Motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar yalnızca motor kapalıyken uygulanır." = "Motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar yalnızca motor kapalıyken uygulanır.";

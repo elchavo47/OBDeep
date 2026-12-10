@@ -82,7 +82,8 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   the bytes the app read (`Coding::prepare`), stores an encrypted before/after backup, and returns it signed +
   encrypted; the app writes it and reports the re-read (`Coding::result`). Safety-critical modules (airbag, ABS/ESP,
   steering — `Coding::SAFETY`) stay read-only. Preconditions (stationary, ignition on/engine off, battery voltage)
-  are enforced server-side and in `Session.codingReadiness`. Don't widen SAFETY or drop the backup/verify steps.
+  are enforced server-side and in `Session.codingReadiness`; only Leuchte writes may run with the engine idling
+  (`engineMayRun`, RPM ≤ 2000), the car must still be stationary. Don't widen SAFETY or drop the backup/verify steps.
 - **Coding write engine, sessions, the unverified-write gate and global search → `docs/CODING.md`.** Invariants that
   stay here: `Session.sendCodingWrite` sends a long 2E via the adapter firmware (`ATCAF1`+`ATCFC1`), falling back to
   by-hand ISO-TP (`ATCAF0`) only on an adapter error; `codingWrite` retries once on `7F 2E 24`. A write is

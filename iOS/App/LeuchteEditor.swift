@@ -33,6 +33,8 @@ struct LeuchteEditorView: View {
                     Text("Her kanal bir çıkışı yönetir: lamba tipi, hangi durumda yanacağı (A–H fonksiyonları) ve parlaklığı. Değişiklikten önce yedek alınır, yazılan değer araçtan geri okunarak doğrulanır.")
                         .font(.caption).foregroundStyle(.secondary)
                 } icon: { Image(systemName: "lightbulb.fill").foregroundStyle(.tint) }
+                Label("Leuchte ayarları motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar ise yalnızca motor kapalıyken (kontak açık) uygulanır.", systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary)
                 if !catalog.writable {
                     Label("Bu modül şu an yalnızca görüntülenebilir.", systemImage: "lock.fill")
                         .font(.caption).foregroundStyle(.secondary)
@@ -221,6 +223,8 @@ struct LeuchteBlockSheet: View {
                     }
                     Text("Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Label("Motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar yalnızca motor kapalıyken uygulanır.", systemImage: "info.circle")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(editable) { field in
                     Section {
@@ -289,7 +293,7 @@ struct LeuchteBlockSheet: View {
 
     private func write() async {
         guard !working, !changes.isEmpty else { return }
-        let readiness = app.codingReadiness()
+        let readiness = app.codingReadiness(engineMayRun: true)
         guard case .ok(let c) = readiness else {
             if case .blocked(let reason) = readiness { message = reason }
             return

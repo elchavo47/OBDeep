@@ -524,7 +524,7 @@ struct FeatureWriteSheet: View {
         // Surface any persisted pre-write backup immediately, before the live read: it must stay visible after the
         // user leaves and re-enters the module even with no adapter connected or when the read below fails.
         if let did = feature.did { loadLocalBackup(did: did) }
-        if case .blocked(let reason) = app.codingReadiness() { fail(reason); return }
+        if case .blocked(let reason) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(reason); return }
         guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
         do {
@@ -555,7 +555,10 @@ struct FeatureWriteSheet: View {
         // A fast double tap can enqueue two Tasks before SwiftUI replaces the ready form with the progress row.
         // Only the first one may claim the adapter/coding operation.
         guard case .ready = phase else { return }
-        guard case .ok(let c) = app.codingReadiness() else { if case .blocked(let r) = app.codingReadiness() { fail(r) }; return }
+        guard case .ok(let c) = app.codingReadiness(engineMayRun: feature.isLeuchte) else {
+            if case .blocked(let r) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(r) }
+            return
+        }
         guard let did = feature.did else { fail("Tanım eksik."); return }
         if feature.isMultiBlock { await writeMultiBlock(c); return }
         beginProgress([
@@ -652,8 +655,8 @@ struct FeatureWriteSheet: View {
         guard let did = feature.did else { return }
         // Don't silently do nothing when the car isn't ready — tell the user why. The backup is untouched here (it is
         // only cleared on the verified success path below), so it stays available for another try.
-        guard case .ok(let c) = app.codingReadiness() else {
-            if case .blocked(let reason) = app.codingReadiness() { fail(reason) }
+        guard case .ok(let c) = app.codingReadiness(engineMayRun: feature.isLeuchte) else {
+            if case .blocked(let reason) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(reason) }
             return
         }
         beginProgress([

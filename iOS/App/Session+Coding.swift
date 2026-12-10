@@ -111,8 +111,10 @@ extension Session {
         case blocked(String)
     }
 
-    /// Returns the live preconditions, or a reason when coding must not proceed.
-    func codingReadiness() -> CodingReadiness {
+    /// Returns the live preconditions, or a reason when coding must not proceed. `engineMayRun` is for light channel
+    /// (Leuchte) writes, which the BCM accepts with the engine idling: the car must still stand still (the server
+    /// enforces the same, up to idle-range RPM).
+    func codingReadiness(engineMayRun: Bool = false) -> CodingReadiness {
         guard connected, !working else { return .blocked(String(localized: "Önce araca bağlan.")) }
         // The virtual ECU has no live bus; treat its preconditions as satisfied so the flow can be walked offline.
         if emulated { return .ok(CodingConditions(speed: 0, rpm: 0, millivolts: 12400)) }
@@ -132,7 +134,8 @@ extension Session {
         guard speed <= 0 else { return .blocked(String(localized: "Araç hareket halinde. Kodlama için araç durmalı.")) }
         guard let rpm = fresh(12) else { return .blocked(String(localized: "Devir verisi okunamıyor. Kodlama için canlı devir gerekli.")) }
         guard rpm >= 0 else { return .blocked(String(localized: "Devir verisi geçersiz. Kodlama için güvenilir devir gerekli.")) }
-        guard rpm <= 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
+        guard engineMayRun || rpm <= 0 else { return .blocked(String(localized: "Motor çalışıyor. Kontağı aç, motoru kapat.")) }
+        guard !engineMayRun || rpm <= 2000 else { return .blocked(String(localized: "Devir çok yüksek. Motor rölantideyken ya da kapalıyken yaz.")) }
         guard let v = voltage, let at = voltageAt, case let voltageAge = Date().timeIntervalSince(at), voltageAge >= 0, voltageAge < 6, v.isFinite else {
             return .blocked(String(localized: "Akü voltajı okunamıyor. Kodlama için güncel voltaj gerekli."))
         }
