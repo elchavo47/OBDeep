@@ -244,7 +244,7 @@ struct LeuchteBlockSheet: View {
                                         .tag(original(field))
                                 }
                                 ForEach(options, id: \.value) { option in
-                                    Text(verbatim: option.label).tag(Int(option.value, radix: 16) ?? -1)
+                                    Text(verbatim: option.label ?? option.value).tag(Int(option.value, radix: 16) ?? -1)
                                 }
                             } label: { EmptyView() }
                             .pickerStyle(.menu)
