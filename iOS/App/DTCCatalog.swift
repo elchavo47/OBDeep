@@ -107,10 +107,14 @@ actor DTCCatalog {
         guard let index = openPack() else { return nil }
         let upper = code.uppercased().trimmingCharacters(in: .whitespaces)
         var keys = [upper]
-        if upper.count == 7, let first = upper.first, first.isLetter { keys.append(String(upper.prefix(5))) }
+        // A 7-character UDS code also by its 2-byte SAE part, except for VAG: VAG modules number their faults
+        // themselves, so the SAE reading of those bytes (P0022 for a fog lamp fault) would describe the wrong thing.
+        if upper.count == 7, !vag, let first = upper.first, first.isLetter { keys.append(String(upper.prefix(5))) }
         if vag, let number = Self.vagNumber(upper), number <= 99_999 { keys.append(String(format: "%05d", number)) }
         let makeSets = brandSets(brand, in: index)
-        for set in makeSets + index.generic + index.fallback {
+        // A VAG 3-byte code is not an SAE code: only the make's own sets may describe it.
+        let sets = (vag && upper.count == 7) ? makeSets : makeSets + index.generic + index.fallback
+        for set in sets {
             for lang in languages(of: set, in: index) {
                 guard let map = chunk(set, lang, in: index) else { continue }
                 for key in keys {

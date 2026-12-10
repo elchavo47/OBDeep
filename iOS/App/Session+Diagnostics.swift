@@ -145,6 +145,7 @@ extension Session {
         working = true
         cancelScan = false
         moduleResults = []
+        moduleScanLog = ""
         let modules = DiagModule.forBrand(vehicle?.brand ?? "")
         moduleProgress = (0, modules.count, "")
         job = Task {
@@ -166,14 +167,17 @@ extension Session {
                     _ = try? await adapter.command("ATFCSD 30 00 00", seconds: 3)
                 }
                 _ = try? await adapter.command("ATSH " + module.request, seconds: 3)
-                _ = try? await adapter.command("ATCRA " + module.response, seconds: 3)
+                let filter = (try? await adapter.command("ATCRA " + module.response, seconds: 3)) ?? "(yanıt yok)"
                 _ = try? await adapter.command("ATFCSH " + module.request, seconds: 3)
                 // Open an extended diagnostic session, then read DTCs with status mask 0xAE — NOT 0xFF. Several
                 // VAG modules report nothing to 0xFF but return their faults to 0xAE, and some answer 19 02 only
                 // inside 10 03. Example: the climate ECU (714->7B0) replies 59 02 19 05 06 06 09 to 19 02 AE but
                 // is silent to 19 02 FF.
-                _ = try? await adapter.command("10 03", seconds: 4)
-                guard let raw = try? await adapter.command("19 02 AE", seconds: 6) else { continue }
+                let session = (try? await adapter.command("10 03", seconds: 4)) ?? "(yanıt yok)"
+                let reply = try? await adapter.command("19 02 AE", seconds: 6)
+                moduleScanLog += "\n[\(module.code)] \(module.name) \(module.request)→\(module.response)\n"
+                    + "  ATCRA: \(Self.oneLine(filter))\n  10 03: \(Self.oneLine(session))\n  19 02 AE: \(reply.map(Self.oneLine) ?? "(zaman aşımı)")\n"
+                guard let raw = reply else { continue }
                 if let codes = UDS.troubleCodes(raw) {
                     found.append(ModuleScanResult(module: module, codes: codes))
                 } else if UDS.refused(raw, service: 0x19) {
@@ -185,6 +189,9 @@ extension Session {
             guard token == epoch else { return }
             moduleResults = found
             moduleScanDate = Date()
+            // Last known engine speed (the poller pauses during the scan): shows whether the engine was running.
+            let rpm = samples[12].map { "\(Int($0.value))" } ?? "?"
+            moduleScanLog = "OBDeep ham modül taraması · \(Date().formatted(date: .abbreviated, time: .standard)) · devir: \(rpm)\n" + moduleScanLog
             moduleProgress = nil
             working = false
             startPolling(token)
@@ -363,5 +370,11 @@ extension Session {
         voltage = 14.1 + noise(0.05)
         voltageAt = Date()
         lastLatency = 0
+    }
+
+    /// A raw adapter reply on one line, for the shareable scan log ("\r" frames joined with " | ").
+    static func oneLine(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\r", with: " | ").replacingOccurrences(of: "\n", with: " | ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " |>"))
     }
 }

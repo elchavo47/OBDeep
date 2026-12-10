@@ -512,3 +512,7 @@
 "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç." = "The channel changed after this screen opened. Close it and open it again.";
 "Tüm değişiklikler tek seferde yazıldı ve doğrulandı." = "All changes were written in one go and verified.";
 "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil." = "The write could not be verified (state: %@). The value is not as expected.";
+
+/* Module scan */
+"Etkin olmayan (arşiv) hataları göster" = "Show inactive (archived) faults";
+"Ham tarama günlüğünü paylaş" = "Share the raw scan log";

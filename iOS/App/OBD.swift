@@ -562,6 +562,12 @@ struct UDSTroubleCode: Hashable, Codable {
     /// SAE J2012 display form: the five-character code and its failure-type byte, e.g. "P0022-0A".
     /// `code` concatenates the two (it stays our catalogue lookup key); this only re-inserts the separator.
     var display: String { code.count == 7 ? String(code.prefix(5)) + "-" + String(code.suffix(2)) : code }
+    /// VAG fault number: the three DTC bytes as one decimal number, at least five digits ("08714" for 0x00220A).
+    /// VAG modules number their faults this way; reading the bytes as an SAE code (P0022-0A) gives a wrong meaning.
+    var vagNumber: String {
+        guard let value = Int(raw.dropFirst(2), radix: 16), raw.hasPrefix("0x") else { return code }
+        return String(format: "%05d", value)
+    }
     /// The raw three-byte DTC as hex, e.g. "0x00220A" — the neutral reference other scan tools print in brackets.
     /// Matching a maker's own re-labelled code (VW's "B121F15") needs that maker's proprietary table, which we lack.
     var raw: String {

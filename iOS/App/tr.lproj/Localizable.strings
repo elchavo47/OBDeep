@@ -512,3 +512,7 @@
 "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç." = "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç.";
 "Tüm değişiklikler tek seferde yazıldı ve doğrulandı." = "Tüm değişiklikler tek seferde yazıldı ve doğrulandı.";
 "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil." = "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil.";
+
+/* Module scan */
+"Etkin olmayan (arşiv) hataları göster" = "Etkin olmayan (arşiv) hataları göster";
+"Ham tarama günlüğünü paylaş" = "Ham tarama günlüğünü paylaş";

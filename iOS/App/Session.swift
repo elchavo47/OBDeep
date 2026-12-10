@@ -25,6 +25,9 @@ final class Session: ObservableObject {
     @Published var moduleResults: [ModuleScanResult] = []
     @Published var moduleProgress: (done: Int, total: Int, name: String)?
     @Published var moduleScanDate: Date?
+    /// Raw adapter exchange of the last module scan (per module: filter setup and the 19 02 reply), shareable from the
+    /// DTC screen so a code that looks wrong can be traced to the exact bytes the module sent.
+    @Published var moduleScanLog = ""
     var saveError: Error?
     @Published var voltage: Double?
     /// When `voltage` was last read, so coding can reject a stale reading (fail-closed).

@@ -50,6 +50,9 @@ struct CodingBackupsView: View {
                         }
                         .disabled(busy != nil)
                     }
+                    // Borderless: in a List row, bordered/plain buttons share the row's tap, so one tap fired BOTH
+                    // (restore dialog first, then delete after cancelling). Borderless keeps each tap to its button.
+                    .buttonStyle(.borderless)
                     .font(.caption.weight(.medium)).padding(.top, 3)
                     if busy == backup.id {
                         HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Geri yükleniyor…").font(.caption2).foregroundStyle(.secondary) }

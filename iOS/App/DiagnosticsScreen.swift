@@ -5,6 +5,8 @@ struct DiagnosticsScreen: View {
     @State private var confirm = false
     @State private var selectedReport: Report?
     @State private var moduleToClear: Session.ModuleScanResult?
+    /// Show stored-but-not-active ("archive") codes in the module scan. On by default, like a full report.
+    @AppStorage("obdeep.dtc.showInactive") private var showInactive = true
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Arıza teşhisi").font(.largeTitle.bold())
@@ -103,8 +105,11 @@ struct DiagnosticsScreen: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!app.connected || app.working)
             }
+            Toggle(isOn: $showInactive) {
+                Text("Etkin olmayan (arşiv) hataları göster").font(.subheadline)
+            }
             if !app.moduleResults.isEmpty {
-                let faulty = app.moduleResults.filter { !($0.codes ?? []).isEmpty }
+                let faulty = app.moduleResults.filter { !visible($0.codes ?? []).isEmpty }
                 let unreadable = app.moduleResults.filter { $0.codes == nil }.count
                 let clean = app.moduleResults.count - faulty.count - unreadable
                 HStack(spacing: 8) {
@@ -121,6 +126,9 @@ struct DiagnosticsScreen: View {
                 if let text = moduleScanText {
                     ShareLink(item: text) { Label("Sonucu paylaş", systemImage: "square.and.arrow.up").font(.subheadline) }
                         .padding(.top, 2)
+                }
+                if !app.moduleScanLog.isEmpty {
+                    ShareLink(item: app.moduleScanLog) { Label("Ham tarama günlüğünü paylaş", systemImage: "doc.text.magnifyingglass").font(.subheadline) }
                 }
             }
         }
@@ -140,7 +148,7 @@ struct DiagnosticsScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Circle().fill(color).frame(width: 7, height: 7)
-                    Text(verbatim: code.display).font(.footnote.monospaced().weight(.semibold))
+                    Text(verbatim: Self.isVAG(brand) ? code.vagNumber : code.display).font(.footnote.monospaced().weight(.semibold))
                     if let obd = desc?.obd {
                         Text(verbatim: obd).font(.caption2.monospaced()).foregroundStyle(.secondary)
                     } else if code.raw != code.code {
@@ -156,6 +164,12 @@ struct DiagnosticsScreen: View {
             }
             .task { desc = await DTCCatalog.shared.describe(code.code, brand: brand) }
         }
+
+        /// VAG group makes (and no brand at all, the common case for a VAG-first app) show the VAG fault number.
+        static func isVAG(_ brand: String) -> Bool {
+            let b = brand.lowercased()
+            return b.isEmpty || ["volkswagen", "vw", "audi", "seat", "cupra", "skoda", "škoda", "porsche", "bentley"].contains { b.contains($0) }
+        }
     }
 
     /// One faulty module as a compact card: the module, a fault count and its codes with a colored status dot each.
@@ -168,10 +182,10 @@ struct DiagnosticsScreen: View {
                     if result.module.localized { Text(LocalizedStringKey(result.module.name)) } else { Text(verbatim: result.module.name) }
                 }.font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer()
-                Text("\(result.codes?.count ?? 0)").font(.caption.weight(.bold)).foregroundStyle(.orange)
+                Text("\(visible(result.codes ?? []).count)").font(.caption.weight(.bold)).foregroundStyle(.orange)
                     .padding(.horizontal, 7).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule())
             }
-            ForEach(result.codes ?? [], id: \.code) { code in
+            ForEach(visible(result.codes ?? []), id: \.code) { code in
                 DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code), brand: app.vehicle?.brand ?? "")
             }
             Button(role: .destructive) { moduleToClear = result } label: {
@@ -197,6 +211,11 @@ struct DiagnosticsScreen: View {
         .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    /// The codes to list: all of them, or only active ones (testFailed) when inactive/archive codes are hidden.
+    private func visible(_ codes: [UDSTroubleCode]) -> [UDSTroubleCode] {
+        showInactive ? codes : codes.filter(\.active)
+    }
+
     private func dtcColor(_ c: UDSTroubleCode) -> Color {
         if c.active { return .red }
         if c.confirmed { return .orange }
@@ -214,7 +233,8 @@ struct DiagnosticsScreen: View {
         guard !app.moduleResults.isEmpty else { return nil }
         var lines = ["OBDeep modül taraması" + (app.moduleScanDate.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")]
         for result in app.moduleResults {
-            let codes = result.codes.map { $0.isEmpty ? "hata yok" : $0.map { "\($0.display) (\($0.raw)) [\(String(format: "%02X", $0.status))]" }.joined(separator: ", ") } ?? "okunamadı"
+            let vag = DTCRow.isVAG(app.vehicle?.brand ?? "")
+            let codes = result.codes.map { $0.isEmpty ? "hata yok" : $0.map { "\(vag ? $0.vagNumber : $0.display) (\($0.raw)) [\(String(format: "%02X", $0.status))]" }.joined(separator: ", ") } ?? "okunamadı"
             lines.append("\(result.module.code) \(result.module.name): \(codes)")
         }
         return lines.joined(separator: "\n")
@@ -420,7 +440,7 @@ struct ConfirmDialog: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { onCancel() }
+            Color.black.opacity(scheme == .dark ? 0.45 : 0.16).ignoresSafeArea().onTapGesture { onCancel() }
             VStack(spacing: 0) {
                 VStack(spacing: 11) {
                     ZStack {
@@ -449,7 +469,7 @@ struct ConfirmDialog: View {
             .frame(maxWidth: 330)
             .background(theme.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
-            .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.12), radius: scheme == .dark ? 24 : 18, y: 8)
             .padding(32)
             .transition(.scale(scale: 0.92).combined(with: .opacity))
         }
