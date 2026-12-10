@@ -170,6 +170,12 @@ final class UDSTests: XCTestCase {
         // Frames padded with 0xFF/0xAA. The declared length must trim the padding, or it decodes as phantom DTCs.
         let raw = UDS.troubleCodes("10 0F 59 02 FF 90 9C 15\r21 09 52 34 00 04 00 11\r22 07 10 FF FF FF FF FF\r>")
         XCTAssertEqual(raw?.map(\.code), ["B109C15", "C123400"], "raw multi-frame reassembles and drops padding, no phantom codes")
+        // Real Golf 7 BCM (09) reply to 19 02 AE, as the adapter returns it reassembled (ATCAF1): a First Frame plus
+        // two Consecutive Frames carrying five DTCs. Status mask 0x19 after 59 02, then 4-byte DTC+status records.
+        // This needs CAN flow control on (ATCFC1) to arrive at all; here we lock that it parses to all five codes.
+        let bcm = UDS.troubleCodes("017\r0:590219001B0A\r1:0900220A090023\r2:0A09002C0A0803\r3:040C09AAAAAA\r>")
+        XCTAssertEqual(bcm?.map(\.raw), ["0x001B0A", "0x00220A", "0x00230A", "0x002C0A", "0x03040C"],
+                       "multi-frame BCM reply yields all five DTCs, not an empty module")
     }
 
     func testModulesPerBrand() throws {

@@ -149,7 +149,10 @@ extension Session {
         moduleProgress = (0, modules.count, "")
         job = Task {
             await currentPoller?.value
-            for setting in ["ATAL", "ATCAF1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
+            // ATCFC1 turns ON CAN auto flow control: without it the adapter never sends the flow-control frame, so a
+            // multi-frame 19 02 reply (a module with several DTCs — e.g. BCM 09 with 5, dashboard 17 with 2) stalls
+            // after the first frame and the module looks empty, while single-DTC modules (single frame) still read.
+            for setting in ["ATAL", "ATCAF1", "ATCFC1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
             var found: [ModuleScanResult] = []
             for (index, module) in modules.enumerated() {
                 guard token == epoch, !cancelScan, !Task.isCancelled else { break }
@@ -208,7 +211,10 @@ extension Session {
         moduleProgress = (0, 1, module.name)
         job = Task {
             await currentPoller?.value
-            for setting in ["ATAL", "ATCAF1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
+            // ATCFC1 turns ON CAN auto flow control: without it the adapter never sends the flow-control frame, so a
+            // multi-frame 19 02 reply (a module with several DTCs — e.g. BCM 09 with 5, dashboard 17 with 2) stalls
+            // after the first frame and the module looks empty, while single-DTC modules (single frame) still read.
+            for setting in ["ATAL", "ATCAF1", "ATCFC1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
             // Same addressing the scan uses, including the BMW gateway's extended-address byte on flow control.
             if let ext = module.extended {
                 _ = try? await adapter.command("ATCEA " + ext, seconds: 3)
