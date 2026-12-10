@@ -159,6 +159,10 @@ final class UDSTests: XCTestCase {
         XCTAssertEqual(codes.map(\.code), ["B109C15", "C123400"], "status 0x10 (not a fault) is filtered out")
         XCTAssertTrue(codes[0].confirmed && codes[0].active)
         XCTAssertTrue(codes[1].pending && !codes[1].confirmed)
+        // Display forms: the SAE code + failure-type byte with a separator, and the raw three-byte hex reference.
+        XCTAssertEqual(codes.map(\.display), ["B109C-15", "C1234-00"])
+        XCTAssertEqual(codes.map(\.raw), ["0x909C15", "0x523400"])
+        XCTAssertEqual(UDSTroubleCode(code: "P0301", status: 0).display, "P0301", "a five-character code is shown unchanged")
         XCTAssertEqual(UDS.troubleCodes("5902FF\r>")?.count, 0, "module answered, no codes")
         XCTAssertNil(UDS.troubleCodes("NO DATA\r>"))
         XCTAssertNil(UDS.troubleCodes("7F 19 11\r>"))

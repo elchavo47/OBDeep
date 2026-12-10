@@ -559,6 +559,18 @@ struct UDSTroubleCode: Hashable, Codable {
     var active: Bool { status & 0x01 != 0 }
     var pending: Bool { status & 0x04 != 0 }
     var confirmed: Bool { status & 0x08 != 0 }
+    /// SAE J2012 display form: the five-character code and its failure-type byte, e.g. "P0022-0A".
+    /// `code` concatenates the two (it stays our catalogue lookup key); this only re-inserts the separator.
+    var display: String { code.count == 7 ? String(code.prefix(5)) + "-" + String(code.suffix(2)) : code }
+    /// The raw three-byte DTC as hex, e.g. "0x00220A" — the neutral reference other scan tools print in brackets.
+    /// Matching a maker's own re-labelled code (VW's "B121F15") needs that maker's proprietary table, which we lack.
+    var raw: String {
+        let c = Array(code.uppercased())
+        guard c.count == 7, let h1 = Int(String(c[1]), radix: 16), let h2 = Int(String(c[2]), radix: 16),
+              let b1 = Int(String(c[3...4]), radix: 16), let b2 = Int(String(c[5...6]), radix: 16) else { return code }
+        let b0 = ((["P": 0, "C": 1, "B": 2, "U": 3][String(c[0])] ?? 0) << 6) | (h1 << 4) | h2
+        return String(format: "0x%06X", (b0 << 16) | (b1 << 8) | b2)
+    }
 }
 
 extension UDS {

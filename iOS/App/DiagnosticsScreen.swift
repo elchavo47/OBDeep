@@ -140,9 +140,11 @@ struct DiagnosticsScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Circle().fill(color).frame(width: 7, height: 7)
-                    Text(verbatim: code.code).font(.footnote.monospaced().weight(.semibold))
+                    Text(verbatim: code.display).font(.footnote.monospaced().weight(.semibold))
                     if let obd = desc?.obd {
                         Text(verbatim: obd).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    } else if code.raw != code.code {
+                        Text(verbatim: code.raw).font(.caption2.monospaced()).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text(label).font(.caption2.weight(.medium)).foregroundStyle(color)
@@ -212,7 +214,7 @@ struct DiagnosticsScreen: View {
         guard !app.moduleResults.isEmpty else { return nil }
         var lines = ["OBDeep modül taraması" + (app.moduleScanDate.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")]
         for result in app.moduleResults {
-            let codes = result.codes.map { $0.isEmpty ? "hata yok" : $0.map { "\($0.code) [\(String(format: "%02X", $0.status))]" }.joined(separator: ", ") } ?? "okunamadı"
+            let codes = result.codes.map { $0.isEmpty ? "hata yok" : $0.map { "\($0.display) (\($0.raw)) [\(String(format: "%02X", $0.status))]" }.joined(separator: ", ") } ?? "okunamadı"
             lines.append("\(result.module.code) \(result.module.name): \(codes)")
         }
         return lines.joined(separator: "\n")
