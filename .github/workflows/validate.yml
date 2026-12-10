@@ -16,6 +16,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Opens the encrypted offline DTC pack. Without the secret (e.g. pull requests from forks) the build still
+      # runs and the app works with the pack closed.
+      - name: Embed DTC pack key
+        run: python3 scripts/write_dtc_key.py
+        env:
+          OBDEEP_DTC_KEY: ${{ secrets.OBDEEP_DTC_KEY }}
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Build unsigned IPA

@@ -27,7 +27,7 @@ Cihaz derlemesinde Xcode'dan geliştirme takımını seç. Depodaki GitHub Actio
 - Adaptör ekranındaki demo modu, araca bağlanmadan simüle edilmiş canlı verilerle gösterge panelini çalıştırır. Demo modunda DTC tarama, silme ve VIN okuma kapalıdır.
 - Kodlama tanımları sunucudadır; kodlama internet bağlantısı olmadan çalışmaz.
 - Arıza açıklamaları çevrimdışıdır. VAG arıza numaraları `VAGFaults.json` içinde; markaya özel ve genel OBD-II açıklamaları şifreli `iOS/App/DTCPack.bin` paketindedir (AES-256-GCM). Uygulama önce aracın markasının setine, sonra genel OBD-II setine bakar; metin uygulamanın dilinde, yoksa İngilizce gösterilir.
-- Paket kaynak listeleri depoya konmaz. Yeni paket: `OBDEEP_DTC_KEY=<64 hex> python3 scripts/build_dtc_pack.py --src <kaynak klasörü> --out iOS/App/DTCPack.bin`. Anahtar yalnızca Codemagic'teki `obdeep_secrets` grubunda `OBDEEP_DTC_KEY` olarak durur; derlemede `scripts/write_dtc_key.py` onu `DTCPackKey.swift` içine yazar. Anahtarsız derlemede paket kapalı kalır, uygulama yalnızca VAG tablosuyla çalışır.
+- Paket kaynak listeleri depoya konmaz. Yeni paket: `OBDEEP_DTC_KEY=<64 hex> python3 scripts/build_dtc_pack.py --src <kaynak klasörü> --out iOS/App/DTCPack.bin`. Anahtar yalnızca GitHub deposunun Actions secret'ı `OBDEEP_DTC_KEY` olarak durur; iOS derlemesinde `scripts/write_dtc_key.py` onu `DTCPackKey.swift` içine yazar. Anahtarsız derlemede paket kapalı kalır, uygulama yalnızca VAG tablosuyla çalışır.
 
 ## Android derleme
 
