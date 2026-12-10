@@ -146,7 +146,8 @@ their other bytes (the write patches one byte at its index).
 
 The server keeps per platform family (MQB, MLBevo, PQ26, PQ26 2020) and logical address the list of DIDs worth saving
 (`data/module_backups.json`, server-side only, never in this repository) and sends it with the first page of
-`/coding/module` as `backup: {dids, restorable}`.
+`/coding/module` as `backup: {dids, restorable, names}` (`names`: DID → what the block holds, from every feature
+of the module plus light channel / coding / identification blocks; snapshots keep the names they were taken with).
 
 - App (`ModuleBackup.swift`): reads every listed DID in one coding session and stores a dated snapshot on the device
   (Application Support/ModuleBackups/<VIN>/<module>/). A snapshot is that moment, not a factory state; the first one of
