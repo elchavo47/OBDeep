@@ -32,7 +32,7 @@ struct DiagnosticsScreen: View {
                 }
             }.panel()
             moduleScanPanel
-            if let report = app.report { ReportView(report: report, previous: previousReport(for: report)) }
+            if let report = app.report { ReportView(report: report, previous: previousReport(for: report), brand: app.vehicle?.brand ?? "") }
             if !app.history.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Tarama geçmişi").font(.headline)
@@ -79,7 +79,7 @@ struct DiagnosticsScreen: View {
         .animation(.easeInOut(duration: 0.2), value: moduleToClear != nil)
         .sheet(item: $selectedReport) { report in
             NavigationStack {
-                ScrollView { ReportView(report: report, previous: previousReport(for: report)).padding() }.navigationTitle("Tarama sonucu")
+                ScrollView { ReportView(report: report, previous: previousReport(for: report), brand: app.vehicle?.brand ?? "").padding() }.navigationTitle("Tarama sonucu")
             }
         }
     }
@@ -232,6 +232,7 @@ struct DiagnosticsScreen: View {
 struct ReportView: View {
     let report: Report
     let previous: Report?
+    var brand: String = ""  // vehicle make, for the offline DTC pack's per-make texts (empty → generic set)
 
     /// Stored/pending/permanent map to the same colour language as the module scan.
     private func statusColor(_ status: String) -> Color {
