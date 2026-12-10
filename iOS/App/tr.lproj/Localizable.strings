@@ -759,3 +759,7 @@
 "Hareket ve dokunuş" = "Hareket ve dokunuş";
 "Kadranlar ve geçişler hareketli" = "Kadranlar ve geçişler hareketli";
 "Dokununca hafif titreşim" = "Dokununca hafif titreşim";
+"Diğer bloklar (%lld)" = "Diğer bloklar (%lld)";
+"Kodlama listesinde karşılığı olmayan ham modül verisi" = "Kodlama listesinde karşılığı olmayan ham modül verisi";
+"Bu bloklar araçta var ama hiçbir kodlama ayarına bağlı değil, bu yüzden adları yok. Tam bir yedek için seçili bırak." = "Bu bloklar araçta var ama hiçbir kodlama ayarına bağlı değil, bu yüzden adları yok. Tam bir yedek için seçili bırak.";
+"Blokları göster" = "Blokları göster";

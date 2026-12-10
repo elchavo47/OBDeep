@@ -194,25 +194,46 @@ struct ModuleBackupView: View {
                         Button("Hiçbirini seçme") { selected = [] }.buttonStyle(.borderless)
                     }
                     .font(.caption.weight(.semibold))
-                    ForEach(list.dids, id: \.self) { did in
-                        Button {
-                            if selected.contains(did) { selected.remove(did) } else { selected.insert(did) }
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: selected.contains(did) ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3).foregroundStyle(selected.contains(did) ? Color.accentColor : Color.secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: blockTitle(did)).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                                    Text(verbatim: "DID \(did)").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    ForEach(namedDids, id: \.self) { did in blockRow(did) }
+                } header: { Text("Bloklar") }
+                if !unnamedDids.isEmpty {
+                    // Blocks no feature of the coding database reads: they have no name to show, so they stay folded
+                    // into one line (all on by default) instead of a long list of look-alike rows.
+                    Section {
+                        HStack(spacing: 10) {
+                            Button {
+                                let all = unnamedDids.allSatisfy(selected.contains)
+                                if all { selected.subtract(unnamedDids) } else { selected.formUnion(unnamedDids) }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    let count = unnamedDids.filter(selected.contains).count
+                                    Image(systemName: count == unnamedDids.count ? "checkmark.circle.fill" : (count == 0 ? "circle" : "minus.circle.fill"))
+                                        .font(.title3).foregroundStyle(count == 0 ? Color.secondary : Color.accentColor)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(String(format: String(localized: "Diğer bloklar (%lld)"), unnamedDids.count))
+                                            .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                                        Text("Kodlama listesinde karşılığı olmayan ham modül verisi").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.borderless)
+                            .disabled(reading != nil)
+                            Button { withAnimation { showUnnamed.toggle() } } label: {
+                                Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(showUnnamed ? 180 : 0))
+                                    .frame(width: 36, height: 36).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(Text("Blokları göster"))
                         }
-                        .buttonStyle(.plain)
-                        .disabled(reading != nil)
+                        if showUnnamed {
+                            ForEach(unnamedDids, id: \.self) { did in blockRow(did) }
+                        }
+                    } footer: {
+                        Text("Bu bloklar araçta var ama hiçbir kodlama ayarına bağlı değil, bu yüzden adları yok. Tam bir yedek için seçili bırak.")
                     }
-                } header: { Text("Bloklar") } footer: {
-                    Text("Adı görünmeyen bloklar bu sayfada listelenmeyen ayarlara aittir; tam bir yedek için hepsini seçili bırak.")
                 }
             }
             Section {
@@ -245,6 +266,34 @@ struct ModuleBackupView: View {
         let labels = list.names[key].flatMap { $0.isEmpty ? nil : $0 } ?? names[key] ?? []
         guard !labels.isEmpty else { return String(localized: "Ayar bloğu") }
         return labels.prefix(3).joined(separator: ", ") + (labels.count > 3 ? " +\(labels.count - 3)" : "")
+    }
+
+    @State private var showUnnamed = false
+    private var namedDids: [String] { list.dids.filter { blockLabels($0) != nil } }
+    private var unnamedDids: [String] { list.dids.filter { blockLabels($0) == nil } }
+
+    private func blockLabels(_ did: String) -> [String]? {
+        let key = did.uppercased()
+        let labels = list.names[key].flatMap { $0.isEmpty ? nil : $0 } ?? names[key] ?? []
+        return labels.isEmpty ? nil : labels
+    }
+
+    private func blockRow(_ did: String) -> some View {
+        Button {
+            if selected.contains(did) { selected.remove(did) } else { selected.insert(did) }
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: selected.contains(did) ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundStyle(selected.contains(did) ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: blockTitle(did)).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                    Text(verbatim: "DID \(did)").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(reading != nil)
     }
 
     private func start() {

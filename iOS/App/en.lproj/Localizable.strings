@@ -759,3 +759,7 @@
 "Hareket ve dokunuş" = "Motion and touch";
 "Kadranlar ve geçişler hareketli" = "Animated dials and transitions";
 "Dokununca hafif titreşim" = "A light tap on touch";
+"Diğer bloklar (%lld)" = "Other blocks (%lld)";
+"Kodlama listesinde karşılığı olmayan ham modül verisi" = "Raw module data with no matching coding setting";
+"Bu bloklar araçta var ama hiçbir kodlama ayarına bağlı değil, bu yüzden adları yok. Tam bir yedek için seçili bırak." = "These blocks exist in the car but belong to no coding setting, so they have no name. Keep them selected for a full backup.";
+"Blokları göster" = "Show blocks";
