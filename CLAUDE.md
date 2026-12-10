@@ -21,6 +21,9 @@ iOS/App/            SwiftUI app. Biggest: CodingAPI.swift, Adapter.swift (BLE/Wi
                     re-syncs /status + /account on tab open, foreground and a timer
   LeuchteEditor.swift MQB BCM light channel editor (Leuchte 0–34), opened from ModuleFeaturesView when /coding/module
                     sends a `leuchte` catalogue; writes go through FeatureWriteSheet (docs/CODING.md)
+  DTCCatalog.swift  offline DTC texts: VAGFaults.json (VAG numbers) + DTCPack.bin (encrypted per-make/generic pack,
+                    built by scripts/build_dtc_pack.py; key from CI secret OBDEEP_DTC_KEY via scripts/write_dtc_key.py
+                    into DTCPackKey.swift, which stays EMPTY in git)
   CodingAPI.swift   API client + CodingAccount; the Decodable catalogue models are in CodingModels.swift
   OBD.swift         ELM/OBD decoder + UDS (0x22/0x2E) ┐ core `OBDeepCore`
   Garage.swift      vehicle profiles ┘ (Foundation only, built + tested on Linux)
@@ -102,6 +105,7 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   Note: token refresh is NOT coalesced — two concurrent `/auth/refresh` calls rotate the refresh token at once and the
   server revokes the session ("session ended for your security"); this occasional logout is left in on purpose.
 - **The repository is public.** Never commit coding profiles, SQL dumps, `server/config/config.php` or keys.
+  Never commit DTC source lists or a filled `DTCPackKey.swift`; only the encrypted `DTCPack.bin` goes in git.
   Server tests use synthetic profiles only.
 - Server wire format must match `iOS/App/CodingEnvelope.swift` (see the comment on top of `server/app/lib/Crypto.php`).
 - Server never sends `source*`, `command_write` or `cafd_id`; `writable` reflects whether the app may attempt a write.

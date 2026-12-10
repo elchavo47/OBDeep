@@ -40,6 +40,11 @@ struct DiagnosticCode: Identifiable, Codable, Hashable {
         default: return "Yerel açıklama bulunamadı"
         }
     }
+    /// The built-in description, or nil when only the offline pack (or nothing) can describe the code.
+    var knownTitle: String? {
+        let text = title
+        return text == "Yerel açıklama bulunamadı" ? nil : text
+    }
     /// DTC family from the first letter (SAE J2012).
     var category: String {
         switch code.first {

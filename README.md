@@ -26,6 +26,8 @@ Cihaz derlemesinde Xcode'dan geliştirme takımını seç. Depodaki GitHub Actio
 - iOS araç profili yalnızca katalogdan seçilir; serbest metinli form ve internetten model listesi yoktur. Katalog, kodlama veritabanındaki araçların aynısıdır (`iOS/App/VehicleCatalog.json`) ve çevrimdışı çalışır. Katalog marka → model → kasa yapısındadır ve `server/data/vehicle_map.json` dosyasından `python3 scripts/build_vehicle_catalog.py` ile üretilir. Adaptör bağlıyken VIN okunarak araç otomatik tanınır: VIN’in ilk üç karakteri markayı verir; VAG ve Mercedes’te VIN’deki model kodu kasayı bulur. Birden fazla kasa eşleşirse kullanıcıya yalnızca o seçenekler sorulur.
 - Adaptör ekranındaki demo modu, araca bağlanmadan simüle edilmiş canlı verilerle gösterge panelini çalıştırır. Demo modunda DTC tarama, silme ve VIN okuma kapalıdır.
 - Kodlama tanımları sunucudadır; kodlama internet bağlantısı olmadan çalışmaz.
+- Arıza açıklamaları çevrimdışıdır. VAG arıza numaraları `VAGFaults.json` içinde; markaya özel ve genel OBD-II açıklamaları şifreli `iOS/App/DTCPack.bin` paketindedir (AES-256-GCM). Uygulama önce aracın markasının setine, sonra genel OBD-II setine bakar; metin uygulamanın dilinde, yoksa İngilizce gösterilir.
+- Paket kaynak listeleri depoya konmaz. Yeni paket: `OBDEEP_DTC_KEY=<64 hex> python3 scripts/build_dtc_pack.py --src <kaynak klasörü> --out iOS/App/DTCPack.bin`. Anahtar yalnızca Codemagic'teki `obdeep_secrets` grubunda `OBDEEP_DTC_KEY` olarak durur; derlemede `scripts/write_dtc_key.py` onu `DTCPackKey.swift` içine yazar. Anahtarsız derlemede paket kapalı kalır, uygulama yalnızca VAG tablosuyla çalışır.
 
 ## Android derleme
 

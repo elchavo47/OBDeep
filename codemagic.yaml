@@ -14,7 +14,12 @@ workflows:
     max_build_duration: 30
     environment:
       xcode: latest
+      groups:
+        # OBDEEP_DTC_KEY (64 hex): opens the encrypted offline DTC pack. Without it the build runs, pack disabled.
+        - obdeep_secrets
     scripts:
+      - name: Embed DTC pack key
+        script: python3 scripts/write_dtc_key.py
       - name: Generate Xcode project
         script: |
           which xcodegen >/dev/null 2>&1 || brew install xcodegen

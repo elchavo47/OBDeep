@@ -6,13 +6,17 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3.27"
-    CURRENT_PROJECT_VERSION: "43"
+    MARKETING_VERSION: "1.3.28"
+    CURRENT_PROJECT_VERSION: "44"
 targets:
   OBDeep:
     type: application
     platform: iOS
-    sources: [iOS/App]
+    sources:
+      - path: iOS/App
+        excludes: ["DTCPack.bin"]
+      - path: iOS/App/DTCPack.bin
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep

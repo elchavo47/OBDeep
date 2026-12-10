@@ -133,6 +133,7 @@ struct DiagnosticsScreen: View {
         let code: UDSTroubleCode
         let color: Color
         let label: LocalizedStringKey
+        var brand = ""
         @State private var desc: (obd: String?, text: String)?
 
         var body: some View {
@@ -151,7 +152,7 @@ struct DiagnosticsScreen: View {
                         .fixedSize(horizontal: false, vertical: true).padding(.leading, 15)
                 }
             }
-            .task { desc = await DTCCatalog.shared.describe(code.code) }
+            .task { desc = await DTCCatalog.shared.describe(code.code, brand: brand) }
         }
     }
 
@@ -169,7 +170,7 @@ struct DiagnosticsScreen: View {
                     .padding(.horizontal, 7).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule())
             }
             ForEach(result.codes ?? [], id: \.code) { code in
-                DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code))
+                DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code), brand: app.vehicle?.brand ?? "")
             }
             Button(role: .destructive) { moduleToClear = result } label: {
                 Label("Hataları sil", systemImage: "trash").font(.caption.weight(.semibold))
@@ -301,6 +302,32 @@ struct ReportView: View {
         }.panel()
     }
 
+    /// Description of an OBD-II code: the built-in Turkish text when there is one, else the offline pack's text for the
+    /// vehicle's make (or the generic set), else "no local description".
+    private struct GenericCodeText: View {
+        let code: DiagnosticCode
+        let brand: String
+        @State private var text: String?
+
+        var body: some View {
+            Group {
+                if let local = code.knownTitle {
+                    Text(LocalizedStringKey(local))
+                } else if let text {
+                    Text(verbatim: text)
+                } else {
+                    Text("Yerel açıklama bulunamadı")
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .task(id: code.code) {
+                guard code.knownTitle == nil else { return }
+                text = await DTCCatalog.shared.describe(code.code, brand: brand)?.text
+            }
+        }
+    }
+
     /// One DTC as a compact tinted card: colour dot, code, status and family, with the description under it.
     private func codeCard(_ item: DiagnosticCode) -> some View {
         let color = statusColor(item.status)
@@ -312,7 +339,7 @@ struct ReportView: View {
                 Spacer()
                 Text(verbatim: item.category).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             }
-            Text(LocalizedStringKey(item.title)).font(.caption).foregroundStyle(.secondary).padding(.leading, 15)
+            GenericCodeText(code: item, brand: app.vehicle?.brand ?? "").padding(.leading, 15)
         }
         .padding(.vertical, 8).padding(.horizontal, 11)
         .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
