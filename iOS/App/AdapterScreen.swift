@@ -54,10 +54,11 @@ struct AdapterScreen: View {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 guard !app.working, !app.connected, attempt != nil else { return }
                 withAnimation {
-                    failure = app.message ?? String(localized: "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol.")
+                    failure = app.connectionError ?? String(localized: "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol.")
                     attempt = nil
                 }
-                app.message = nil
+                // The same reason was also posted as the global notice; drop only that one, not another message.
+                if app.message == app.connectionError { app.message = nil }
             }
         }
     }
@@ -110,18 +111,27 @@ struct AdapterScreen: View {
         }
         .foregroundStyle(.white)
         .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(succeeded && app.connected ? AnyShapeStyle(theme.green.gradient)
-                      : failure != nil ? AnyShapeStyle(theme.red.gradient) : AnyShapeStyle(theme.hero))
-        )
+        .background {
+            if app.connected {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(succeeded ? AnyShapeStyle(theme.green.gradient) : AnyShapeStyle(theme.hero))
+            } else {
+                // Not connected: the adapter artwork, darkened on the left where the text sits.
+                ZStack {
+                    Image("AdapterHero").resizable().scaledToFill()
+                    LinearGradient(colors: [.black.opacity(0.78), .black.opacity(0.45), .black.opacity(0.1)], startPoint: .leading, endPoint: .trailing)
+                    if failure != nil { theme.red.opacity(0.35) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .accessibilityHidden(true)
+            }
+        }
         .animation(.easeOut(duration: 0.25), value: statusTitle)
     }
 
     private func start(_ name: String, _ connect: () -> Void) {
         failure = nil
         succeeded = false
-        app.message = nil
         attempt = name
         connect()
     }

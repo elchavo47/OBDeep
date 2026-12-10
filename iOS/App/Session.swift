@@ -34,6 +34,9 @@ final class Session: ObservableObject {
     @Published var voltageAt: Date?
     @Published var report: Report?
     @Published var message: String? = nil
+    /// Why the last connection attempt failed (nil while connecting / connected). Kept apart from `message`, so the
+    /// adapter screen can show it without touching other global notices.
+    @Published var connectionError: String?
     /// Simulated live data with no adapter. Never true together with `connected`.
     @Published var demo = false
     /// The adapter answers but the car does not (ignition off is the usual cause): the connection stays open and keeps
@@ -164,6 +167,7 @@ final class Session: ObservableObject {
 
     func begin(_ destination: Target, attempts: Int = 0) {
         disconnect()
+        connectionError = nil
         target = destination
         let token = epoch
         working = true
@@ -218,6 +222,7 @@ final class Session: ObservableObject {
                     begin(destination, attempts: attempts + 1)
                 } else {
                     message = error.localizedDescription
+                    connectionError = error.localizedDescription
                     working = false
                 }
             }

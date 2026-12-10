@@ -696,3 +696,7 @@
 "%@ · adaptör hazırlanıyor, araç aranıyor" = "%@ · preparing the adapter, looking for the car";
 "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol." = "Could not connect. Make sure the adapter is plugged in and on.";
 "Emülatör modu" = "Emulator mode";
+"Debug günlüğünü aç" = "Open the debug log";
+"Teknik günlük" = "Technical log";
+"Bilinmiyor" = "Unknown";
+"%lld" = "%lld";

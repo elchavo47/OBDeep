@@ -696,3 +696,7 @@
 "%@ · adaptör hazırlanıyor, araç aranıyor" = "%@ · adaptör hazırlanıyor, araç aranıyor";
 "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol." = "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol.";
 "Emülatör modu" = "Emülatör modu";
+"Debug günlüğünü aç" = "Debug günlüğünü aç";
+"Teknik günlük" = "Teknik günlük";
+"Bilinmiyor" = "Bilinmiyor";
+"%lld" = "%lld";

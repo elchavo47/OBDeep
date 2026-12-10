@@ -365,19 +365,25 @@ struct FeatureWriteSheet: View {
             ScrollView {
                 VStack(spacing: 14) {
                     sheetCard {
-                        Text(verbatim: feature.label).font(.title3.weight(.bold)).foregroundStyle(theme.text)
+                        HStack(alignment: .top, spacing: 12) {
+                            IconTile(symbol: feature.writable ? "slider.horizontal.3" : "eye.fill",
+                                     color: feature.writable ? theme.accent : theme.muted, size: 42)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: feature.label).font(.title3.weight(.bold)).foregroundStyle(theme.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 8) {
+                                    FitBadge(fit: feature.fit)
+                                    Text(verbatim: ModuleName(module.name).title).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                                }
+                            }
+                        }
                         if let detail = feature.detail, !detail.isEmpty {
                             Text(verbatim: detail).font(.subheadline).foregroundStyle(theme.muted)
-                        }
-                        HStack(spacing: 8) {
-                            FitBadge(fit: feature.fit)
-                            Text(verbatim: ModuleName(module.name).title).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
                         }
                     }
                     phaseContent
                     if let logStart {
-                        VStack(spacing: 0) { CodingLogSection(adapter: app.adapter, from: logStart) { showLog = true } }
-                            .padding(.horizontal, 4)
+                        CodingLogSection(adapter: app.adapter, from: logStart) { showLog = true }
                     }
                 }
                 .padding(16)
@@ -513,19 +519,38 @@ struct FeatureWriteSheet: View {
             }
         } else if options.isEmpty {
             Text("Bu özellik için seçenek yok.").font(.subheadline).foregroundStyle(theme.muted)
-        } else if options.count <= 3 {
-            Picker("", selection: $choice) {
-                ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
-            }.pickerStyle(.segmented).labelsHidden()
         } else {
-            HStack {
-                Text("Yeni değer").font(.subheadline)
-                Spacer()
-                Picker("Yeni", selection: $choice) {
-                    ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
-                }.pickerStyle(.menu)
+            Text("Yeni değer").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+            VStack(spacing: 8) {
+                ForEach(options, id: \.value) { option in optionRow(option) }
             }
         }
+    }
+
+    /// One selectable option: a full-width tappable row with a radio mark; the car's current value is tagged.
+    private func optionRow(_ option: CodingOption) -> some View {
+        let selected = choice == option.value
+        let isCurrent = feature.stateLabel(for: current) == (option.label ?? option.value)
+        return Button {
+            withAnimation(.easeOut(duration: 0.15)) { choice = option.value }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundStyle(selected ? theme.accent : theme.muted.opacity(0.6))
+                Text(verbatim: option.label ?? option.value).font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(theme.text).multilineTextAlignment(.leading)
+                Spacer(minLength: 6)
+                if isCurrent {
+                    Text("Araçtaki").font(.caption2.weight(.bold)).foregroundStyle(theme.muted)
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(theme.raised, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(selected ? theme.accent.opacity(0.1) : theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? theme.accent.opacity(0.5) : .clear, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// "Gelişmiş": the module login code, prefilled from the server. Opened by hand or after a refused access.
@@ -606,9 +631,11 @@ struct FeatureWriteSheet: View {
             return options.first(where: { $0.value.uppercased() == byte })?.label
                 ?? String(format: String(localized: "Bilinmeyen değer (0x%@)"), byte)
         }
-        // Only an on/off toggle can be mapped from the data block the app holds; a multi-value enum can't be (the
-        // byte index lives on the server), so show "—" rather than a label that contradicts the options.
-        guard feature.options.isEmpty, let on = feature.isOn(in: current) else { return "—" }
+        // A list setting: the option whose bits match the byte the app read (single-byte option values only).
+        if !feature.options.isEmpty {
+            return feature.stateLabel(for: current) ?? String(localized: "Bilinmiyor")
+        }
+        guard let on = feature.isOn(in: current) else { return "—" }
         let value = on ? feature.valueOn : feature.valueOff
         return options.first(where: { $0.value == value })?.label ?? (on ? "Açık" : "Kapalı")
     }
@@ -944,41 +971,26 @@ private struct CodingLogSection: View {
     @ObservedObject var adapter: Adapter
     let from: Int
     let open: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    private var theme: Palette { Palette(night: scheme == .dark) }
 
-    private var lines: [String] { from < adapter.log.count ? Array(adapter.log[from...]) : [] }
+    private var count: Int { from < adapter.log.count ? adapter.log.count - from : 0 }
 
     var body: some View {
-        Section {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.blue.opacity(0.14))
-                        Image(systemName: "terminal.fill").foregroundStyle(.blue)
-                    }
-                    .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text("Debug günlüğünü aç").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            Circle().fill(.green).frame(width: 7, height: 7)
-                        }
-                        Text(lines.last ?? "Günlük hazırlanıyor…")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text(verbatim: "\(lines.count)").font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
-                    }
-                }
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: "terminal").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
+                Text("Teknik günlük").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
+                Spacer()
+                Text(verbatim: "\(count)").font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(theme.muted)
             }
-            .buttonStyle(.plain)
-        } header: {
-            Text("Canlı teşhis")
-        } footer: {
-            Text("Tam ekran günlük canlı güncellenir; satırları seçebilir, tamamını kopyalayabilir veya paylaşabilirsin.")
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(theme.raised.opacity(0.5), in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Debug günlüğünü aç"))
     }
 }
 

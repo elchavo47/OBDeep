@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "idiom" : "universal", "filename" : "PremiumHero.jpg" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

@@ -157,25 +157,33 @@ struct CodingScreen: View {
         return Button { showAdapter = true } label: {
             HStack(spacing: 12) {
                 IconTile(symbol: emu ? "cpu" : (connected ? "checkmark.circle.fill" : "bolt.horizontal.circle"),
-                         color: emu ? theme.violet : (connected ? theme.green : theme.muted), size: 42)
+                         color: emu ? theme.violet : (connected ? theme.green : theme.accent), size: 42)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(emu ? "Emülatör modu" : (connected ? "Araca bağlı" : "Bağlı değil"))
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     Text(emu ? "Sanal modül · test" : (connected ? (app.adapterName.isEmpty ? "Hazır" : app.adapterName) : "Bağlanmak için dokun"))
-                        .font(.caption).foregroundStyle(theme.muted).lineLimit(1)
+                        .font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if !modules.isEmpty {
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text("\(modules.count)").font(.headline).foregroundStyle(theme.text)
+                        Text("\(modules.count)").font(.headline).foregroundStyle(.white)
                         Text(featureCount > 0 ? "modül · \(featureCount) özellik" : "modül")
-                            .font(.caption2).foregroundStyle(theme.muted)
+                            .font(.caption2).foregroundStyle(.white.opacity(0.75))
                     }
                 }
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.8))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .panel(14)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .padding(14)
+            .background {
+                ZStack {
+                    Image("AdapterHero").resizable().scaledToFill()
+                    LinearGradient(colors: [.black.opacity(0.8), .black.opacity(0.5), .black.opacity(0.15)], startPoint: .leading, endPoint: .trailing)
+                }
+                .accessibilityHidden(true)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
     }

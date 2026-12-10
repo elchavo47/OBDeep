@@ -134,11 +134,16 @@ struct AccountCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(heroGradient())
-        .overlay(alignment: .topTrailing) {
+        .background {
             if account.premium {
-                Image(systemName: "crown.fill").font(.system(size: 54)).foregroundStyle(.white.opacity(0.06))
-                    .rotationEffect(.degrees(12)).offset(x: 10, y: -6).accessibilityHidden(true)
+                // Premium: the crown artwork, darkened on the left where the name and status sit.
+                ZStack {
+                    Image("PremiumHero").resizable().scaledToFill()
+                    LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.35), .black.opacity(0.05)], startPoint: .leading, endPoint: .trailing)
+                }
+                .accessibilityHidden(true)
+            } else {
+                heroGradient()
             }
         }
         .clipped()
