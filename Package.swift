@@ -13,7 +13,7 @@ let package = Package(
                 "CodingAccountViews.swift", "CodingModels.swift", "CodingBackups.swift", "CodingBackupsView.swift",
                 "Dashboard.swift", "OBDeepApp.swift", "OnboardingView.swift", "VehicleEditor.swift", "Components.swift", "AdapterScreen.swift",
                 "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift", "LeuchteEditor.swift", "ModuleBackup.swift",
-                "IntegrityGuard.swift", "BrandLogo.swift",
+                "IntegrityGuard.swift", "BrandLogo.swift", "ModuleNames.swift",
                 "Session.swift", "Session+Diagnostics.swift", "Session+Coding.swift",
                 "VehicleCatalog.swift", "VehicleCatalog.json", "DTCCatalog.swift", "VAGFaults.json", "DTCPack.bin", "DTCPackKey.swift",
                 "Assets.xcassets", "PrivacyInfo.xcprivacy",

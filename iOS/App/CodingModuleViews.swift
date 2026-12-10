@@ -95,7 +95,7 @@ struct ModuleFeaturesView: View {
             }
         }
         .searchable(text: $query, prompt: "Özellik ara")
-        .navigationTitle(module.name.replacingOccurrences(of: "_", with: " "))
+        .navigationTitle(Text(verbatim: ModuleName(module.name).title))
         .toolbar(.visible, for: .navigationBar)
         .task {
             guard features.isEmpty else { return }

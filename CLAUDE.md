@@ -19,6 +19,7 @@ iOS/App/            SwiftUI app. Biggest: CodingAPI.swift, Adapter.swift (BLE/Wi
                     CodingAccountViews.swift (ServiceNoticeCard/AccountCard/AuthCard); per-module write UI in
                     CodingModuleViews.swift (ModuleFeaturesView/FeatureWriteSheet); CodingAccount (CodingAPI.swift)
                     re-syncs /status + /account on tab open, foreground and a timer
+  ModuleNames.swift plain module names + system groups for the coding module list (keyword rules on the technical name)
   LeuchteEditor.swift MQB BCM light channel editor (Leuchte 0–34), opened from ModuleFeaturesView when /coding/module
                     sends a `leuchte` catalogue; writes go through FeatureWriteSheet (docs/CODING.md)
   ModuleBackup.swift full VAG module backup: dated device-side snapshots of the server's DID list, compare, restore

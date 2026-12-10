@@ -244,7 +244,27 @@ struct CodingScreen: View {
         guard !term.isEmpty else { return modules }
         return modules.filter {
             $0.name.replacingOccurrences(of: "_", with: " ").localizedCaseInsensitiveContains(term)
+                || ModuleName($0.name).title.localizedCaseInsensitiveContains(term)
                 || $0.categories.values.contains { $0.label.localizedCaseInsensitiveContains(term) }
+        }
+    }
+
+    /// The visible modules grouped by vehicle system, in a fixed order; inside a group by plain name.
+    private struct ModuleGroup: Identifiable {
+        let system: ModuleSystem
+        let modules: [CodingModule]
+        var id: Int { system.rawValue }
+    }
+
+    private var moduleGroups: [ModuleGroup] {
+        let grouped = Dictionary(grouping: visibleModules) { ModuleName($0.name).system }
+        return ModuleSystem.allCases.compactMap { system in
+            guard let list = grouped[system], !list.isEmpty else { return nil }
+            let sorted = list.sorted {
+                let a = ModuleName($0.name).title, b = ModuleName($1.name).title
+                return a == b ? $0.name < $1.name : a.localizedCompare(b) == .orderedAscending
+            }
+            return ModuleGroup(system: system, modules: sorted)
         }
     }
 
@@ -285,12 +305,21 @@ struct CodingScreen: View {
             } else if !modules.isEmpty && visibleModules.isEmpty && hits.isEmpty && !searching {
                 Text("Aramana uyan modül yok.").font(.subheadline).foregroundStyle(theme.muted)
             }
-            ForEach(visibleModules) { module in
-                NavigationLink {
-                    ModuleFeaturesView(app: app, account: account, module: module)
-                } label: { moduleRow(module) }
-                .buttonStyle(.plain)
-                .transition(.opacity)
+            ForEach(moduleGroups) { group in
+                HStack(spacing: 8) {
+                    Image(systemName: group.system.symbol).font(.caption.weight(.bold)).foregroundStyle(group.system.color(theme))
+                    Text(group.system.title).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
+                    Spacer()
+                    Text(verbatim: "\(group.modules.count)").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                }
+                .padding(.top, 6).padding(.horizontal, 4)
+                ForEach(group.modules) { module in
+                    NavigationLink {
+                        ModuleFeaturesView(app: app, account: account, module: module)
+                    } label: { moduleRow(module) }
+                    .buttonStyle(.plain)
+                    .transition(.opacity)
+                }
             }
             featureResults
         }
@@ -358,16 +387,18 @@ struct CodingScreen: View {
     }
 
     private func moduleRow(_ module: CodingModule) -> some View {
-        HStack(spacing: 12) {
-            IconTile(symbol: module.writable ? "cpu" : "lock.fill", color: module.writable ? theme.violet : theme.muted, size: 36)
+        let plain = ModuleName(module.name)
+        let technical = module.name.replacingOccurrences(of: "_", with: " ")
+        return HStack(spacing: 12) {
+            IconTile(symbol: module.writable ? plain.system.symbol : "lock.fill",
+                     color: module.writable ? plain.system.color(theme) : theme.muted, size: 36)
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: module.name.replacingOccurrences(of: "_", with: " "))
+                Text(verbatim: plain.title)
                     .font(.subheadline.weight(.semibold)).lineLimit(1)
                 HStack(spacing: 6) {
                     Text("\(module.features) özellik").font(.caption.weight(.medium)).foregroundStyle(theme.accent)
-                    let labels = module.categories.values.map(\.label).sorted().prefix(2).joined(separator: ", ")
-                    if !labels.isEmpty {
-                        Text(verbatim: "· " + labels).font(.caption).foregroundStyle(theme.muted).lineLimit(1)
+                    if plain.title != technical {
+                        Text(verbatim: "· " + technical).font(.caption).foregroundStyle(theme.muted).lineLimit(1)
                     }
                 }
             }
