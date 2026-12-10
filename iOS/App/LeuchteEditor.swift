@@ -151,15 +151,6 @@ struct LeuchteChannelView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if working {
-                CodingProgressCard(subtitle: "Leuchte \(channel.index) · \(channel.hint)", steps: steps, progressStep: progressStep)
-            }
-            if let result, !working {
-                Section {
-                    Label(result.text, systemImage: result.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                        .font(.subheadline).foregroundStyle(result.ok ? Color.green : Color.orange)
-                }
-            }
             ForEach(sections) { section in
                 let fields = section.keys.compactMap { key in catalog.fields.first(where: { $0.key == key }) }
                 if !fields.isEmpty {
@@ -192,12 +183,30 @@ struct LeuchteChannelView: View {
                             .fontWeight(.semibold).frame(maxWidth: .infinity)
                     }
                     .disabled(working || changes.isEmpty || (module.login != nil && loginValue == nil))
+                    if let result, !working {
+                        Label(result.text, systemImage: result.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .font(.subheadline).foregroundStyle(result.ok ? Color.green : Color.orange)
+                    }
                     if !changes.isEmpty {
                         Button("Değişiklikleri geri al", role: .cancel) { withAnimation { values = [:] } }
                             .frame(maxWidth: .infinity)
                             .disabled(working)
                     }
                 }
+            }
+        }
+        .blur(radius: working ? 3 : 0)
+        .overlay {
+            // The write progress as a popup over the dimmed, blurred channel, wherever the list is scrolled.
+            if working {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+                    CodingProgressCard(subtitle: "Leuchte \(channel.index) · \(channel.hint)", steps: steps,
+                                       progressStep: progressStep, inList: false)
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: 460)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .navigationTitle(Text(verbatim: "Leuchte \(channel.index)"))

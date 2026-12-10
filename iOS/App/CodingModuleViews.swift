@@ -886,9 +886,25 @@ struct CodingProgressCard: View {
     let subtitle: String
     let steps: [FeatureWriteSheet.ProgressStep]
     let progressStep: Int
+    /// false = a free-standing card (e.g. a popup over a blurred screen) instead of a List/Form section.
+    var inList = true
 
     var body: some View {
-        Section {
+        if inList {
+            Section {
+                content
+                    .padding(.vertical, 6)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+            }
+        } else {
+            content
+                .padding(20)
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+                .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+        }
+    }
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 11) {
                     ZStack {
@@ -927,9 +943,6 @@ struct CodingProgressCard: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.09)))
                 .padding(.top, 18)
             }
-            .padding(.vertical, 6)
-            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-        }
     }
 
     private var progressFraction: Double {
