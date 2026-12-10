@@ -217,6 +217,10 @@ struct ModuleSnapshotView: View {
     @State private var results: [RestoreResult] = []
     @State private var confirmRestore = false
     @State private var confirmDelete = false
+    /// Differing blocks the user chose to put back (all of them after a compare, until changed).
+    @State private var selected: Set<String> = []
+
+    private var targets: [String] { changed.filter(selected.contains) }
 
     private var vin: String { (app.vehicle?.vin ?? "").uppercased() }
     private var sameCar: Bool { !snapshot.vin.isEmpty && snapshot.vin.uppercased() == vin }
@@ -255,19 +259,41 @@ struct ModuleSnapshotView: View {
                     if changed.isEmpty {
                         Label("Araçtaki değerler bu yedekle aynı.", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.subheadline)
                     } else {
-                        Text(String(format: String(localized: "%lld blok bu yedekten farklı."), changed.count)).font(.subheadline.weight(.semibold))
-                        ForEach(changed, id: \.self) { did in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: "DID \(did)").font(.caption.monospaced().weight(.semibold))
-                                Text(verbatim: "Yedek: \(snapshot.blocks[did] ?? "")").font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
-                                Text(verbatim: "Araç: \(current?[did].map { UDS.hex($0) } ?? "")").font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                        HStack {
+                            Text(String(format: String(localized: "%lld blok bu yedekten farklı."), changed.count)).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if list.restorable && sameCar {
+                                Button(targets.count == changed.count ? LocalizedStringKey("Hiçbirini seçme") : LocalizedStringKey("Tümünü seç")) {
+                                    selected = targets.count == changed.count ? [] : Set(changed)
+                                }
+                                .font(.caption.weight(.semibold)).buttonStyle(.borderless)
                             }
+                        }
+                        ForEach(changed, id: \.self) { did in
+                            Button {
+                                if selected.contains(did) { selected.remove(did) } else { selected.insert(did) }
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    if list.restorable && sameCar {
+                                        Image(systemName: selected.contains(did) ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3).foregroundStyle(selected.contains(did) ? Color.accentColor : Color.secondary)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: Self.blockName(did)).font(.caption.weight(.semibold))
+                                        Text(verbatim: "Yedek: \(snapshot.blocks[did] ?? "")").font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                                        Text(verbatim: "Araç: \(current?[did].map { UDS.hex($0) } ?? "")").font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy || !(list.restorable && sameCar))
                         }
                         if list.restorable && sameCar {
                             Button { confirmRestore = true } label: {
-                                Label(String(format: String(localized: "Farklı blokları geri yükle (%lld)"), changed.count), systemImage: "arrow.uturn.backward.circle.fill")
+                                Label(String(format: String(localized: "Seçilen blokları geri yükle (%lld)"), targets.count), systemImage: "arrow.uturn.backward.circle.fill")
                             }
-                            .disabled(busy)
+                            .disabled(busy || targets.isEmpty)
                         } else if !list.restorable {
                             Text("Bu modüle yazılamaz (güvenlik modülü ya da yazma kapalı); yedek yalnızca karşılaştırma içindir.")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -293,8 +319,8 @@ struct ModuleSnapshotView: View {
         .overlay {
             if confirmRestore {
                 ConfirmDialog(icon: "arrow.uturn.backward.circle.fill",
-                              title: "Farklı bloklar geri yüklensin mi?",
-                              message: String(format: String(localized: "%lld blok bu yedekteki haline döndürülecek. Önce aracın şu anki hali otomatik yedeklenir. Araç dursun, motor kapalı, kontak açık olsun."), changed.count),
+                              title: "Seçilen bloklar geri yüklensin mi?",
+                              message: String(format: String(localized: "%lld blok bu yedekteki haline döndürülecek. Önce aracın şu anki hali otomatik yedeklenir. Araç dursun, motor kapalı, kontak açık olsun."), targets.count),
                               confirmTitle: "Geri yükle", confirmColor: .blue,
                               onConfirm: { confirmRestore = false; Task { await restore() } },
                               onCancel: { confirmRestore = false })
@@ -321,9 +347,18 @@ struct ModuleSnapshotView: View {
         progress = (0, dids.count)
         do {
             current = try await app.codingReadMany(module: module, dids: dids) { index in progress = (index, dids.count) }
+            selected = Set(changed)
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    /// A readable name for a block: light channels by number, the rest by DID.
+    static func blockName(_ did: String) -> String {
+        if let value = Int(did, radix: 16), (0x0550...0x0572).contains(value) {
+            return String(format: String(localized: "Leuchte %lld (DID %@)"), value - 0x0550, did)
+        }
+        return "DID \(did)"
     }
 
     private func restore() async {
@@ -343,8 +378,8 @@ struct ModuleSnapshotView: View {
             progress = (0, dids.count)
             let now = try await app.codingReadMany(module: module, dids: dids) { index in progress = (index, dids.count) }
             current = now
-            let targets = changed
-            guard !targets.isEmpty else { message = String(localized: "Araçtaki değerler bu yedekle aynı."); return }
+            let targets = self.targets
+            guard !targets.isEmpty else { message = String(localized: "Seçilen bloklar araçtakiyle aynı."); return }
             let identity = await app.codingIdentity(module: module)
             try ModuleSnapshotStore.save(ModuleSnapshot(id: UUID().uuidString, vin: vin, moduleID: module.id, moduleName: module.name,
                                                         address: module.address, response: module.response, login: module.login,
@@ -373,7 +408,7 @@ struct ModuleSnapshotView: View {
                 }
             }
             let failed = results.filter { !$0.ok }.count
-            message = failed == 0 ? String(localized: "Tüm farklı bloklar geri yüklendi.")
+            message = failed == 0 ? String(localized: "Seçilen bloklar geri yüklendi.")
                                   : String(format: String(localized: "%lld blok geri yüklenemedi; ayrıntılar aşağıda."), failed)
             current = try? await app.codingReadMany(module: module, dids: snapshot.blocks.keys.sorted()) { _ in }
         } catch {

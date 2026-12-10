@@ -898,9 +898,10 @@ struct CodingProgressCard: View {
             }
         } else {
             content
-                .padding(20)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-                .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+                .padding(18)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+                .shadow(color: .black.opacity(0.25), radius: 30, y: 12)
         }
     }
 
@@ -927,7 +928,7 @@ struct CodingProgressCard: View {
                         Capsule().fill(Color.secondary.opacity(0.2))
                         Capsule().fill(Color.accentColor).frame(width: geo.size.width * progressFraction)
                     }
-                }.frame(height: 4).padding(.top, 14).padding(.bottom, 20)
+                }.frame(height: 4).padding(.top, 14).padding(.bottom, inList ? 20 : 16)
 
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
@@ -941,7 +942,7 @@ struct CodingProgressCard: View {
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.09)))
-                .padding(.top, 18)
+                .padding(.top, inList ? 18 : 14)
             }
     }
 
@@ -980,8 +981,10 @@ struct CodingProgressCard: View {
                 Text(verbatim: step.detail).font(.caption).foregroundStyle(.secondary)
             }
             .padding(.top, 4)
-            .padding(.bottom, isLast ? 0 : 20)
+            .padding(.bottom, isLast ? 0 : (inList ? 20 : 14))
             Spacer(minLength: 0)
         }
+        // Each row is as tall as its text; the rail fills exactly that height (never the whole popup).
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
