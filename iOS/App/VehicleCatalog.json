@@ -535,6 +535,46 @@
    ]
   },
   {
+   "name": "Chery",
+   "models": [
+    {
+     "name": "Tiggo 4 Pro",
+     "generations": [
+      {
+       "id": "chery-tiggo-4-pro",
+       "name": "Tiggo 4 Pro",
+       "years": "2020–"
+      }
+     ]
+    },
+    {
+     "name": "Tiggo 7 Pro",
+     "generations": [
+      {
+       "id": "chery-tiggo-7-pro",
+       "name": "Tiggo 7 Pro / Plus",
+       "years": "2020–"
+      }
+     ]
+    },
+    {
+     "name": "Tiggo 8 Pro",
+     "generations": [
+      {
+       "id": "chery-tiggo-8-pro",
+       "name": "Tiggo 8 Pro",
+       "years": "2021–"
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "LVV",
+    "LVT",
+    "LNN"
+   ]
+  },
+  {
    "name": "Citroën",
    "models": [
     {
@@ -905,6 +945,24 @@
     "KNC"
    ],
    "generic": "generic-kia"
+  },
+  {
+   "name": "Lada",
+   "models": [
+    {
+     "name": "Vesta",
+     "generations": [
+      {
+       "id": "lada-vesta",
+       "name": "Vesta",
+       "years": "2015–"
+      }
+     ]
+    }
+   ],
+   "wmi": [
+    "XTA"
+   ]
   },
   {
    "name": "Mercedes-Benz",

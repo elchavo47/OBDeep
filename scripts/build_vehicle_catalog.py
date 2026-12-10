@@ -5,14 +5,15 @@ The app offers exactly the vehicles the coding database knows: make -> model -> 
 server's generation ids and the VIN model codes used for offline recognition. Makes that also have
 make-wide profiles get an extra "Diğer modeller" entry pointing at those.
 
-    python3 scripts/build_vehicle_catalog.py
+    python3 scripts/build_vehicle_catalog.py [path/to/vehicle_map.json]
 """
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "iOS" / "App" / "VehicleCatalog.json"
-MAP = ROOT / "server" / "data" / "vehicle_map.json"
+MAP = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "server" / "data" / "vehicle_map.json"
 
 # World manufacturer identifiers (VIN characters 1-3) for makes sold in Turkey.
 WMI = {
@@ -49,6 +50,8 @@ WMI = {
     "Mitsubishi": ["JMB", "MMB", "JA3"],
     "Subaru": ["JF1", "JF2"],
     "Togg": ["NLT"],
+    "Lada": ["XTA"],
+    "Chery": ["LVV", "LVT", "LNN"],
 }
 # Where the model code sits in the VIN (0-based start, length) for makes that encode it plainly.
 VIN_MODEL = {mk: [6, 2] for mk in ("Volkswagen", "Audi", "Skoda", "Seat", "Cupra")}
