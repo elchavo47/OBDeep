@@ -12,14 +12,14 @@ struct LeuchteEditorView: View {
 
     private struct ChannelGroup: Identifiable {
         let id: String
-        let title: LocalizedStringKey
+        let label: String
         let range: ClosedRange<Int>
     }
 
     private let groups = [
-        ChannelGroup(id: "front", title: "Ön aydınlatma", range: 0...17),
-        ChannelGroup(id: "rear", title: "Arka aydınlatma", range: 18...29),
-        ChannelGroup(id: "interior", title: "İç aydınlatma", range: 30...34),
+        ChannelGroup(id: "front", label: String(localized: "Ön aydınlatma"), range: 0...17),
+        ChannelGroup(id: "rear", label: String(localized: "Arka aydınlatma"), range: 18...29),
+        ChannelGroup(id: "interior", label: String(localized: "İç aydınlatma"), range: 30...34),
     ]
 
     private func matches(_ channel: LeuchteCatalog.Channel) -> Bool {
@@ -29,66 +29,100 @@ struct LeuchteEditorView: View {
     @Environment(\.colorScheme) private var scheme
     private var theme: Palette { Palette(night: scheme == .dark) }
 
+    @State private var group = "all"
+
+    private func color(_ id: String) -> Color {
+        switch id {
+        case "front": return theme.amber
+        case "rear": return theme.red
+        default: return theme.violet
+        }
+    }
+
+    private func symbol(_ id: String) -> String {
+        switch id {
+        case "front": return "car.front.waves.up.fill"
+        case "rear": return "car.rear.fill"
+        default: return "lamp.ceiling.fill"
+        }
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
-                    IconTile(symbol: "lightbulb.fill", color: theme.amber, size: 38)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Her kanal bir çıkışı yönetir: lamba tipi, hangi durumda yanacağı (A–H fonksiyonları) ve parlaklığı. Değişiklikten önce yedek alınır, yazılan değer araçtan geri okunarak doğrulanır.")
-                            .font(.caption).foregroundStyle(theme.muted)
-                        if !catalog.writable {
-                            Label("Bu modül şu an yalnızca görüntülenebilir.", systemImage: "lock.fill")
-                                .font(.caption).foregroundStyle(theme.muted)
-                        }
+            LazyVStack(alignment: .leading, spacing: 12) {
+                CodingHero(tint: theme.amber, symbol: "lightbulb.max.fill", eyebrow: String(localized: "Leuchte editörü"),
+                           title: String(localized: "Aydınlatma kanalları"),
+                           subtitle: String(localized: "Her kanal bir çıkışı yönetir: lamba tipi, hangi durumda yanacağı (A–H) ve parlaklığı.")) {
+                    HStack(spacing: 8) {
+                        GlassChip(symbol: "square.grid.3x3.fill",
+                                  text: String(format: String(localized: "%lld kanal"), catalog.channels.count))
+                        GlassChip(symbol: catalog.writable ? "lock.shield.fill" : "lock.fill",
+                                  text: catalog.writable ? String(localized: "Yedekli yazma") : String(localized: "Yalnız görüntüleme"))
                     }
                 }
-                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                ForEach(groups) { group in
-                    let channels = catalog.channels.filter { group.range.contains($0.index) && matches($0) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        FilterChip(title: String(localized: "Tümü"), count: catalog.channels.filter(matches).count,
+                                   selected: group == "all") { group = "all" }
+                        ForEach(groups) { item in
+                            let count = catalog.channels.filter { item.range.contains($0.index) && matches($0) }.count
+                            FilterChip(title: item.label, symbol: symbol(item.id), count: count,
+                                       selected: group == item.id) { group = item.id }
+                        }
+                    }
+                    .padding(.vertical, 4).padding(.horizontal, 2)
+                }
+                ForEach(groups.filter { group == "all" || group == $0.id }) { item in
+                    let channels = catalog.channels.filter { item.range.contains($0.index) && matches($0) }
                     if !channels.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(group.title).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).padding(.leading, 6)
-                            VStack(spacing: 0) {
-                                ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
-                                    NavigationLink {
-                                        LeuchteChannelView(app: app, account: account, module: module, catalog: catalog, channel: channel)
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Text(verbatim: "\(channel.index)")
-                                                .font(.subheadline.monospacedDigit().weight(.bold)).foregroundStyle(theme.amber)
-                                                .frame(width: 34, height: 34)
-                                                .background(theme.amber.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(verbatim: channel.hint).font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
-                                                Text(verbatim: channel.name).font(.caption).foregroundStyle(theme.muted)
-                                            }
-                                            Spacer(minLength: 6)
-                                            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
-                                        }
-                                        .padding(.horizontal, 14).padding(.vertical, 11)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    if index < channels.count - 1 {
-                                        Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 60)
-                                    }
-                                }
+                        CodingSectionTitle(title: item.label, color: color(item.id), count: channels.count)
+                        ForEach(channels) { channel in
+                            NavigationLink {
+                                LeuchteChannelView(app: app, account: account, module: module, catalog: catalog, channel: channel)
+                            } label: {
+                                channelCard(channel, tint: color(item.id), symbol: symbol(item.id))
                             }
-                            .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+                            .buttonStyle(PressScale())
                         }
                     }
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 28)
         }
         .background(theme.background.ignoresSafeArea())
         .searchable(text: $query, prompt: "Kanal ara")
         .navigationTitle("Leuchte editörü")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .animation(.easeOut(duration: 0.2), value: group)
+    }
+
+    private func channelCard(_ channel: LeuchteCatalog.Channel, tint: Color, symbol: String) -> some View {
+        HStack(spacing: 14) {
+            ZStack(alignment: .bottomTrailing) {
+                Text(verbatim: "\(channel.index)")
+                    .font(.title3.weight(.heavy).monospacedDigit()).foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(LinearGradient(colors: [tint.opacity(0.75), tint], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .shadow(color: tint.opacity(0.35), radius: 6, y: 3)
+                Image(systemName: symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(tint)
+                    .frame(width: 20, height: 20).background(theme.panel, in: Circle())
+                    .offset(x: 5, y: 5)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: channel.hint).font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                    .multilineTextAlignment(.leading).lineLimit(2)
+                Text(verbatim: channel.name).font(.caption.monospaced()).foregroundStyle(theme.muted).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(.caption.weight(.heavy)).foregroundStyle(tint)
+                .frame(width: 28, height: 28).background(tint.opacity(0.12), in: Circle())
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liftedCard(radius: 18)
+        .contentShape(Rectangle())
     }
 }
 
@@ -169,7 +203,7 @@ struct LeuchteChannelView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 headerCard
                 if !block.isEmpty {
                     if let type = field("type") { typeCard(type) }
@@ -212,59 +246,53 @@ struct LeuchteChannelView: View {
 
     // MARK: cards
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
+    private func card<Content: View>(highlight: Color? = nil, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+            .liftedCard(radius: 22, highlight: highlight)
     }
 
     private var headerCard: some View {
-        card {
-            HStack(alignment: .center, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(LinearGradient(colors: [theme.amber.opacity(0.85), theme.amber], startPoint: .top, endPoint: .bottom))
-                    Text(verbatim: "\(channel.index)").font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(.white)
+        CodingHero(tint: theme.amber, badge: "\(channel.index)", eyebrow: "Leuchte \(channel.index)",
+                   title: channel.hint, subtitle: channel.name) {
+            VStack(alignment: .leading, spacing: 10) {
+                if reading {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text("Kanal araçtan okunuyor…").font(.caption.weight(.semibold))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.white.opacity(0.18), in: Capsule())
+                } else if let problem {
+                    Text(verbatim: problem).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Button { Task { await read() } } label: {
+                        Label("Tekrar oku", systemImage: "arrow.clockwise").font(.caption.weight(.bold))
+                            .foregroundStyle(theme.amber)
+                            .padding(.horizontal, 12).padding(.vertical, 7).background(.white, in: Capsule())
+                    }
+                    .buttonStyle(PressScale())
+                } else if block.isEmpty {
+                    GlassChip(symbol: "antenna.radiowaves.left.and.right.slash", text: String(localized: "Araca bağlanınca okunur"))
+                } else {
+                    HStack(spacing: 8) {
+                        let used = pairs.filter { pair in pair.functions.compactMap(field).contains { value($0) != 0 } }.count
+                        GlassChip(symbol: "switch.2", text: String(format: String(localized: "%lld/4 fonksiyon çifti"), used))
+                        if catalog.writable {
+                            GlassChip(symbol: "engine.combustion", text: String(localized: "Rölantide yazılabilir"))
+                        } else {
+                            GlassChip(symbol: "lock.fill", text: String(localized: "Yalnız görüntüleme"))
+                        }
+                    }
                 }
-                .frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: channel.hint).font(.headline)
-                    Text(verbatim: channel.name).font(.caption).foregroundStyle(theme.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            if reading {
-                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Kanal araçtan okunuyor…").font(.subheadline).foregroundStyle(theme.muted) }
-                    .padding(.horizontal, 16).padding(.bottom, 14)
-            } else if let problem {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: problem).font(.caption).foregroundStyle(theme.amber)
-                    Button("Tekrar oku") { Task { await read() } }.font(.subheadline.weight(.semibold))
-                }
-                .padding(.horizontal, 16).padding(.bottom, 14)
-            } else if block.isEmpty {
-                Text("Araca bağlanınca kanalın mevcut ayarları burada görünür.").font(.caption).foregroundStyle(theme.muted)
-                    .padding(.horizontal, 16).padding(.bottom, 14)
-            } else if catalog.writable {
-                HStack(spacing: 6) {
-                    Image(systemName: "engine.combustion").font(.caption2.weight(.bold))
-                    Text("Motor çalışırken de yazılabilir · araç hareketsiz olmalı").font(.caption2.weight(.medium))
-                }
-                .foregroundStyle(theme.muted)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(theme.raised.opacity(0.7), in: Capsule())
-                .padding(.horizontal, 16).padding(.bottom, 14)
             }
         }
     }
 
     private func typeCard(_ type: LeuchteCatalog.Field) -> some View {
-        card {
-            sectionTitle(Text("Lamba"), symbol: "lightbulb.fill", color: theme.amber)
+        card(highlight: isChanged(type) ? theme.amber : nil) {
+            cardTitle(Text("Lamba"), symbol: "lightbulb.fill", color: theme.amber, detail: nil)
             choiceRow(type, title: String(localized: "Lamba tipi"))
-                .padding(.bottom, 6)
         }
     }
 
@@ -279,60 +307,88 @@ struct LeuchteChannelView: View {
         let active = fns.contains { value($0) != 0 }
         let changed = pairFields(pair).contains(where: isChanged)
         let open = active || changed || opened.contains(pair.id)
-        return card {
+        let tint = active ? theme.accent : theme.muted
+        return card(highlight: changed ? theme.amber : nil) {
             Button {
                 guard !active && !changed else { return }
                 withAnimation(.easeOut(duration: 0.2)) {
                     if opened.contains(pair.id) { opened.remove(pair.id) } else { opened.insert(pair.id) }
                 }
             } label: {
-                HStack {
-                    sectionTitle(Text(verbatim: String(format: String(localized: "Fonksiyon %@"), pair.letters)), symbol: "switch.2", color: active ? theme.accent : theme.muted)
-                    Spacer()
-                    if changed {
-                        changedBadge.padding(.top, 14)
-                    } else if !active {
-                        Text("Kullanılmıyor").font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
-                            .padding(.horizontal, 8).padding(.vertical, 3).background(theme.raised, in: Capsule())
-                            .padding(.top, 14)
+                HStack(spacing: 12) {
+                    Text(verbatim: pair.letters.replacingOccurrences(of: " ", with: ""))
+                        .font(.subheadline.weight(.heavy)).foregroundStyle(active ? .white : theme.muted)
+                        .frame(width: 46, height: 40)
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            } else {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.raised)
+                            }
+                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: String(format: String(localized: "Fonksiyon %@"), pair.letters))
+                            .font(.subheadline.weight(.bold)).foregroundStyle(theme.text)
+                        Text(verbatim: active ? pairSummary(pair) : String(localized: "Kullanılmıyor"))
+                            .font(.caption).foregroundStyle(tint).lineLimit(1)
                     }
+                    Spacer(minLength: 6)
+                    if changed { changedBadge }
                     if !active && !changed {
-                        Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
-                            .rotationEffect(.degrees(open ? 180 : 0)).padding(.top, 14)
+                        Image(systemName: "chevron.down").font(.caption.weight(.heavy)).foregroundStyle(theme.muted)
+                            .frame(width: 28, height: 28).background(theme.raised, in: Circle())
+                            .rotationEffect(.degrees(open ? 180 : 0))
                     }
-                    Spacer().frame(width: 16)
                 }
-                .padding(.bottom, open ? 0 : 10)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if open {
                 ForEach(Array(fns.enumerated()), id: \.element.key) { index, fn in
                     choiceRow(fn, title: String(format: String(localized: "Fonksiyon %@"), String(pair.letters.split(separator: "/")[index]).trimmingCharacters(in: .whitespaces)))
-                    divider
                 }
-                if let dim = field(pair.dim) { dimRow(dim); divider }
+                if let dim = field(pair.dim) { dimRow(dim) }
                 if let dir = field(pair.direction), inlineEditable(dir) { directionRow(dir) }
-                Spacer().frame(height: 6)
             }
         }
     }
 
-    private var divider: some View {
-        Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 16)
+    /// "%60 · Kısa far" — brightness and the functions in use, for a pair's header line.
+    private func pairSummary(_ pair: Pair) -> String {
+        var parts: [String] = []
+        if let dim = field(pair.dim) { parts.append(display(dim, value(dim))) }
+        for fn in pair.functions.compactMap(field) where value(fn) != 0 { parts.append(shortTitle(fn, label: label(fn, value(fn)))) }
+        return parts.joined(separator: " · ")
     }
 
-    private func sectionTitle(_ title: Text, symbol: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).font(.caption.weight(.bold)).foregroundStyle(color)
-            title.font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
+    private func shortTitle(_ field: LeuchteCatalog.Field, label: String) -> String {
+        label.components(separatedBy: " (").first ?? label
+    }
+
+    private func cardTitle(_ title: Text, symbol: String, color: Color, detail: String?) -> some View {
+        HStack(spacing: 10) {
+            IconTile(symbol: symbol, color: color, size: 34)
+            title.font(.subheadline.weight(.bold)).foregroundStyle(theme.text)
+            Spacer()
+            if let detail { Text(verbatim: detail).font(.caption).foregroundStyle(theme.muted) }
         }
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
     }
 
     private var changedBadge: some View {
-        Text("Değişti").font(.caption2.weight(.bold)).foregroundStyle(.white)
-            .padding(.horizontal, 7).padding(.vertical, 3).background(theme.amber, in: Capsule())
+        Label("Değişti", systemImage: "pencil").font(.caption2.weight(.bold)).foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 4).background(theme.amber, in: Capsule())
+    }
+
+    /// Background of an editable tile: amber when it holds a pending change.
+    private func tile<Content: View>(_ changed: Bool, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(changed ? theme.amber.opacity(0.1) : theme.raised.opacity(0.55),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(changed ? theme.amber.opacity(0.55) : .clear, lineWidth: 1).allowsHitTesting(false))
     }
 
     /// The value of a field in plain words: a list label, a brightness percentage or a direction.
@@ -367,69 +423,93 @@ struct LeuchteChannelView: View {
     /// A list field (type / function): its current label, tapping opens a searchable picker.
     private func choiceRow(_ field: LeuchteCatalog.Field, title: String) -> some View {
         Button { if editable { choosing = field } } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: title).font(.caption).foregroundStyle(theme.muted)
-                        if isChanged(field) { changedBadge }
+            tile(isChanged(field)) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: title).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                            if isChanged(field) { changedBadge }
+                        }
+                        Text(verbatim: label(field, value(field)))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(value(field) == 0 && field.kind == "function" ? theme.muted : theme.text)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                        diffLine(field)
                     }
-                    Text(verbatim: label(field, value(field)))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(value(field) == 0 && field.kind == "function" ? theme.muted : theme.text)
-                        .lineLimit(2).multilineTextAlignment(.leading)
-                    diffLine(field)
+                    Spacer(minLength: 8)
+                    if editable {
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold)).foregroundStyle(theme.accent)
+                            .frame(width: 28, height: 28).background(theme.accent.opacity(0.12), in: Circle())
+                    }
                 }
-                Spacer(minLength: 8)
-                if editable { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(theme.muted) }
             }
-            .padding(.horizontal, 16).padding(.vertical, 11)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .background(isChanged(field) ? theme.amber.opacity(0.07) : .clear)
+        .buttonStyle(PressScale())
     }
 
     private func dimRow(_ field: LeuchteCatalog.Field) -> some View {
         let ceiling = max(field.max ?? 100, 1)
         let percent = Int((Double(value(field)) / Double(ceiling) * 100).rounded())
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Parlaklık").font(.caption).foregroundStyle(theme.muted)
-                if isChanged(field) { changedBadge }
-                Spacer()
-                Text(verbatim: "%\(percent)").font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(isChanged(field) ? theme.amber : theme.text)
+        return tile(isChanged(field)) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "sun.max.fill").font(.caption.weight(.bold)).foregroundStyle(theme.amber)
+                    Text("Parlaklık").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                    if isChanged(field) { changedBadge }
+                    Spacer()
+                    Text(verbatim: "%\(percent)").font(.system(.title2, design: .rounded).weight(.bold).monospacedDigit())
+                        .foregroundStyle(isChanged(field) ? theme.amber : theme.text)
+                        .contentTransition(.numericText())
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "sun.min").font(.caption).foregroundStyle(theme.muted)
+                    Slider(value: Binding(get: { Double(min(value(field), ceiling)) }, set: { values[field.key] = Int($0.rounded()) }),
+                           in: 0...Double(ceiling), step: 1)
+                        .tint(theme.amber)
+                        .disabled(!editable)
+                    Image(systemName: "sun.max").font(.caption).foregroundStyle(theme.muted)
+                }
+                diffLine(field)
             }
-            Slider(value: Binding(get: { Double(min(value(field), ceiling)) }, set: { values[field.key] = Int($0.rounded()) }),
-                   in: 0...Double(ceiling), step: 1)
-                .tint(theme.amber)
-                .disabled(!editable)
-            diffLine(field)
         }
-        .padding(.horizontal, 16).padding(.vertical, 11)
-        .background(isChanged(field) ? theme.amber.opacity(0.07) : .clear)
     }
 
     private func directionRow(_ field: LeuchteCatalog.Field) -> some View {
         let options = catalog.options(for: field)
-        return VStack(alignment: .leading, spacing: 6) {
-          HStack(spacing: 6) {
-            Text("Karartma yönü").font(.caption).foregroundStyle(theme.muted)
-            if isChanged(field) { changedBadge }
-            Spacer(minLength: 12)
-            Picker(selection: Binding(get: { value(field) }, set: { values[field.key] = $0 })) {
-                ForEach(options, id: \.value) { option in
-                    Text(verbatim: shortDirection(option)).tag(Int(option.value, radix: 16) ?? -1)
+        return tile(isChanged(field)) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.arrow.down").font(.caption.weight(.bold)).foregroundStyle(theme.accent)
+                    Text("Karartma yönü").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                    if isChanged(field) { changedBadge }
                 }
-            } label: { EmptyView() }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 190)
-            .disabled(!editable)
-          }
-          diffLine(field)
+                HStack(spacing: 4) {
+                    ForEach(options, id: \.value) { option in
+                        let code = Int(option.value, radix: 16) ?? -1
+                        let selected = value(field) == code
+                        Button { withAnimation(.easeOut(duration: 0.15)) { values[field.key] = code } } label: {
+                            Text(verbatim: shortDirection(option)).font(.subheadline.weight(.semibold))
+                                .foregroundStyle(selected ? .white : theme.text)
+                                .frame(maxWidth: .infinity).padding(.vertical, 9)
+                                .background {
+                                    if selected {
+                                        Capsule().fill(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .leading, endPoint: .trailing))
+                                    }
+                                }
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!editable)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(3)
+                .background(theme.panel, in: Capsule())
+                .overlay(Capsule().strokeBorder(theme.border, lineWidth: 0.75))
+                diffLine(field)
+            }
         }
-        .padding(.horizontal, 16).padding(.vertical, 9)
-        .background(isChanged(field) ? theme.amber.opacity(0.07) : .clear)
     }
 
     private func shortDirection(_ option: CodingOption) -> String {
@@ -441,13 +521,15 @@ struct LeuchteChannelView: View {
     private var loginCard: some View {
         card {
             Button { withAnimation(.easeOut(duration: 0.2)) { showLogin.toggle() } } label: {
-                HStack {
-                    Label("Gelişmiş", systemImage: "gearshape").font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                HStack(spacing: 10) {
+                    IconTile(symbol: "gearshape.fill", color: theme.muted, size: 34)
+                    Text("Gelişmiş").font(.subheadline.weight(.bold)).foregroundStyle(theme.text)
                     Spacer()
-                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                    Image(systemName: "chevron.down").font(.caption.weight(.heavy)).foregroundStyle(theme.muted)
+                        .frame(width: 28, height: 28).background(theme.raised, in: Circle())
                         .rotationEffect(.degrees(showLogin ? 180 : 0))
                 }
-                .padding(16).contentShape(Rectangle())
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if showLogin {
@@ -459,23 +541,24 @@ struct LeuchteChannelView: View {
                         .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                         .font(.subheadline.monospacedDigit()).frame(maxWidth: 120)
                 }
-                .padding(.horizontal, 16).padding(.bottom, 16)
+                .padding(12)
+                .background(theme.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
     }
 
     // MARK: write bar + progress
 
-    /// Always visible above the home indicator: the pending changes and the write button.
+    /// Always visible above the home indicator: a floating bar with the pending changes and the write button.
     private var writeBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if let result, changes.isEmpty {
                 Label(result.text, systemImage: result.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .font(.footnote.weight(.medium)).foregroundStyle(result.ok ? theme.green : theme.amber)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showSummary && !changes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(changes, id: \.field.key) { change in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(verbatim: shortTitle(change.field)).font(.caption.weight(.semibold)).foregroundStyle(theme.text)
@@ -486,54 +569,46 @@ struct LeuchteChannelView: View {
                         }
                         .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    Text(verbatim: "Leuchte \(channel.index) · \(channel.hint)").font(.caption2).foregroundStyle(theme.muted)
                 }
                 .padding(12)
-                .background(theme.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(theme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(spacing: 10) {
                 if changes.isEmpty {
-                    Text("Bir değeri değiştir, sonra yaz").font(.footnote).foregroundStyle(theme.muted)
+                    Label("Bir değeri değiştir, sonra yaz", systemImage: "hand.tap.fill").font(.footnote).foregroundStyle(theme.muted)
                     Spacer()
                 } else {
                     Button { withAnimation(.easeOut(duration: 0.2)) { showSummary.toggle() } } label: {
-                        HStack(spacing: 4) {
-                            Text(String(format: String(localized: "%lld değişiklik"), changes.count)).font(.footnote.weight(.semibold))
+                        HStack(spacing: 5) {
+                            Text(verbatim: "\(changes.count)").font(.subheadline.weight(.heavy).monospacedDigit())
+                                .foregroundStyle(.white).frame(width: 24, height: 24).background(theme.amber, in: Circle())
                             Image(systemName: "chevron.up").font(.caption2.weight(.bold)).rotationEffect(.degrees(showSummary ? 180 : 0))
                         }
                         .foregroundStyle(theme.amber)
-                        .padding(.horizontal, 12).frame(height: 46)
-                        .background(theme.amber.opacity(0.12), in: Capsule())
+                        .padding(.horizontal, 10).frame(height: 50)
+                        .background(theme.amber.opacity(0.14), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScale())
                     .accessibilityLabel(Text("Değişiklik özeti"))
                     Button { withAnimation { values = [:] } } label: {
-                        Image(systemName: "arrow.uturn.backward").font(.body.weight(.semibold))
-                            .frame(width: 46, height: 46)
+                        Image(systemName: "arrow.uturn.backward").font(.body.weight(.semibold)).foregroundStyle(theme.text)
+                            .frame(width: 50, height: 50)
                             .background(theme.raised, in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScale())
                     .accessibilityLabel(Text("Değişiklikleri geri al"))
                 }
                 Button { Task { await write() } } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.down.on.square.fill")
-                        Text("Yaz")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: changes.isEmpty ? nil : .infinity)
-                    .padding(.horizontal, 18).frame(height: 46)
-                    .background(changes.isEmpty ? theme.muted.opacity(0.45) : theme.accent, in: Capsule())
+                    GradientCapsuleLabel(title: "Yaz", symbol: "square.and.arrow.down.on.square.fill",
+                                         enabled: !(working || changes.isEmpty || (module.login != nil && loginValue == nil)), height: 50)
+                        .frame(maxWidth: changes.isEmpty ? 130 : .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScale())
                 .disabled(working || changes.isEmpty || (module.login != nil && loginValue == nil))
             }
         }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
-        .background(.bar)
-        .overlay(alignment: .top) { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5) }
+        .floatingActionBar()
     }
 
     private var progressOverlay: some View {

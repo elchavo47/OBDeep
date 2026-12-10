@@ -42,13 +42,42 @@ struct ModuleFeaturesView: View {
     @State private var preparing = true
     private var theme: Palette { Palette(night: scheme == .dark) }
 
-    private var visibleFeatures: [CodingFeature] {
+    private enum FeatureFilter: Hashable { case all, writable, match, category(String) }
+    @State private var filter = FeatureFilter.all
+
+    private var searched: [CodingFeature] {
         features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }
     }
 
+    private var visibleFeatures: [CodingFeature] {
+        searched.filter { feature in
+            switch filter {
+            case .all: return true
+            case .writable: return feature.writable
+            case .match: return feature.fit == "match"
+            case .category(let id): return feature.category == id
+            }
+        }
+    }
+
+    /// Categories of the loaded settings, in the order they first appear (the server's order).
+    private struct CategoryItem: Identifiable { let id: String; let category: CodingCategory }
+    private var presentCategories: [CategoryItem] {
+        var seen = Set<String>()
+        var out: [CategoryItem] = []
+        for feature in features {
+            guard let id = feature.category, let category = categories[id], seen.insert(id).inserted else { continue }
+            out.append(CategoryItem(id: id, category: category))
+        }
+        return out
+    }
+
+    private var system: ModuleSystem { ModuleName(module.name).system }
+    private var tint: Color { system.color(theme) }
+
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 headerCard
                 if preparing {
                     skeletonCard
@@ -60,40 +89,42 @@ struct ModuleFeaturesView: View {
                             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                             .background(theme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    if !features.isEmpty { filterBar }
+                    CodingSectionTitle(title: String(localized: "Ayarlar"), color: tint, count: visibleFeatures.count)
                     if !visibleFeatures.isEmpty {
-                        VStack(spacing: 0) {
-                            ForEach(Array(visibleFeatures.enumerated()), id: \.element.id) { index, feature in
-                                featureRow(feature)
-                                if index < visibleFeatures.count - 1 {
-                                    Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 16)
-                                }
-                            }
+                        ForEach(visibleFeatures) { feature in featureRow(feature) }
+                    } else {
+                        VStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 34)).foregroundStyle(theme.muted)
+                            Text(query.isEmpty ? "Bu filtrede ayar yok." : "Aramana uyan özellik yok.")
+                                .font(.subheadline).foregroundStyle(theme.muted)
                         }
-                        .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
-                    } else if !query.isEmpty {
-                        Text("Aramana uyan özellik yok.").font(.subheadline).foregroundStyle(theme.muted).padding(.top, 8)
+                        .frame(maxWidth: .infinity).padding(.vertical, 28)
+                        .liftedCard()
                     }
                     if page + 1 < pages || loading {
                         Button { Task { await load(page + 1) } } label: {
                             HStack(spacing: 8) {
-                                if loading { ProgressView().controlSize(.small) }
+                                if loading { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.down.circle.fill") }
                                 Text(loading ? "Yükleniyor…" : "Daha fazla yükle").font(.subheadline.weight(.semibold))
                             }
-                            .frame(maxWidth: .infinity).padding(.vertical, 12)
-                            .background(theme.raised, in: Capsule())
+                            .foregroundStyle(theme.accent)
+                            .frame(maxWidth: .infinity).padding(.vertical, 13)
+                            .background(theme.accent.opacity(0.1), in: Capsule())
+                            .overlay(Capsule().strokeBorder(theme.accent.opacity(0.3), lineWidth: 1))
                         }
-                        .buttonStyle(.plain).disabled(loading)
+                        .buttonStyle(PressScale()).disabled(loading)
                     }
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 28)
         }
         .background(theme.background.ignoresSafeArea())
         .searchable(text: $query, prompt: "Özellik ara")
         .navigationTitle(Text(verbatim: ModuleName(module.name).title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .animation(.easeOut(duration: 0.2), value: filter)
         .task {
             guard features.isEmpty else { preparing = false; return }
             // Page 0 carries the CAN addresses + login the identity read needs. With a known identity the server
@@ -113,6 +144,7 @@ struct ModuleFeaturesView: View {
             // Opened from a search hit: open that feature's sheet, loading further pages until it is in hand (big
             // modules page their features, so the hit is often past page 0). Consistent: a tapped hit always opens.
             if let fid = autoOpenFeatureId {
+                filter = .all
                 await openSearchTarget(fid)
             }
         }
@@ -121,133 +153,184 @@ struct ModuleFeaturesView: View {
         }
     }
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
-    }
-
-    /// The module and which variant of it is in the car (with it the server lists the matching settings first).
+    /// The module as a coloured hero: its system, plain name, technical name, and which variant of it is in the car
+    /// (with it the server lists the matching settings first).
     private var headerCard: some View {
         let plain = ModuleName(module.name)
-        return card {
-            HStack(spacing: 14) {
-                IconTile(symbol: plain.system.symbol, color: plain.system.color(theme), size: 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: plain.title).font(.headline).foregroundStyle(theme.text)
-                    Text(verbatim: module.name.replacingOccurrences(of: "_", with: " ")).font(.caption).foregroundStyle(theme.muted)
+        let writable = features.filter(\.writable).count
+        return CodingHero(tint: tint, symbol: system.symbol, eyebrow: String(localized: "Kodlama modülü"),
+                          title: plain.title, subtitle: module.name.replacingOccurrences(of: "_", with: " ")) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    if identifying || (preparing && app.connected) {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small).tint(.white)
+                            Text("Modül hazırlanıyor…").font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.white.opacity(0.18), in: Capsule())
+                    } else if let part = identity?.part {
+                        GlassChip(symbol: "checkmark.seal.fill", text: part + (identity?.dataset.map { " · " + $0 } ?? ""))
+                    } else {
+                        GlassChip(symbol: app.connected ? "questionmark.circle" : "antenna.radiowaves.left.and.right.slash",
+                                  text: app.connected ? String(localized: "Sürüm okunamadı") : String(localized: "Araç bağlı değil"))
+                    }
+                    if !preparing && !features.isEmpty {
+                        GlassChip(symbol: "slider.horizontal.3",
+                                  text: String(format: String(localized: "%lld yazılabilir"), writable) + (page + 1 < pages ? "+" : ""))
+                    }
                 }
-                Spacer(minLength: 0)
+                Text(identity?.part != nil ? "Aracındaki modül sürümüne uyan ayarlar en üstte."
+                     : (app.connected ? "Modül sürümü okunamadı; ayarların hepsi gösteriliyor."
+                        : "Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır."))
+                    .font(.caption).opacity(0.85).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16)
-            HStack(spacing: 8) {
-                if identifying || (preparing && app.connected) {
-                    ProgressView().controlSize(.small)
-                    Text("Modül hazırlanıyor…").font(.caption).foregroundStyle(theme.muted)
-                } else if let part = identity?.part {
-                    Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(theme.green)
-                    Text(verbatim: part + (identity?.dataset.map { " · " + $0 } ?? "")).font(.caption.monospaced().weight(.semibold))
-                    Text("· sana uygun ayarlar üstte").font(.caption).foregroundStyle(theme.muted)
-                } else {
-                    Image(systemName: "info.circle").font(.caption).foregroundStyle(theme.muted)
-                    Text(app.connected ? "Modül sürümü okunamadı; ayarların hepsi gösteriliyor." : "Araca bağlanınca uygulama modül sürümünü okur ve aracına uygun ayarları ayırır.")
-                        .font(.caption).foregroundStyle(theme.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16).padding(.bottom, 14)
         }
     }
 
-    private var skeletonCard: some View {
-        card {
-            ForEach(0..<5, id: \.self) { index in
-                VStack(alignment: .leading, spacing: 8) {
-                    RoundedRectangle(cornerRadius: 5).fill(theme.raised).frame(width: index % 2 == 0 ? 210 : 160, height: 13)
-                    RoundedRectangle(cornerRadius: 4).fill(theme.raised.opacity(0.7)).frame(height: 10)
-                    RoundedRectangle(cornerRadius: 4).fill(theme.raised.opacity(0.7)).frame(width: 120, height: 10)
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                FilterChip(title: String(localized: "Tümü"), count: searched.count, selected: filter == .all) { filter = .all }
+                FilterChip(title: String(localized: "Yazılabilir"), symbol: "pencil", count: searched.filter(\.writable).count,
+                           selected: filter == .writable) { filter = .writable }
+                let matches = searched.filter { $0.fit == "match" }.count
+                if matches > 0 {
+                    FilterChip(title: String(localized: "Aracına uygun"), symbol: "checkmark.seal.fill", count: matches,
+                               selected: filter == .match) { filter = .match }
                 }
-                .padding(16)
-                if index < 4 { Rectangle().fill(theme.border.opacity(0.5)).frame(height: 0.5).padding(.leading, 16) }
+                ForEach(presentCategories) { item in
+                    FilterChip(title: item.category.label, symbol: Self.symbol(item.category.icon),
+                               selected: filter == .category(item.id)) { filter = .category(item.id) }
+                }
+            }
+            .padding(.vertical, 4).padding(.horizontal, 2)
+        }
+    }
+
+    /// An SF Symbol name from the server, or nil when this iOS does not have it.
+    private static func symbol(_ name: String?) -> String? {
+        guard let name, !name.isEmpty, UIImage(systemName: name) != nil else { return nil }
+        return name
+    }
+
+    private var skeletonCard: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<5, id: \.self) { index in
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.raised).frame(width: 42, height: 42)
+                    VStack(alignment: .leading, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 5).fill(theme.raised).frame(width: index % 2 == 0 ? 200 : 150, height: 13)
+                        RoundedRectangle(cornerRadius: 4).fill(theme.raised.opacity(0.7)).frame(height: 10)
+                        RoundedRectangle(cornerRadius: 4).fill(theme.raised.opacity(0.7)).frame(width: 110, height: 10)
+                    }
+                }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .liftedCard(radius: 18)
             }
         }
         .redacted(reason: .placeholder)
         .accessibilityLabel(Text("Modül hazırlanıyor…"))
     }
 
-    /// Leuchte editor and full module backup, when the server offers them for this module.
+    /// Leuchte editor and full module backup, when the server offers them for this module: big gradient tiles.
     private var toolsCard: some View {
-        card {
+        HStack(spacing: 12) {
             if let leuchte {
                 NavigationLink {
                     LeuchteEditorView(app: app, account: account, module: resolved ?? module, catalog: leuchte)
                 } label: {
-                    toolRow("lightbulb.fill", theme.amber, title: "Leuchte editörü",
-                            detail: String(localized: "Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34)."))
+                    toolTile("lightbulb.max.fill", [theme.amber, theme.red.opacity(0.9)], title: "Leuchte editörü",
+                             detail: String(localized: "Far, stop, sinyal ve iç aydınlatma kanalları"))
                 }
-                .buttonStyle(.plain)
-                if backupList != nil { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 66) }
+                .buttonStyle(PressScale())
             }
             if let backupList {
                 NavigationLink {
                     ModuleBackupView(app: app, account: account, module: resolved ?? module, list: backupList, names: blockNames)
                 } label: {
-                    toolRow("externaldrive.fill", theme.accent, title: "Tam modül yedeği",
-                            detail: String(format: String(localized: "Modülün %lld ayar bloğunu yedekle, karşılaştır, geri yükle."), backupList.dids.count))
+                    toolTile("externaldrive.fill.badge.timemachine", [theme.accent, theme.violet], title: "Tam modül yedeği",
+                             detail: String(format: String(localized: "%lld ayar bloğu: yedekle, karşılaştır, geri yükle"), backupList.dids.count))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScale())
             }
         }
     }
 
-    private func toolRow(_ symbol: String, _ color: Color, title: LocalizedStringKey, detail: String) -> some View {
-        HStack(spacing: 12) {
-            IconTile(symbol: symbol, color: color, size: 38)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
-                Text(verbatim: detail).font(.caption).foregroundStyle(theme.muted).multilineTextAlignment(.leading)
+    private func toolTile(_ symbol: String, _ colors: [Color], title: LocalizedStringKey, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: symbol).font(.title3.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.caption.weight(.heavy))
+                    .frame(width: 26, height: 26).background(.white.opacity(0.2), in: Circle())
             }
             Spacer(minLength: 6)
-            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+            Text(title).font(.subheadline.weight(.bold)).multilineTextAlignment(.leading)
+            Text(verbatim: detail).font(.caption2).opacity(0.85).lineLimit(3).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .foregroundStyle(.white)
         .padding(14)
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .background { CodingHeroBackground(tint: colors[0], second: colors[1]) }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: colors[0].opacity(0.3), radius: 12, y: 6)
     }
 
-    /// Every feature opens its sheet; a read-only one opens it read-only (the car's value, no write).
+    /// Every feature is a card and opens its sheet; a read-only one opens it read-only (the car's value, no write).
+    /// The stripe on the left is the setting's fit to the car's module variant.
     private func featureRow(_ feature: CodingFeature) -> some View {
-        Button { editing = feature } label: {
+        let fitColor = theme.fitColor(feature.fit)
+        let iconColor = feature.writable ? tint : theme.muted
+        let icon = Self.symbol(feature.category.flatMap { categories[$0]?.icon }) ?? (feature.writable ? "slider.horizontal.3" : "eye")
+        return Button { editing = feature } label: {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(iconColor)
+                    .frame(width: 42, height: 42)
+                    .background(iconColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: feature.label).font(.subheadline.weight(.semibold))
                         .foregroundStyle(feature.writable ? theme.text : theme.muted)
-                        .multilineTextAlignment(.leading)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if let detail = feature.detail, !detail.isEmpty {
-                        Text(verbatim: detail).font(.caption).foregroundStyle(theme.muted).lineLimit(3).multilineTextAlignment(.leading)
+                        Text(verbatim: detail).font(.caption).foregroundStyle(theme.muted).lineLimit(2).multilineTextAlignment(.leading)
                     }
                     HStack(spacing: 6) {
-                        FitBadge(fit: feature.fit)
+                        HStack(spacing: 4) {
+                            Image(systemName: CodingFit.symbol(feature.fit)).font(.caption2.weight(.bold))
+                            Text(verbatim: CodingFit.text(feature.fit)).font(.caption2.weight(.bold))
+                        }
+                        .foregroundStyle(fitColor)
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(fitColor.opacity(0.12), in: Capsule())
                         if let category = feature.category, let label = categories[category]?.label {
                             Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
+                                .padding(.horizontal, 7).padding(.vertical, 3).background(theme.raised, in: Capsule())
+                                .lineLimit(1)
+                        }
+                        if !feature.writable {
+                            Label("Salt okunur", systemImage: "lock.fill").font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
+                                .lineLimit(1)
                         }
                     }
                 }
-                Spacer(minLength: 8)
-                if feature.writable {
-                    Image(systemName: "slider.horizontal.3").font(.body.weight(.semibold)).foregroundStyle(theme.accent)
-                        .frame(width: 34, height: 34).background(theme.accent.opacity(0.1), in: Circle())
-                } else {
-                    VStack(spacing: 3) {
-                        Image(systemName: "eye").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
-                        Text("Salt okunur").font(.caption2).foregroundStyle(theme.muted)
-                    }
-                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.heavy))
+                    .foregroundStyle(feature.writable ? theme.accent : theme.muted)
+                    .frame(width: 28, height: 28)
+                    .background((feature.writable ? theme.accent : theme.muted).opacity(0.12), in: Circle())
             }
-            .padding(.horizontal, 16).padding(.vertical, 13)
+            .padding(14).padding(.leading, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                Capsule().fill(fitColor).frame(width: 4).padding(.vertical, 18).padding(.leading, 6)
+            }
+            .liftedCard(radius: 18)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
     }
 
     /// Open a feature that was reached from global search: load pages until it is found, then present its sheet. A
@@ -356,8 +439,7 @@ struct FeatureWriteSheet: View {
         VStack(alignment: .leading, spacing: 12, content: content)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+            .liftedCard(radius: 22)
     }
 
     var body: some View {
@@ -392,30 +474,17 @@ struct FeatureWriteSheet: View {
         }
     }
 
-    /// The setting's header: a coloured hero with the module's system colour, its icon, name, fit and description.
+    /// The setting's header: a coloured hero in the module's system colour, its name, description, fit and category.
     private var headerHero: some View {
         let plain = ModuleName(module.name)
-        let tint = plain.system.color(theme)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: plain.system.symbol).font(.subheadline.weight(.bold))
-                    .frame(width: 32, height: 32).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                Text(verbatim: plain.title).font(.caption.weight(.bold)).textCase(.uppercase).opacity(0.85)
-                Spacer()
-                FitBadge(fit: feature.fit)
-                    .padding(2).background(.white, in: Capsule())
-            }
-            Text(verbatim: feature.label).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-            if let detail = feature.detail, !detail.isEmpty {
-                Text(verbatim: detail).font(.subheadline).opacity(0.85).fixedSize(horizontal: false, vertical: true)
+        return CodingHero(tint: plain.system.color(theme), symbol: feature.writable ? plain.system.symbol : "eye.fill",
+                          eyebrow: plain.title, title: feature.label, subtitle: feature.detail) {
+            HStack(spacing: 8) {
+                GlassChip(symbol: CodingFit.symbol(feature.fit), text: CodingFit.text(feature.fit))
+                GlassChip(symbol: feature.writable ? "pencil" : "lock.fill",
+                          text: feature.writable ? String(localized: "Yazılabilir") : String(localized: "Salt okunur"))
             }
         }
-        .foregroundStyle(.white)
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [tint, tint.opacity(0.75), theme.violet.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: tint.opacity(0.25), radius: 14, y: 6)
     }
 
     @ViewBuilder private var phaseContent: some View {
@@ -431,9 +500,17 @@ struct FeatureWriteSheet: View {
         case .ready where !feature.writable:
             // Read-only: the same sheet from every entry (module list or search) — the car's value, no write.
             sheetCard {
-                Text("Şu an").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
-                Text(verbatim: currentText).font(.title2.weight(.bold)).foregroundStyle(theme.text)
+                HStack(spacing: 14) {
+                    Image(systemName: "car.side.fill").font(.title2).foregroundStyle(theme.accent)
+                        .frame(width: 54, height: 54).background(theme.accent.opacity(0.12), in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Araçtaki değer").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                        Text(verbatim: currentText).font(.title2.weight(.bold)).foregroundStyle(theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Label("Bu ayar yalnız görüntülenebilir.", systemImage: "lock.fill").font(.footnote).foregroundStyle(theme.muted)
+                    .padding(.horizontal, 10).padding(.vertical, 6).background(theme.raised, in: Capsule())
             }
         case .ready:
             compareCard
@@ -490,26 +567,35 @@ struct FeatureWriteSheet: View {
 
     /// Big "Şu an → Yeni" card: the car's value and the chosen one, updating live as the controls change.
     private var compareCard: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Şu an").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+        let changed = !choice.isEmpty && newLabel != currentText
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Araçta", systemImage: "car.side.fill").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
                 Text(verbatim: currentText).font(.title3.weight(.bold)).foregroundStyle(theme.text)
                     .lineLimit(2).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(theme.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Image(systemName: "arrow.right").font(.headline.weight(.bold)).foregroundStyle(theme.accent)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Yeni").font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
-                Text(verbatim: newLabel).font(.title3.weight(.bold)).foregroundStyle(theme.accent)
-                    .lineLimit(2).minimumScaleFactor(0.7)
+            .padding(16)
+            ZStack {
+                Circle().fill(LinearGradient(colors: changed ? [theme.accent, theme.violet] : [theme.raised, theme.raised],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "arrow.right").font(.subheadline.weight(.heavy)).foregroundStyle(changed ? .white : theme.muted)
+            }
+            .frame(width: 34, height: 34)
+            .shadow(color: changed ? theme.accent.opacity(0.35) : .clear, radius: 6, y: 2)
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Yeni", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
+                Text(verbatim: newLabel).font(.title3.weight(.bold)).foregroundStyle(changed ? theme.accent : theme.text)
+                    .lineLimit(2).minimumScaleFactor(0.7).contentTransition(.opacity)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.accent.opacity(0.35), lineWidth: 1))
+            .padding(16)
+            .background(changed ? theme.accent.opacity(0.08) : .clear)
         }
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .liftedCard(radius: 22, highlight: changed ? theme.accent : nil)
+        .animation(.easeOut(duration: 0.18), value: changed)
     }
 
     @ViewBuilder private var valueControls: some View {
@@ -534,7 +620,12 @@ struct FeatureWriteSheet: View {
         } else if options.isEmpty {
             Text("Bu özellik için seçenek yok.").font(.subheadline).foregroundStyle(theme.muted)
         } else {
-            Text("Yeni değer").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+            HStack {
+                Text("Yeni değeri seç").font(.subheadline.weight(.bold)).foregroundStyle(theme.text)
+                Spacer()
+                Text(verbatim: "\(options.count)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(theme.muted)
+                    .padding(.horizontal, 7).padding(.vertical, 2).background(theme.raised, in: Capsule())
+            }
             VStack(spacing: 8) {
                 ForEach(options, id: \.value) { option in optionRow(option) }
             }
@@ -560,22 +651,29 @@ struct FeatureWriteSheet: View {
             withAnimation(.easeOut(duration: 0.15)) { choice = option.value }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(selected ? theme.accent : theme.muted.opacity(0.6))
+                ZStack {
+                    Circle().strokeBorder(selected ? Color.clear : theme.muted.opacity(0.45), lineWidth: 2)
+                    if selected {
+                        Circle().fill(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 24, height: 24)
                 Text(verbatim: option.label ?? option.value).font(.subheadline.weight(selected ? .semibold : .regular))
                     .foregroundStyle(theme.text).multilineTextAlignment(.leading)
                 Spacer(minLength: 6)
                 if isCurrent {
-                    Text("Araçtaki").font(.caption2.weight(.bold)).foregroundStyle(theme.muted)
-                        .padding(.horizontal, 7).padding(.vertical, 3).background(theme.raised, in: Capsule())
+                    Label("Araçtaki", systemImage: "car.side.fill").font(.caption2.weight(.bold)).foregroundStyle(theme.green)
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(theme.green.opacity(0.12), in: Capsule())
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(selected ? theme.accent.opacity(0.1) : theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? theme.accent.opacity(0.5) : .clear, lineWidth: 1))
+            .padding(.horizontal, 14).padding(.vertical, 13)
+            .background(selected ? theme.accent.opacity(0.1) : theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(selected ? theme.accent.opacity(0.6) : theme.border.opacity(0.5), lineWidth: selected ? 1.5 : 0.5))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
     }
 
     /// "Gelişmiş": the module login code, prefilled from the server. Opened by hand or after a refused access.
@@ -610,32 +708,32 @@ struct FeatureWriteSheet: View {
         }
     }
 
-    /// Always visible at the bottom while choosing: the write button and the backup promise.
+    /// Always visible at the bottom while choosing: a floating bar with the write button and the backup promise.
     private var writeBar: some View {
         VStack(spacing: 8) {
             Button { Task { await write() } } label: {
-                Label("Araca yaz", systemImage: "square.and.arrow.down.on.square.fill")
-                    .font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).frame(height: 52)
-                    .background((choice.isEmpty || !loginValid) ? theme.muted.opacity(0.45) : theme.accent, in: Capsule())
+                GradientCapsuleLabel(title: "Araca yaz", symbol: "square.and.arrow.down.on.square.fill",
+                                     enabled: !(choice.isEmpty || !loginValid))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScale())
             .disabled(choice.isEmpty || !loginValid)
-            Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "arrow.uturn.backward")
-                .font(.caption2).foregroundStyle(theme.muted)
+            Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "lock.shield.fill")
+                .font(.caption2).foregroundStyle(theme.muted).multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
-        .background(.bar)
-        .overlay(alignment: .top) { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5) }
+        .floatingActionBar()
     }
 
     private func resultCard(_ text: String, icon: String, tint: Color) -> some View {
         sheetCard {
-            VStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 46)).foregroundStyle(tint)
-                Text(verbatim: text).multilineTextAlignment(.center).font(.callout).foregroundStyle(theme.text)
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(tint.opacity(0.12)).frame(width: 96, height: 96)
+                    Circle().fill(tint.opacity(0.2)).frame(width: 68, height: 68)
+                    Image(systemName: icon).font(.system(size: 34, weight: .semibold)).foregroundStyle(tint)
+                }
+                Text(verbatim: text).multilineTextAlignment(.center).font(.callout.weight(.medium)).foregroundStyle(theme.text)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 8)
+            .frame(maxWidth: .infinity).padding(.vertical, 10)
         }
     }
 

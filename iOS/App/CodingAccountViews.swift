@@ -315,17 +315,44 @@ struct AuthCard: View {
 
     var body: some View {
         let theme = Palette(night: scheme == .dark)
+        VStack(alignment: .leading, spacing: 0) {
+            banner
+            form(theme)
+        }
+        .background(theme.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(theme.border, lineWidth: 1).allowsHitTesting(false))
+        .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.08), radius: 14, y: 5)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: mode)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: account.error)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: account.notice)
+        .onChange(of: account.registrationOpen) { open in if !open { mode = .login } }
+    }
+
+    /// Artwork header: the phone, adapter and car picture with the sign-in / sign-up title over its dark side.
+    private var banner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: mode == .login ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
+                .font(.system(size: 22, weight: .semibold))
+                .frame(width: 46, height: 46)
+                .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
+            Spacer(minLength: 8)
+            Text(LocalizedStringKey(mode == .login ? "Hesabına giriş yap" : "Hesap oluştur")).font(.title2.weight(.bold))
+            Text(LocalizedStringKey(mode == .login ? "Kodlama için hesabınla devam et." : "Birkaç saniyede ücretsiz hesabını aç."))
+                .font(.subheadline).opacity(0.85)
+                .frame(maxWidth: 230, alignment: .leading)
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
+        .background { HeroArtwork(name: "AuthHero", anchor: .center, shade: 0.82) }
+        .clipped()
+    }
+
+    private func form(_ theme: Palette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if let notice = account.notice { noticeView(notice, theme) }
-
-            HStack(spacing: 12) {
-                IconTile(symbol: mode == .login ? "person.crop.circle.fill" : "person.crop.circle.badge.plus", color: theme.accent, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(mode == .login ? "Hesabına giriş yap" : "Hesap oluştur")).font(.headline)
-                    Text(LocalizedStringKey(mode == .login ? "Kodlama için hesabınla devam et." : "Birkaç saniyede ücretsiz hesabını aç."))
-                        .font(.subheadline).foregroundStyle(theme.muted)
-                }
-            }
 
             if account.registrationOpen { modePicker(theme) }
 
@@ -398,17 +425,15 @@ struct AuthCard: View {
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
-                .background(theme.hero, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .background(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .shadow(color: theme.accent.opacity(canSubmit ? 0.35 : 0), radius: 10, y: 4)
                 .opacity(canSubmit || account.busy ? 1 : 0.5)
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit)
         }
-        .panel(18)
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: mode)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: account.error)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: account.notice)
-        .onChange(of: account.registrationOpen) { open in if !open { mode = .login } }
+        .padding(18)
     }
 
     private func submit() {
