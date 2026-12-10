@@ -254,8 +254,10 @@ struct CodingModulePage: Decodable {
     let login: String?
     /// Light channel editor (MQB BCM); only on the first page of a module it applies to.
     let leuchte: LeuchteCatalog?
+    /// Full module backup list (VAG); only on the first page.
+    let backup: ModuleBackupList?
 
-    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features, address, response, writable, login, leuchte }
+    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features, address, response, writable, login, leuchte, backup }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -270,6 +272,7 @@ struct CodingModulePage: Decodable {
         writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
         login = try? c.decodeIfPresent(String.self, forKey: .login)
         leuchte = try? c.decodeIfPresent(LeuchteCatalog.self, forKey: .leuchte)
+        backup = try? c.decodeIfPresent(ModuleBackupList.self, forKey: .backup)
     }
 
     /// The module (with CAN addresses + login) this page describes, for handing to the write sheet.
@@ -291,6 +294,13 @@ struct AccountDevice: Decodable, Equatable, Identifiable {
     let last_seen: Int
     let current: Bool
     var id: String { "\(created_at)-\(name)" }
+}
+
+/// The data identifiers a full module backup saves, and whether changed blocks may be put back (false for safety-critical
+/// or admin-locked modules: those are backed up for reference only).
+struct ModuleBackupList: Decodable, Hashable {
+    let dids: [String]
+    let restorable: Bool
 }
 
 /// The light channel ("Leuchte") editor of an MQB central electronics module: 35 channels (one data block each),

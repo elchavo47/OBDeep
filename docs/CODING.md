@@ -135,3 +135,19 @@ other bytes (the write patches one byte at its index).
 - Turning `leuchte_editor` off stops new writes; a restore of an earlier Leuchte write still resolves.
 - App: `LeuchteEditor.swift` (channel list → channel view that reads the block once and shows every field) opens the
   usual `FeatureWriteSheet`, which for Leuchte fields names the current value and starts on it (never on "off").
+
+## Full module backup (VAG)
+
+The server keeps per platform family (MQB, MLBevo, PQ26, PQ26 2020) and logical address the list of DIDs worth saving
+(`data/module_backups.json`, server-side only, never in this repository) and sends it with the first page of
+`/coding/module` as `backup: {dids, restorable}`.
+
+- App (`ModuleBackup.swift`): reads every listed DID in one coding session and stores a dated snapshot on the device
+  (Application Support/ModuleBackups/<VIN>/<module>/). A snapshot is that moment, not a factory state; the first one of
+  a module on a car is marked `first` and needs an explicit confirmation to delete. Snapshots can be shared.
+- Compare reads the same DIDs again and lists the blocks that differ. Restore takes a fresh "before restore" snapshot
+  first, then puts back each differing block (same length, never F1xx identification records) as the server feature
+  `backup:<DID>` through the normal prepare → write → result path (preconditions with the engine off, signed command,
+  server-side before/after copy, read-back verification). Safety-critical or locked modules are backup/compare only.
+- The pre-OBDeep original of anything written with OBDeep stays in `coding_originals` on the server, independent of
+  these snapshots.

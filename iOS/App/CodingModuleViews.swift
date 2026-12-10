@@ -23,6 +23,8 @@ struct ModuleFeaturesView: View {
     @State private var resolved: CodingModule?
     /// Light channel editor, when the server offers it for this module (MQB central electronics).
     @State private var leuchte: LeuchteCatalog?
+    /// Full module backup list, when the server has one for this module (VAG MQB / MLBevo / PQ26).
+    @State private var backupList: ModuleBackupList?
 
     var body: some View {
         List {
@@ -37,6 +39,22 @@ struct ModuleFeaturesView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Leuchte editörü").font(.subheadline.weight(.semibold))
                                 Text("Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34).")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            if let backupList, query.isEmpty {
+                Section {
+                    NavigationLink {
+                        ModuleBackupView(app: app, account: account, module: resolved ?? module, list: backupList)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "externaldrive.fill").font(.title3).foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Tam modül yedeği").font(.subheadline.weight(.semibold))
+                                Text(String(format: String(localized: "Modülün %lld ayar bloğunu yedekle, karşılaştır, geri yükle."), backupList.dids.count))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -146,6 +164,7 @@ struct ModuleFeaturesView: View {
             if next == 0 {
                 resolved = result.moduleInfo(features: module.features) // carries CAN + login for the write sheet
                 leuchte = result.leuchte
+                backupList = result.backup
             }
             features.append(contentsOf: result.features)
             categories.merge(result.categories) { current, _ in current }

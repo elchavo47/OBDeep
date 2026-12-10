@@ -21,6 +21,8 @@ iOS/App/            SwiftUI app. Biggest: CodingAPI.swift, Adapter.swift (BLE/Wi
                     re-syncs /status + /account on tab open, foreground and a timer
   LeuchteEditor.swift MQB BCM light channel editor (Leuchte 0–34), opened from ModuleFeaturesView when /coding/module
                     sends a `leuchte` catalogue; writes go through FeatureWriteSheet (docs/CODING.md)
+  ModuleBackup.swift full VAG module backup: dated device-side snapshots of the server's DID list, compare, restore
+                    differing blocks via server feature backup:<DID> (docs/CODING.md)
   DTCCatalog.swift  offline DTC texts: VAGFaults.json (VAG numbers) + DTCPack.bin (encrypted per-make/generic pack,
                     built by scripts/build_dtc_pack.py; key from CI secret OBDEEP_DTC_KEY via scripts/write_dtc_key.py
                     into DTCPackKey.swift, which stays EMPTY in git)
