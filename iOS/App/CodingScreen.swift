@@ -98,7 +98,8 @@ struct CodingScreen: View {
                     } else if generation == nil {
                         vehicleNeeded
                     } else {
-                        statusStrip
+                        // The header pill already says "ECU bağlı"; the strip only shows when there is no car link.
+                        if !app.connected { statusStrip }
                         moduleSection
                     }
                 } else {
@@ -111,37 +112,37 @@ struct CodingScreen: View {
 
     // MARK: hero
 
+    /// Compact header: the car photo backdrop, the selected car's brand badge, the title and two chips. Kept short so
+    /// the search and the module list start high on the first screen.
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "cpu")
-                    .font(.system(size: 26, weight: .semibold))
-                    .frame(width: 54, height: 54)
-                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Gizli özellikler").font(.title3.bold())
-                    Text("Aracına özel özellikleri keşfet, güvenle aç ya da kapat.")
-                        .font(.subheadline).opacity(0.85)
-                        .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 14) {
+            BrandBadge(make: app.vehicle?.brand ?? "", size: 50)
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Gizli özellikler").font(.title3.bold())
+                HStack(spacing: 6) {
+                    chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.catalogName ?? $0.title) } ?? Text("Araç seçilmedi"))
+                    if !modules.isEmpty {
+                        chip(symbol: "square.stack.3d.up.fill", text: Text("\(modules.count) modül"))
+                            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
                 }
+                .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85), value: modules.count)
             }
-            HStack(spacing: 8) {
-                chip(symbol: "car.side.fill", text: app.vehicle.map { Text(verbatim: $0.catalogName ?? $0.title) } ?? Text("Araç seçilmedi"))
-                if !modules.isEmpty {
-                    chip(symbol: "square.stack.3d.up.fill", text: Text("\(modules.count) modül"))
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
-            }
-            .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.85), value: modules.count)
+            Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.hero, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            Circle().fill(.white.opacity(0.07)).frame(width: 140, height: 140).offset(x: 40, y: -50).allowsHitTesting(false)
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+        .background {
+            ZStack {
+                Image("CodingHero").resizable().scaledToFill()
+                // Darker on the left, where the text sits; the car stays visible on the right.
+                LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
+            }
+            .accessibilityHidden(true)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: connection + summary strip
@@ -290,10 +291,25 @@ struct CodingScreen: View {
                 }
             }
             if unfinishedWrite {
-                Label("Yarım kalan bir yazma var. Ayarlar → Yedekler'den geri al.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(theme.amber)
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(theme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                NavigationLink {
+                    CodingBackupsView(app: app, account: account)
+                        .onDisappear { unfinishedWrite = CodingJournalStore.load() != nil }
+                } label: {
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "exclamationmark.triangle.fill", color: theme.amber, size: 38)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Yarım işlemi kurtar").font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                            Text("Bir kodlama yarıda kaldı. Dokun, blokları yazmadan önceki haline döndür.")
+                                .font(.caption).foregroundStyle(theme.muted).multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.amber)
+                    }
+                    .padding(12)
+                    .background(theme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.amber.opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
             if let problem {
                 HStack(alignment: .top, spacing: 10) {

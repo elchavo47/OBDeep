@@ -108,6 +108,7 @@ struct LeuchteChannelView: View {
     /// Unused pairs the user opened by hand (pairs in use or with changes are always open).
     @State private var opened: Set<String> = []
     @State private var showSummary = false
+    @State private var showLogin = false
     @State private var loginCode = ""
     @State private var working = false
     @State private var steps: [FeatureWriteSheet.ProgressStep] = []
@@ -436,17 +437,30 @@ struct LeuchteChannelView: View {
         return text.components(separatedBy: " (").first ?? text
     }
 
+    /// Login code prefilled from the server, folded away under "Gelişmiş" (opened by hand or after a refused access).
     private var loginCard: some View {
         card {
-            HStack(spacing: 10) {
-                Image(systemName: "key.fill").foregroundStyle(theme.accent)
-                Text("Login kodu").font(.subheadline)
-                Spacer()
-                TextField("Login kodu", text: $loginCode)
-                    .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                    .font(.subheadline.monospacedDigit()).frame(maxWidth: 120)
+            Button { withAnimation(.easeOut(duration: 0.2)) { showLogin.toggle() } } label: {
+                HStack {
+                    Label("Gelişmiş", systemImage: "gearshape").font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                        .rotationEffect(.degrees(showLogin ? 180 : 0))
+                }
+                .padding(16).contentShape(Rectangle())
             }
-            .padding(16)
+            .buttonStyle(.plain)
+            if showLogin {
+                HStack(spacing: 10) {
+                    Image(systemName: "key.fill").foregroundStyle(theme.accent)
+                    Text("Login kodu").font(.subheadline)
+                    Spacer()
+                    TextField("Login kodu", text: $loginCode)
+                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                        .font(.subheadline.monospacedDigit()).frame(maxWidth: 120)
+                }
+                .padding(.horizontal, 16).padding(.bottom, 16)
+            }
         }
     }
 
@@ -609,6 +623,7 @@ struct LeuchteChannelView: View {
             }
         } catch {
             if let operation { _ = try? await account.confirmWrite(operation: operation, observed: nil) }
+            if error is Session.CodingAccessError { showLogin = true }
             result = (false, error.localizedDescription)
         }
     }

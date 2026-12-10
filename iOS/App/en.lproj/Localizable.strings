@@ -685,3 +685,14 @@
 "Yaz" = "Write";
 "· sana uygun ayarlar üstte" = "· settings for your car first";
 "Yükleniyor…" = "Loading…";
+"Bir kodlama yarıda kaldı. Dokun, blokları yazmadan önceki haline döndür." = "A coding write was left unfinished. Tap to put the blocks back as they were.";
+"Gelişmiş" = "Advanced";
+"Test öncesi değeri geri yükle" = "Restore the value from before";
+"Yarım işlemi kurtar" = "Recover the unfinished write";
+"Yazmadan önce telefona kaydedilen değer geri yazılır ve araçtan yeniden okunarak doğrulanır." = "The value saved on the phone before writing is written back and verified by reading it from the car.";
+"Bağlandı" = "Connected";
+"Bağlanamadı" = "Could not connect";
+"Protokol %@" = "Protocol %@";
+"%@ · adaptör hazırlanıyor, araç aranıyor" = "%@ · preparing the adapter, looking for the car";
+"Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol." = "Could not connect. Make sure the adapter is plugged in and on.";
+"Emülatör modu" = "Emulator mode";

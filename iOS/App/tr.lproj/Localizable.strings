@@ -685,3 +685,14 @@
 "Yaz" = "Yaz";
 "· sana uygun ayarlar üstte" = "· sana uygun ayarlar üstte";
 "Yükleniyor…" = "Yükleniyor…";
+"Bir kodlama yarıda kaldı. Dokun, blokları yazmadan önceki haline döndür." = "Bir kodlama yarıda kaldı. Dokun, blokları yazmadan önceki haline döndür.";
+"Gelişmiş" = "Gelişmiş";
+"Test öncesi değeri geri yükle" = "Test öncesi değeri geri yükle";
+"Yarım işlemi kurtar" = "Yarım işlemi kurtar";
+"Yazmadan önce telefona kaydedilen değer geri yazılır ve araçtan yeniden okunarak doğrulanır." = "Yazmadan önce telefona kaydedilen değer geri yazılır ve araçtan yeniden okunarak doğrulanır.";
+"Bağlandı" = "Bağlandı";
+"Bağlanamadı" = "Bağlanamadı";
+"Protokol %@" = "Protokol %@";
+"%@ · adaptör hazırlanıyor, araç aranıyor" = "%@ · adaptör hazırlanıyor, araç aranıyor";
+"Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol." = "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol.";
+"Emülatör modu" = "Emülatör modu";

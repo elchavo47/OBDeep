@@ -86,7 +86,13 @@ struct SettingsScreen: View {
                 HStack(spacing: 12) {
                     Button { app.activate(vehicle.id) } label: {
                         HStack(spacing: 12) {
-                            IconTile(symbol: vehicle.favorite ? "star.fill" : "car.fill", color: active ? theme.accent : theme.muted, size: 36)
+                            BrandBadge(make: vehicle.brand, size: 40)
+                                .overlay(alignment: .topTrailing) {
+                                    if vehicle.favorite {
+                                        Image(systemName: "star.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                            .padding(3).background(theme.amber, in: Circle()).offset(x: 5, y: -5)
+                                    }
+                                }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: vehicle.title).fontWeight(.semibold)
                                 Text(verbatim: vehicle.subtitle).font(.caption).foregroundStyle(theme.muted)

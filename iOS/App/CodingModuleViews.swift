@@ -348,136 +348,43 @@ struct FeatureWriteSheet: View {
         return list
     }
 
+    /// The login code is filled in from the server and hidden; it shows under "Gelişmiş", or by itself when the
+    /// module refused the security access.
+    @State private var showLogin = false
+
+    private func sheetCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12, content: content)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: feature.label).font(.title3.weight(.semibold))
+            ScrollView {
+                VStack(spacing: 14) {
+                    sheetCard {
+                        Text(verbatim: feature.label).font(.title3.weight(.bold)).foregroundStyle(theme.text)
                         if let detail = feature.detail, !detail.isEmpty {
-                            Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary)
+                            Text(verbatim: detail).font(.subheadline).foregroundStyle(theme.muted)
                         }
-                        FitBadge(fit: feature.fit)
-                    }
-                    .padding(.vertical, 4)
-                }
-                switch phase {
-                case .reading:
-                    statusRow("Araçtan mevcut değer okunuyor…", spinning: true)
-                case .ready where !feature.writable:
-                    // Read-only: the same sheet from every entry (module list or search) — the car's value, no write.
-                    Section {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Şu an").font(.caption).foregroundStyle(.secondary)
-                            Text(verbatim: currentText).font(.headline)
-                        }.padding(.vertical, 2)
-                    } header: { Text("Değer") } footer: {
-                        Label("Bu ayar yalnız görüntülenebilir.", systemImage: "lock.fill").font(.caption)
-                    }
-                case .ready:
-                    Section {
-                        valueCompareRow
-                        if isNumeric {
-                            Stepper(value: $numericValue, in: 0...max(numericMax, 0)) {
-                                HStack {
-                                    Text("Değer")
-                                    Spacer()
-                                    Text(verbatim: "\(numericValue)").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(.tint)
-                                    Text(verbatim: "/ \(numericMax)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                }
-                            }
-                            .disabled(!feature.writable)
-                            .onChange(of: numericValue) { choice = numericHex($0) }
-                            if feature.isLeuchte, numericMax > 0 {
-                                Slider(value: Binding(get: { Double(numericValue) }, set: { numericValue = Int($0.rounded()) }),
-                                       in: 0...Double(numericMax), step: 1)
-                                    .disabled(!feature.writable)
-                            }
-                        } else if options.isEmpty {
-                            Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
-                        } else if options.count <= 3 {
-                            Picker("", selection: $choice) {
-                                ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
-                            }.pickerStyle(.segmented).labelsHidden()
-                        } else {
-                            Picker("Yeni", selection: $choice) {
-                                ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
-                            }.pickerStyle(.menu)
-                        }
-                    } header: { Text("Değer") }
-                    if needsLogin {
-                        Section {
-                            HStack(spacing: 10) {
-                                Image(systemName: "key.fill").foregroundStyle(.tint)
-                                TextField("Login kodu", text: $loginCode)
-                                    .keyboardType(.numberPad)
-                                    .font(.body.monospacedDigit())
-                                    .onChange(of: loginCode) { value in
-                                        let digits = String(value.filter(\.isNumber).prefix(6))
-                                        if digits != value { loginCode = digits }
-                                    }
-                            }
-                        } header: { Text("Login kodu") } footer: {
-                            Text("Modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir.")
+                        HStack(spacing: 8) {
+                            FitBadge(fit: feature.fit)
+                            Text(verbatim: ModuleName(module.name).title).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
                         }
                     }
-                    Section {
-                        Button { Task { await write() } } label: {
-                            Label("Araca yaz", systemImage: "square.and.arrow.down.on.square.fill")
-                                .fontWeight(.semibold).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(choice.isEmpty || !loginValid || !feature.writable)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if !feature.writable {
-                                Label("Bu ayar salt okunur — yalnızca görüntüleniyor.", systemImage: "lock.fill")
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "arrow.uturn.backward")
-                                if feature.fit == "unknown" || feature.fit == nil {
-                                    Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al.", systemImage: "exclamationmark.triangle.fill")
-                                        .foregroundStyle(.orange)
-                                }
-                            }
-                        }.font(.caption)
-                    }
-                    if localBackup != nil {
-                        Section {
-                            Button(role: .destructive) { Task { await restore() } } label: {
-                                Label("Telefondaki yedeği geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
-                                    .fontWeight(.semibold).frame(maxWidth: .infinity)
-                            }
-                            .disabled(!loginValid)
-                        } footer: {
-                            Text("Bu VIN, ECU ve DID için yazmadan önce telefona kaydedilen ham değer geri yazılır ve araçtan yeniden okunarak doğrulanır.")
-                        }
-                    }
-                case .working:
-                    codingProgress
-                case .done:
-                    resultRow(message ?? "Yazıldı ve doğrulandı.", icon: "checkmark.seal.fill", tint: .green)
-                    if lastOperation != nil || localBackup != nil {
-                        Section { Button("Eski değere geri dön") { Task { await restore() } } }
-                    }
-                case .failed:
-                    resultRow(message ?? "İşlem başarısız.", icon: "exclamationmark.triangle.fill", tint: .orange)
-                    Section {
-                        if localBackup != nil {
-                            Button(role: .destructive) { Task { await restore() } } label: {
-                                Label("Test öncesi değeri geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        Button { Task { await start() } } label: {
-                            Label("Tekrar dene", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
-                        }.buttonStyle(.bordered).controlSize(.large)
+                    phaseContent
+                    if let logStart {
+                        VStack(spacing: 0) { CodingLogSection(adapter: app.adapter, from: logStart) { showLog = true } }
+                            .padding(.horizontal, 4)
                     }
                 }
-                if let logStart {
-                    CodingLogSection(adapter: app.adapter, from: logStart) { showLog = true }
-                }
+                .padding(16)
+            }
+            .background(theme.background.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                if case .ready = phase, feature.writable { writeBar }
             }
             .navigationTitle("Kodlama")
             .navigationBarTitleDisplayMode(.inline)
@@ -495,22 +402,191 @@ struct FeatureWriteSheet: View {
         }
     }
 
-    /// A premium "now → new" comparison: the current setting on the left, the selected new one on the right, updating
-    /// live as the picker changes.
-    private var valueCompareRow: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Şu an").font(.caption).foregroundStyle(.secondary)
-                Text(verbatim: currentText).font(.headline)
+    @ViewBuilder private var phaseContent: some View {
+        switch phase {
+        case .reading:
+            sheetCard {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Araçtan mevcut değer okunuyor…").font(.subheadline).foregroundStyle(theme.muted)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
-            Spacer(minLength: 12)
-            Image(systemName: "arrow.right").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary)
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("Yeni").font(.caption).foregroundStyle(.secondary)
-                Text(verbatim: newLabel).font(.headline).foregroundStyle(.tint)
+        case .ready where !feature.writable:
+            // Read-only: the same sheet from every entry (module list or search) — the car's value, no write.
+            sheetCard {
+                Text("Şu an").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                Text(verbatim: currentText).font(.title2.weight(.bold)).foregroundStyle(theme.text)
+                Label("Bu ayar yalnız görüntülenebilir.", systemImage: "lock.fill").font(.footnote).foregroundStyle(theme.muted)
             }
-        }.padding(.vertical, 2)
+        case .ready:
+            compareCard
+            sheetCard { valueControls }
+            if feature.fit == "unknown" || feature.fit == nil {
+                Label("Bu ayar senin modül sürümünde doğrulanmadı. Yazdıktan sonra aracı kontrol et; gerekirse geri al.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(theme.amber)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.amber.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            if localBackup != nil {
+                sheetCard {
+                    Button(role: .destructive) { Task { await restore() } } label: {
+                        Label("Telefondaki yedeği geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
+                            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                    }
+                    .disabled(!loginValid)
+                    Text("Yazmadan önce telefona kaydedilen değer geri yazılır ve araçtan yeniden okunarak doğrulanır.")
+                        .font(.caption).foregroundStyle(theme.muted)
+                }
+            }
+            if needsLogin { advancedCard }
+        case .working:
+            CodingProgressCard(subtitle: feature.label, steps: steps, progressStep: progressStep, inList: false)
+        case .done:
+            resultCard(message ?? String(localized: "Yazıldı ve doğrulandı."), icon: "checkmark.seal.fill", tint: theme.green)
+            if lastOperation != nil || localBackup != nil {
+                Button { Task { await restore() } } label: {
+                    Label("Eski değere geri dön", systemImage: "arrow.uturn.backward")
+                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(theme.raised, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        case .failed:
+            resultCard(message ?? String(localized: "İşlem başarısız."), icon: "exclamationmark.triangle.fill", tint: theme.amber)
+            if localBackup != nil {
+                Button(role: .destructive) { Task { await restore() } } label: {
+                    Label("Test öncesi değeri geri yükle", systemImage: "arrow.uturn.backward.circle.fill")
+                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(theme.red.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            if needsLogin && showLogin { advancedCard }
+            Button { Task { await start() } } label: {
+                Label("Tekrar dene", systemImage: "arrow.clockwise")
+                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .background(theme.raised, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Big "Şu an → Yeni" card: the car's value and the chosen one, updating live as the controls change.
+    private var compareCard: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Şu an").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                Text(verbatim: currentText).font(.title3.weight(.bold)).foregroundStyle(theme.text)
+                    .lineLimit(2).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(theme.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Image(systemName: "arrow.right").font(.headline.weight(.bold)).foregroundStyle(theme.accent)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Yeni").font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
+                Text(verbatim: newLabel).font(.title3.weight(.bold)).foregroundStyle(theme.accent)
+                    .lineLimit(2).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.accent.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder private var valueControls: some View {
+        if isNumeric {
+            Stepper(value: $numericValue, in: 0...max(numericMax, 0)) {
+                HStack {
+                    Text("Değer").font(.subheadline)
+                    Spacer()
+                    Text(verbatim: "\(numericValue)").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(theme.accent)
+                    Text(verbatim: "/ \(numericMax)").font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
+                }
+            }
+            .onChange(of: numericValue) { choice = numericHex($0) }
+            if feature.isLeuchte, numericMax > 0 {
+                Slider(value: Binding(get: { Double(numericValue) }, set: { numericValue = Int($0.rounded()) }),
+                       in: 0...Double(numericMax), step: 1)
+            }
+        } else if options.isEmpty {
+            Text("Bu özellik için seçenek yok.").font(.subheadline).foregroundStyle(theme.muted)
+        } else if options.count <= 3 {
+            Picker("", selection: $choice) {
+                ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
+            }.pickerStyle(.segmented).labelsHidden()
+        } else {
+            HStack {
+                Text("Yeni değer").font(.subheadline)
+                Spacer()
+                Picker("Yeni", selection: $choice) {
+                    ForEach(options, id: \.value) { Text(verbatim: $0.label ?? $0.value).tag($0.value) }
+                }.pickerStyle(.menu)
+            }
+        }
+    }
+
+    /// "Gelişmiş": the module login code, prefilled from the server. Opened by hand or after a refused access.
+    private var advancedCard: some View {
+        sheetCard {
+            Button { withAnimation(.easeOut(duration: 0.2)) { showLogin.toggle() } } label: {
+                HStack {
+                    Label("Gelişmiş", systemImage: "gearshape").font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                        .rotationEffect(.degrees(showLogin ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showLogin {
+                HStack(spacing: 10) {
+                    Image(systemName: "key.fill").foregroundStyle(theme.accent)
+                    TextField("Login kodu", text: $loginCode)
+                        .keyboardType(.numberPad)
+                        .font(.body.monospacedDigit())
+                        .onChange(of: loginCode) { value in
+                            let digits = String(value.filter(\.isNumber).prefix(6))
+                            if digits != value { loginCode = digits }
+                        }
+                }
+                .padding(12)
+                .background(theme.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text("Modülün güvenlik erişimi bu kodla açılır. Bilinen kod hazır geldi; araç farklı bir kod istiyorsa değiştir.")
+                    .font(.caption).foregroundStyle(theme.muted)
+            }
+        }
+    }
+
+    /// Always visible at the bottom while choosing: the write button and the backup promise.
+    private var writeBar: some View {
+        VStack(spacing: 8) {
+            Button { Task { await write() } } label: {
+                Label("Araca yaz", systemImage: "square.and.arrow.down.on.square.fill")
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 52)
+                    .background((choice.isEmpty || !loginValid) ? theme.muted.opacity(0.45) : theme.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(choice.isEmpty || !loginValid)
+            Label("Yazmadan önce yedek alınır. Yazılamazsa ya da araç reddederse değer değişmez.", systemImage: "arrow.uturn.backward")
+                .font(.caption2).foregroundStyle(theme.muted)
+        }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .background(.bar)
+        .overlay(alignment: .top) { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 0.5) }
+    }
+
+    private func resultCard(_ text: String, icon: String, tint: Color) -> some View {
+        sheetCard {
+            VStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 46)).foregroundStyle(tint)
+                Text(verbatim: text).multilineTextAlignment(.center).font(.callout).foregroundStyle(theme.text)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 8)
+        }
     }
 
     private var newLabel: String {
@@ -519,28 +595,6 @@ struct FeatureWriteSheet: View {
         return options.first(where: { $0.value == choice })?.label ?? choice
     }
 
-    private func statusRow(_ text: LocalizedStringKey, spinning: Bool) -> some View {
-        Section {
-            HStack(spacing: 12) {
-                if spinning { ProgressView() }
-                Text(text).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 10)
-        }
-    }
-
-    private func resultRow(_ text: String, icon: String, tint: Color) -> some View {
-        Section {
-            VStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 46)).foregroundStyle(tint)
-                Text(verbatim: text).multilineTextAlignment(.center).font(.callout)
-            }.frame(maxWidth: .infinity).padding(.vertical, 10)
-        }
-    }
-
-    /// The write-in-progress view (shared with the Leuchte channel editor).
-    private var codingProgress: some View {
-        CodingProgressCard(subtitle: feature.label, steps: steps, progressStep: progressStep)
-    }
 
     /// The current setting in plain words (the matching option's label), never the raw data block — the hex stays in
     /// the coding log for anyone who wants it.
@@ -654,6 +708,7 @@ struct FeatureWriteSheet: View {
             // Report the outcome even on failure so the operation doesn't linger on the server as "prepared"
             // (shown as "Bekliyor"); an unreported result is exactly why every code looked pending.
             if let operationID { _ = try? await account.confirmWrite(operation: operationID, observed: nil) }
+            if error is Session.CodingAccessError { showLogin = true } // refused security access: show the login code
             fail(error.localizedDescription)
         }
     }

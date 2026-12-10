@@ -8,13 +8,18 @@ struct AdapterScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var accessories = AccessoryLink.available()
     @State private var advanced = false
+    /// The adapter the user just tapped: the sheet stays open and shows how that connection ends.
+    @State private var attempt: String?
+    @State private var failure: String?
+    @State private var succeeded = false
     var theme: Palette { Palette(night: scheme == .dark) }
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    status
+                    status.id("status")
                     bluetooth
                     if !accessories.isEmpty { accessory }
                     wifi
@@ -24,6 +29,8 @@ struct AdapterScreen: View {
                 }
                 .padding(18).frame(maxWidth: 700).frame(maxWidth: .infinity)
             }
+            .onChange(of: attempt) { if $0 != nil { withAnimation { proxy.scrollTo("status", anchor: .top) } } }
+            }
             .background(theme.background.ignoresSafeArea())
             .navigationTitle("OBD-II adaptörü")
             .navigationBarTitleDisplayMode(.inline)
@@ -32,29 +39,91 @@ struct AdapterScreen: View {
         .tint(theme.accent)
         .onAppear { adapter.scan() }
         .onDisappear { adapter.stopScan() }
+        .onChange(of: app.connected) { connected in
+            guard connected, attempt != nil else { return }
+            withAnimation { succeeded = true }
+            Task {
+                try? await Task.sleep(nanoseconds: 1_300_000_000)
+                dismiss()
+            }
+        }
+        .onChange(of: app.working) { working in
+            guard !working, attempt != nil else { return }
+            // An automatic retry drops `working` for a moment; only a settled stop is a failure.
+            Task {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !app.working, !app.connected, attempt != nil else { return }
+                withAnimation {
+                    failure = app.message ?? String(localized: "Bağlantı kurulamadı. Adaptörün takılı ve açık olduğundan emin ol.")
+                    attempt = nil
+                }
+                app.message = nil
+            }
+        }
     }
 
+    private var statusTitle: String {
+        if succeeded && app.connected { return String(localized: "Bağlandı") }
+        if app.emulated { return String(localized: "Emülatör modu") }
+        if app.connected { return String(localized: "Bağlı") }
+        if app.waitingForIgnition { return String(localized: "Araç cevap vermiyor") }
+        if app.working { return String(localized: "Bağlanıyor…") }
+        if failure != nil { return String(localized: "Bağlanamadı") }
+        return app.demo ? String(localized: "Demo modu") : String(localized: "Bağlı değil")
+    }
+
+    private var statusDetail: String {
+        if app.connected {
+            return app.protocolID.isEmpty ? app.adapterName : app.adapterName + " · " + String(format: String(localized: "Protokol %@"), app.protocolID)
+        }
+        if app.waitingForIgnition {
+            return String(localized: "Adaptör bağlı. Kontağın açık olduğundan emin ol; araç cevap verince bağlantı kendiliğinden tamamlanır.")
+        }
+        if app.working, let attempt { return String(format: String(localized: "%@ · adaptör hazırlanıyor, araç aranıyor"), attempt) }
+        if let failure { return failure }
+        return String(localized: "Aşağıdan bir adaptör seç")
+    }
+
+    /// Stays on screen through the whole attempt: connecting → connected (then the sheet closes) or the reason it failed.
     private var status: some View {
         HStack(spacing: 14) {
-            Image(systemName: app.connected ? "checkmark.seal.fill" : (app.waitingForIgnition ? "key.fill" : (app.working ? "hourglass" : "cable.connector.horizontal")))
-                .font(.system(size: 26, weight: .semibold))
-                .frame(width: 52, height: 52)
-                .background(.white.opacity(0.16), in: Circle())
+            ZStack {
+                Circle().fill(.white.opacity(0.16))
+                if app.working && !app.waitingForIgnition {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: app.connected ? "checkmark.seal.fill"
+                          : (app.waitingForIgnition ? "key.fill" : (failure != nil ? "exclamationmark.triangle.fill" : "cable.connector.horizontal")))
+                        .font(.system(size: 26, weight: .semibold))
+                }
+            }
+            .frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 3) {
-                Text(app.emulated ? "Emülatör modu" : (app.connected ? "Bağlı" : (app.waitingForIgnition ? "Araç cevap vermiyor" : (app.working ? "Bağlanıyor…" : (app.demo ? "Demo modu" : "Bağlı değil")))))
-                    .font(.title3.bold())
-                Text(app.connected ? app.adapterName : (app.waitingForIgnition ? String(localized: "Adaptör bağlı. Kontağın açık olduğundan emin ol; araç cevap verince bağlantı kendiliğinden tamamlanır.") : String(localized: "Aşağıdan bir adaptör seç")))
-                    .font(.subheadline).opacity(0.85).lineLimit(app.waitingForIgnition ? 4 : 1)
+                Text(verbatim: statusTitle).font(.title3.bold())
+                Text(verbatim: statusDetail).font(.subheadline).opacity(0.85).lineLimit(4)
             }
             Spacer()
-            if app.connected || app.working || app.demo {
-                Button(app.demo ? "Demodan çık" : "Kes", role: .destructive) { app.disconnect() }
+            if (app.connected && !succeeded) || app.working || app.demo {
+                Button(app.demo ? "Demodan çık" : "Kes", role: .destructive) { attempt = nil; app.disconnect() }
                     .buttonStyle(.borderedProminent).tint(.white.opacity(0.22))
             }
         }
         .foregroundStyle(.white)
         .padding(18)
-        .background(theme.hero, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(succeeded && app.connected ? AnyShapeStyle(theme.green.gradient)
+                      : failure != nil ? AnyShapeStyle(theme.red.gradient) : AnyShapeStyle(theme.hero))
+        )
+        .animation(.easeOut(duration: 0.25), value: statusTitle)
+    }
+
+    private func start(_ name: String, _ connect: () -> Void) {
+        failure = nil
+        succeeded = false
+        app.message = nil
+        attempt = name
+        connect()
     }
 
     private var bluetooth: some View {
@@ -71,7 +140,7 @@ struct AdapterScreen: View {
                 Text("Yakındaki adaptörler aranıyor…").font(.subheadline).foregroundStyle(theme.muted).padding(.vertical, 6)
             }
             ForEach(adapter.choices) { choice in
-                Button { app.connectBLE(choice); dismiss() } label: {
+                Button { start(choice.name) { app.connectBLE(choice) } } label: {
                     HStack(spacing: 12) {
                         IconTile(symbol: choice.obd ? "car.fill" : "dot.radiowaves.right", color: choice.obd ? theme.green : theme.accent, size: 34)
                         VStack(alignment: .leading, spacing: 2) {
@@ -110,7 +179,7 @@ struct AdapterScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "MFi Bluetooth Classic", symbol: "link", color: theme.violet)
             ForEach(accessories) { item in
-                Button { app.connectAccessory(item); dismiss() } label: {
+                Button { start(item.name) { app.connectAccessory(item) } } label: {
                     HStack {
                         Text(verbatim: item.name).font(.subheadline.weight(.semibold))
                         Spacer()
@@ -128,7 +197,7 @@ struct AdapterScreen: View {
                 FieldBox { TextField("IP adresi", text: $app.garage.preferences.host).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 FieldBox { TextField("Port", text: $app.garage.preferences.port).keyboardType(.numberPad) }.frame(width: 100)
             }
-            Button { app.connectTCP(); dismiss() } label: {
+            Button { start(app.garage.preferences.host) { app.connectTCP() } } label: {
                 Text("Wi-Fi ile bağlan").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 4)
             }.buttonStyle(.borderedProminent).disabled(app.working)
         }.panel()
