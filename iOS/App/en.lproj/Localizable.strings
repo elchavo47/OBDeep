@@ -505,7 +505,6 @@
 "Elektrikli tahrik motoru" = "Drive motor control";
 
 /* Leuchte one-shot channel write */
-"Kanalı tek seferde düzenle" = "Edit the channel in one go";
 "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır." = "Every field you change is sent to the car in a single write; a backup is taken first and the result is verified by reading it back.";
 "Değişti" = "Changed";
 "Yaz (%lld değişiklik)" = "Write (%lld changes)";
@@ -568,4 +567,5 @@
 "Doğrulama" = "Verification";
 "Değer araçtan onaylanıyor" = "Confirming the value from the car";
 "%lld değişiklik tek seferde gönderiliyor" = "Sending %lld changes in one write";
-"Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene." = "The channel changed after you started editing. Cancel and try again.";
+"Değişiklikleri geri al" = "Undo changes";
+"Kanal okunduktan sonra değişmiş. Değişiklikleri geri alıp yeniden dene." = "The channel changed after it was read. Undo your changes and try again.";

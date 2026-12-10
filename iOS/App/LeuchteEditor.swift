@@ -81,14 +81,16 @@ struct LeuchteChannelView: View {
     @State private var reading = false
     @State private var problem: String?
     @State private var editing: CodingFeature?
-    /// In-place edit of the whole channel: changed values per field key, written together in one step.
-    @State private var editMode = false
+    /// Changed values per field key, edited in place and written together in one step.
     @State private var values: [String: Int] = [:]
     @State private var loginCode = ""
     @State private var working = false
     @State private var steps: [FeatureWriteSheet.ProgressStep] = []
     @State private var progressStep = 0
     @State private var result: (ok: Bool, text: String)?
+
+    /// The channel is always editable in place once its block is read (and the server allows writes).
+    private var editMode: Bool { catalog.writable && !block.isEmpty }
 
     private struct FieldGroup: Identifiable {
         let id: String
@@ -147,10 +149,6 @@ struct LeuchteChannelView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Label("Motor çalışırken de yazılabilir; araç hareketsiz olmalı. Bazı kodlamalar yalnızca motor kapalıyken uygulanır.", systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary)
-                } else if !block.isEmpty, catalog.writable, !working {
-                    Button { startEditing() } label: {
-                        Label("Kanalı tek seferde düzenle", systemImage: "square.and.pencil")
-                    }
                 }
             }
             if working {
@@ -164,7 +162,7 @@ struct LeuchteChannelView: View {
             }
             ForEach(sections) { section in
                 let fields = section.keys.compactMap { key in catalog.fields.first(where: { $0.key == key }) }
-                if !fields.isEmpty, !(editMode && section.id == "raw") {
+                if !fields.isEmpty {
                     Section {
                         ForEach(fields) { field in
                             if editMode && inlineEditable(field) {
@@ -194,17 +192,22 @@ struct LeuchteChannelView: View {
                             .fontWeight(.semibold).frame(maxWidth: .infinity)
                     }
                     .disabled(working || changes.isEmpty || (module.login != nil && loginValue == nil))
-                    Button("Vazgeç", role: .cancel) { stopEditing() }
-                        .frame(maxWidth: .infinity)
-                        .disabled(working)
+                    if !changes.isEmpty {
+                        Button("Değişiklikleri geri al", role: .cancel) { withAnimation { values = [:] } }
+                            .frame(maxWidth: .infinity)
+                            .disabled(working)
+                    }
                 }
             }
         }
         .navigationTitle(Text(verbatim: "Leuchte \(channel.index)"))
         .toolbar(.visible, for: .navigationBar)
         .navigationBarBackButtonHidden(working)
-        .refreshable { if !editMode { await read() } }
-        .task { if block.isEmpty { await read() } }
+        .refreshable { if changes.isEmpty && !working { await read() } }
+        .task {
+            if loginCode.isEmpty { loginCode = module.login ?? "" }
+            if block.isEmpty { await read() }
+        }
         .sheet(item: $editing, onDismiss: { Task { await read() } }) { feature in
             FeatureWriteSheet(app: app, account: account, module: module, feature: feature)
         }
@@ -264,18 +267,6 @@ struct LeuchteChannelView: View {
         .padding(.vertical, 2)
     }
 
-    private func startEditing() {
-        values = [:]
-        result = nil
-        if loginCode.isEmpty { loginCode = module.login ?? "" }
-        withAnimation { editMode = true }
-    }
-
-    private func stopEditing() {
-        values = [:]
-        withAnimation { editMode = false }
-    }
-
     private func read() async {
         guard app.connected, !reading else { return }
         reading = true
@@ -317,7 +308,7 @@ struct LeuchteChannelView: View {
         do {
             let current = try await app.codingRead(module: module, read: "22 \(channel.did.prefix(2)) \(channel.did.suffix(2))", did: channel.did)
             guard current == block else {
-                throw OBDError.rejected(String(localized: "Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene."))
+                throw OBDError.rejected(String(localized: "Kanal okunduktan sonra değişmiş. Değişiklikleri geri alıp yeniden dene."))
             }
             // The backup must be stored before any physical write; a failure here aborts.
             try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
@@ -336,7 +327,6 @@ struct LeuchteChannelView: View {
             block = observed
             if state == "verified" {
                 values = [:]
-                withAnimation { editMode = false }
                 result = (true, String(localized: "Tüm değişiklikler tek seferde yazıldı ve doğrulandı."))
             } else {
                 result = (false, String(format: String(localized: "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil."), state))

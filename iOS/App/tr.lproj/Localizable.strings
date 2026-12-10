@@ -505,7 +505,6 @@
 "Elektrikli tahrik motoru" = "Elektrikli tahrik motoru";
 
 /* Leuchte one-shot channel write */
-"Kanalı tek seferde düzenle" = "Kanalı tek seferde düzenle";
 "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır." = "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.";
 "Değişti" = "Değişti";
 "Yaz (%lld değişiklik)" = "Yaz (%lld değişiklik)";
@@ -568,4 +567,5 @@
 "Doğrulama" = "Doğrulama";
 "Değer araçtan onaylanıyor" = "Değer araçtan onaylanıyor";
 "%lld değişiklik tek seferde gönderiliyor" = "%lld değişiklik tek seferde gönderiliyor";
-"Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene." = "Kanal düzenlemeye başladıktan sonra değişmiş. Vazgeçip yeniden dene.";
+"Değişiklikleri geri al" = "Değişiklikleri geri al";
+"Kanal okunduktan sonra değişmiş. Değişiklikleri geri alıp yeniden dene." = "Kanal okunduktan sonra değişmiş. Değişiklikleri geri alıp yeniden dene.";
