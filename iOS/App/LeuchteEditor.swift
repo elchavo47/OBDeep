@@ -79,6 +79,7 @@ struct LeuchteChannelView: View {
     @State private var reading = false
     @State private var problem: String?
     @State private var editing: CodingFeature?
+    @State private var editingBlock = false
 
     private struct FieldGroup: Identifiable {
         let id: String
@@ -109,6 +110,14 @@ struct LeuchteChannelView: View {
                     Button("Tekrar oku") { Task { await read() } }
                 } else if block.isEmpty {
                     Text("Araca bağlanınca kanalın mevcut ayarları burada görünür.").font(.caption).foregroundStyle(.secondary)
+                }
+                if !block.isEmpty, catalog.writable {
+                    Button { editingBlock = true } label: {
+                        Label("Kanalı tek seferde düzenle", systemImage: "square.and.pencil")
+                    }
+                    .sheet(isPresented: $editingBlock, onDismiss: { Task { await read() } }) {
+                        LeuchteBlockSheet(app: app, account: account, module: module, catalog: catalog, channel: channel, block: block)
+                    }
                 }
             }
             ForEach(sections) { section in
@@ -154,6 +163,169 @@ struct LeuchteChannelView: View {
             block = try await app.codingRead(module: module, read: "22 \(channel.did.prefix(2)) \(channel.did.suffix(2))", did: channel.did)
         } catch {
             problem = error.localizedDescription
+        }
+    }
+}
+
+/// Edits the lamp type, the light functions and the brightness values of one channel together and writes them in a
+/// single step: one read, one backup, one 2E, one read-back verification (server feature "leuchte:<channel>:block").
+/// The raw control bytes stay in the per-field editor.
+struct LeuchteBlockSheet: View {
+    @ObservedObject var app: Session
+    @ObservedObject var account: CodingAccount
+    let module: CodingModule
+    let catalog: LeuchteCatalog
+    let channel: LeuchteCatalog.Channel
+    /// The block as read when the sheet opened; the write starts from it only if the car still holds it.
+    let block: [UInt8]
+    @Environment(\.dismiss) private var dismiss
+    @State private var values: [String: Int] = [:]
+    @State private var loginCode = ""
+    @State private var working = false
+    @State private var finished = false
+    @State private var message: String?
+
+    private var editable: [LeuchteCatalog.Field] { catalog.fields.filter { $0.kind != "raw" && $0.byte < block.count } }
+
+    private func original(_ field: LeuchteCatalog.Field) -> Int {
+        Int(block[field.byte]) & (field.kind == "dim" ? 0x7F : 0xFF)
+    }
+
+    private func value(_ field: LeuchteCatalog.Field) -> Int { values[field.key] ?? original(field) }
+
+    private var changes: [(field: LeuchteCatalog.Field, value: Int)] {
+        editable.compactMap { field in
+            guard let v = values[field.key], v != original(field) else { return nil }
+            return (field, v)
+        }
+    }
+
+    private var loginValue: UInt32? {
+        guard module.login != nil else { return nil }
+        let digits = loginCode.trimmingCharacters(in: .whitespaces)
+        guard (1...6).contains(digits.count), digits.allSatisfy(\.isNumber) else { return nil }
+        return UInt32(digits)
+    }
+
+    private func binding(_ field: LeuchteCatalog.Field) -> Binding<Int> {
+        Binding(get: { value(field) }, set: { values[field.key] = $0 })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: channel.hint).font(.headline)
+                        Text(verbatim: "\(channel.name) · DID \(channel.did)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                    Text("Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(editable) { field in
+                    Section {
+                        if field.kind == "dim" {
+                            let ceiling = max(field.max ?? 100, 1)
+                            HStack {
+                                Slider(value: Binding(get: { Double(min(value(field), ceiling)) }, set: { values[field.key] = Int($0.rounded()) }),
+                                       in: 0...Double(ceiling), step: 1)
+                                Text(verbatim: "%\(Int((Double(value(field)) / Double(ceiling) * 100).rounded()))")
+                                    .font(.callout.monospacedDigit()).frame(width: 52, alignment: .trailing)
+                            }
+                        } else {
+                            Picker(selection: binding(field)) {
+                                let options = catalog.options(for: field)
+                                if !options.contains(where: { Int($0.value, radix: 16) == original(field) }) {
+                                    Text(verbatim: String(format: String(localized: "Bilinmeyen değer (0x%@)"), String(format: "%02X", original(field))))
+                                        .tag(original(field))
+                                }
+                                ForEach(options, id: \.value) { option in
+                                    Text(verbatim: option.label).tag(Int(option.value, radix: 16) ?? -1)
+                                }
+                            } label: { EmptyView() }
+                            .pickerStyle(.menu)
+                        }
+                    } header: {
+                        HStack {
+                            Text(verbatim: field.label)
+                            if values[field.key].map({ $0 != original(field) }) == true {
+                                Spacer()
+                                Text("Değişti").foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+                if module.login != nil {
+                    Section {
+                        TextField("Login kodu", text: $loginCode).keyboardType(.numberPad)
+                    } header: { Text("Login kodu") }
+                }
+                Section {
+                    Button {
+                        Task { await write() }
+                    } label: {
+                        HStack {
+                            if working { ProgressView() }
+                            Text(String(format: String(localized: "Yaz (%lld değişiklik)"), changes.count)).fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(working || finished || changes.isEmpty || (module.login != nil && loginValue == nil))
+                    if let message {
+                        Text(verbatim: message).font(.caption).foregroundStyle(finished ? Color.green : Color.orange)
+                    }
+                }
+            }
+            .navigationTitle(Text(verbatim: "Leuchte \(channel.index)"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { finished ? Text("Bitti") : Text("Kapat") }.disabled(working)
+                }
+            }
+            .interactiveDismissDisabled(working)
+            .onAppear { if loginCode.isEmpty { loginCode = module.login ?? "" } }
+        }
+    }
+
+    private func write() async {
+        guard !working, !changes.isEmpty else { return }
+        let readiness = app.codingReadiness()
+        guard case .ok(let c) = readiness else {
+            if case .blocked(let reason) = readiness { message = reason }
+            return
+        }
+        working = true
+        message = nil
+        defer { working = false }
+        let vin = app.vehicle?.vin ?? ""
+        let spec = changes.map { "\($0.field.key)=\(String(format: "%02X", $0.value))" }.joined(separator: ";")
+        var operation: String?
+        do {
+            let current = try await app.codingRead(module: module, read: "22 \(channel.did.prefix(2)) \(channel.did.suffix(2))", did: channel.did)
+            guard current == block else {
+                throw OBDError.rejected(String(localized: "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç."))
+            }
+            // The backup must be stored before any physical write; a failure here aborts.
+            try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
+                address: module.address, response: module.response, login: module.login, did: channel.did.uppercased(),
+                featureName: "Leuchte \(channel.index) · \(channel.hint)", value: current, stateLabel: nil, date: Date()))
+            let id = await app.codingIdentity(module: module)
+            let plan = try await account.prepareWrite(module: module.id, feature: "leuchte:\(channel.index):block", value: spec,
+                                                      current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm,
+                                                      millivolts: c.millivolts, part: id?.part, dataset: id?.dataset)
+            operation = plan.operation
+            let observed = try await app.codingWrite(module: module, command: plan.command, did: channel.did,
+                                                     login: loginValue, profile: plan.profile)
+            let state = try await account.confirmWrite(operation: plan.operation, observed: UDS.hex(observed))
+            if state == "verified" {
+                finished = true
+                message = String(localized: "Tüm değişiklikler tek seferde yazıldı ve doğrulandı.")
+            } else {
+                message = String(format: String(localized: "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil."), state)
+            }
+        } catch {
+            if let operation { _ = try? await account.confirmWrite(operation: operation, observed: nil) }
+            message = error.localizedDescription
         }
     }
 }

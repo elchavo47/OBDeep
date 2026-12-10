@@ -503,3 +503,12 @@
 "Motor elektroniği 2" = "Motor elektroniği 2";
 "Akü enerji kontrol modülü" = "Akü enerji kontrol modülü";
 "Elektrikli tahrik motoru" = "Elektrikli tahrik motoru";
+
+/* Leuchte one-shot channel write */
+"Kanalı tek seferde düzenle" = "Kanalı tek seferde düzenle";
+"Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır." = "Değiştirdiğin tüm alanlar tek yazmayla araca gönderilir; önce yedek alınır, sonra araçtan geri okunarak doğrulanır.";
+"Değişti" = "Değişti";
+"Yaz (%lld değişiklik)" = "Yaz (%lld değişiklik)";
+"Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç." = "Kanal bu ekran açıldıktan sonra değişmiş. Kapatıp yeniden aç.";
+"Tüm değişiklikler tek seferde yazıldı ve doğrulandı." = "Tüm değişiklikler tek seferde yazıldı ve doğrulandı.";
+"Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil." = "Yazma doğrulanamadı (durum: %@). Değer beklenen gibi değil.";

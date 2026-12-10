@@ -119,7 +119,8 @@ Without a Mac, iOS app code is verified only by CI; say so instead of claiming i
   Keep the 2.x upgrade path (`tests/fixtures/schema-2x.sql`) working.
 - The server's signing key must equal `OB_APP_SIGNING_KEY` (pinned in `CodingAPI.swift`); never regenerate keys on
   an existing install. Config may still live at `private/config/config.php` (2.x); `obConfigFile()` finds it.
-- `brand.png`, `Brand.png`, `AppIcon.png` are the same 396 KB image in three places; change all three.
+- `brand.png`, `Brand.png`, `AppIcon.png` are the same 1024×1024 logo image in three places; change all three
+  (and `SplashLogo.png`, the same logo centred on a black 941×1671 canvas).
 - Bump `MARKETING_VERSION` in `project.yml` on every shipped update; Settings shows it (`CFBundleShortVersionString`).
 - Launch splash is `SplashView` in `OBDeepApp.swift` using the `SplashLogo` image set; it fades out ~1.7 s after launch.
 
