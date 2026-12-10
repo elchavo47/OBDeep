@@ -130,8 +130,8 @@ struct SettingsScreen: View {
                     categoryRow("Veri ve gizlilik", "Yerel veriler, tarama geçmişi", "lock.shield", theme.green)
                 }.buttonStyle(.plain)
                 rowDivider
-                NavigationLink { CodingBackupsView(app: app) } label: {
-                    categoryRow("Kod yedekleri", "Kodlama öncesi alınan yedekler", "arrow.uturn.backward.square", theme.cyan)
+                NavigationLink { CodingBackupsView(app: app, account: account) } label: {
+                    categoryRow("Yedekler", "Kod ve tam modül yedekleri", "arrow.uturn.backward.square", theme.cyan)
                 }.buttonStyle(.plain)
                 rowDivider
                 NavigationLink { appSettings } label: {

@@ -36,15 +36,15 @@ struct AdapterScreen: View {
 
     private var status: some View {
         HStack(spacing: 14) {
-            Image(systemName: app.connected ? "checkmark.seal.fill" : (app.working ? "hourglass" : "cable.connector.horizontal"))
+            Image(systemName: app.connected ? "checkmark.seal.fill" : (app.waitingForIgnition ? "key.fill" : (app.working ? "hourglass" : "cable.connector.horizontal")))
                 .font(.system(size: 26, weight: .semibold))
                 .frame(width: 52, height: 52)
                 .background(.white.opacity(0.16), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
-                Text(app.emulated ? "Emülatör modu" : (app.connected ? "Bağlı" : (app.working ? "Bağlanıyor…" : (app.demo ? "Demo modu" : "Bağlı değil"))))
+                Text(app.emulated ? "Emülatör modu" : (app.connected ? "Bağlı" : (app.waitingForIgnition ? "Araç cevap vermiyor" : (app.working ? "Bağlanıyor…" : (app.demo ? "Demo modu" : "Bağlı değil")))))
                     .font(.title3.bold())
-                Text(app.connected ? app.adapterName : "Aşağıdan bir adaptör seç")
-                    .font(.subheadline).opacity(0.85).lineLimit(1)
+                Text(app.connected ? app.adapterName : (app.waitingForIgnition ? String(localized: "Adaptör bağlı. Kontağın açık olduğundan emin ol; araç cevap verince bağlantı kendiliğinden tamamlanır.") : String(localized: "Aşağıdan bir adaptör seç")))
+                    .font(.subheadline).opacity(0.85).lineLimit(app.waitingForIgnition ? 4 : 1)
             }
             Spacer()
             if app.connected || app.working || app.demo {

@@ -18,6 +18,12 @@ struct ModuleSnapshot: Codable, Identifiable, Hashable {
     let first: Bool
     /// Taken automatically just before a restore, so the restore itself can be undone.
     let beforeRestore: Bool
+    /// The car it was taken on and its platform (nil in snapshots from older builds).
+    var vehicle: String? = nil
+    var platform: String? = nil
+    /// Blocks in the module's backup list and how many of them the user chose (fewer = a partial backup).
+    var listed: Int? = nil
+    var requested: Int? = nil
 }
 
 /// Snapshots live as JSON files in Application Support/ModuleBackups/<VIN>/<module id>/, protected until first unlock
@@ -58,6 +64,21 @@ enum ModuleSnapshotStore {
         }
     }
 
+    /// Every snapshot on this device, newest first (all cars, all modules).
+    static func all() -> [ModuleSnapshot] {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ModuleBackups", isDirectory: true)
+        let fm = FileManager.default
+        var out: [ModuleSnapshot] = []
+        for car in (try? fm.contentsOfDirectory(atPath: base.path)) ?? [] {
+            for module in (try? fm.contentsOfDirectory(atPath: base.appendingPathComponent(car).path)) ?? [] {
+                guard let id = Int(module) else { continue }
+                out += list(vin: car == "NOVIN" ? "" : car, moduleID: id)
+            }
+        }
+        return out.sorted { $0.date > $1.date }
+    }
+
     static func delete(_ snapshot: ModuleSnapshot) {
         try? FileManager.default.removeItem(at: url(snapshot))
     }
@@ -87,41 +108,93 @@ struct ModuleBackupView: View {
     @ObservedObject var account: CodingAccount
     let module: CodingModule
     let list: ModuleBackupList
+    /// DID → names of the features stored in that block (from the module page), to label the blocks.
+    var names: [String: [String]] = [:]
     @State private var snapshots: [ModuleSnapshot] = []
     @State private var reading: Int?
+    @State private var total = 0
     @State private var message: String?
     @State private var task: Task<Void, Never>?
+    @State private var selected: Set<String> = []
+    @State private var choosing = false
 
     private var vin: String { app.vehicle?.vin ?? "" }
+    private var chosen: [String] { list.dids.filter(selected.contains) }
 
     var body: some View {
         List {
             Section {
-                Text("Modülün bütün ayar bloklarını okuyup bu cihaza kaydeder. Yedek, alındığı anın görüntüsüdür; fabrika ayarı değildir. Bir modülün ilk yedeği ayrıca işaretlenir.")
+                Text("Modülün ayar bloklarını okuyup bu cihaza kaydeder. Yedek, alındığı anın görüntüsüdür; fabrika ayarı değildir. Bir modülün ilk yedeği ayrıca işaretlenir.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("OBDeep ile değiştirdiğin ayarların OBDeep öncesi hali ayrıca sunucuda saklanır ve Ayarlar → Kod yedekleri bölümünden geri yüklenebilir.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if app.emulated {
+                    Label("Emülatör gerçek araç değil; burada alınan yedek kaydedilmez.", systemImage: "cpu")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 if vin.isEmpty {
                     Label("Önce araçtan VIN oku (Ayarlar → Araç Profili).", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(.orange)
                 }
+                Button { withAnimation { choosing.toggle() } } label: {
+                    HStack {
+                        Label("Yedeklenecek bloklar", systemImage: "checklist")
+                        Spacer()
+                        Text(chosen.count == list.dids.count ? String(format: String(localized: "Tümü (%lld)"), list.dids.count)
+                                                            : String(format: String(localized: "%lld / %lld"), chosen.count, list.dids.count))
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(choosing ? 180 : 0))
+                    }
+                }
+                .disabled(reading != nil)
                 if let reading {
                     VStack(alignment: .leading, spacing: 6) {
-                        ProgressView(value: Double(reading), total: Double(max(list.dids.count, 1)))
+                        ProgressView(value: Double(reading), total: Double(max(total, 1)))
                         HStack {
-                            Text(verbatim: "\(reading) / \(list.dids.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(verbatim: "\(reading) / \(total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             Spacer()
                             Button("Durdur") { task?.cancel() }.font(.caption)
                         }
                     }
                 } else {
                     Button { start() } label: {
-                        Label("Şimdi yedek al", systemImage: "externaldrive.badge.plus")
+                        Label(chosen.count == list.dids.count ? String(localized: "Tüm modülü yedekle")
+                                                              : String(format: String(localized: "Seçilen %lld bloğu yedekle"), chosen.count),
+                              systemImage: "externaldrive.badge.plus")
+                            .fontWeight(.semibold)
                     }
-                    .disabled(!app.connected || app.working || vin.isEmpty)
+                    .disabled(!app.connected || app.working || vin.isEmpty || chosen.isEmpty)
                 }
                 if let message {
                     Text(verbatim: message).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if choosing {
+                Section {
+                    HStack {
+                        Button("Tümünü seç") { selected = Set(list.dids) }.buttonStyle(.borderless)
+                        Spacer()
+                        Button("Hiçbirini seçme") { selected = [] }.buttonStyle(.borderless)
+                    }
+                    .font(.caption.weight(.semibold))
+                    ForEach(list.dids, id: \.self) { did in
+                        Button {
+                            if selected.contains(did) { selected.remove(did) } else { selected.insert(did) }
+                        } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: selected.contains(did) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3).foregroundStyle(selected.contains(did) ? Color.accentColor : Color.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: blockTitle(did)).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                                    Text(verbatim: "DID \(did)").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(reading != nil)
+                    }
+                } header: { Text("Bloklar") } footer: {
+                    Text("Adı görünmeyen bloklar bu sayfada listelenmeyen ayarlara aittir; tam bir yedek için hepsini seçili bırak.")
                 }
             }
             Section {
@@ -140,26 +213,45 @@ struct ModuleBackupView: View {
         }
         .navigationTitle("Tam modül yedeği")
         .toolbar(.visible, for: .navigationBar)
-        .onAppear { snapshots = ModuleSnapshotStore.list(vin: vin, moduleID: module.id) }
+        .onAppear {
+            snapshots = ModuleSnapshotStore.list(vin: vin, moduleID: module.id)
+            if selected.isEmpty && reading == nil { selected = Set(list.dids) }
+        }
         .onDisappear { task?.cancel() }
+    }
+
+    /// A block named by what it holds: a light channel, or the features stored in it.
+    private func blockTitle(_ did: String) -> String {
+        if let value = Int(did, radix: 16), (0x0550...0x0572).contains(value) {
+            return String(format: String(localized: "Leuchte %lld"), value - 0x0550)
+        }
+        guard let labels = names[did.uppercased()], !labels.isEmpty else { return String(localized: "Diğer ayarlar") }
+        return labels.prefix(3).joined(separator: ", ") + (labels.count > 3 ? " +\(labels.count - 3)" : "")
     }
 
     private func start() {
         guard reading == nil else { return }
         message = nil
+        let dids = chosen
+        total = dids.count
         reading = 0
-        let dids = list.dids
         task = Task {
             defer { reading = nil; task = nil }
             do {
                 let read = try await app.codingReadMany(module: module, dids: dids) { index in reading = index }
                 guard !read.isEmpty else { message = String(localized: "Modül hiçbir bloğu vermedi; yedek alınmadı."); return }
+                if app.emulated {
+                    message = String(format: String(localized: "%lld blok okundu. Emülatörde yedek kaydedilmez."), read.count)
+                    return
+                }
                 let existing = ModuleSnapshotStore.list(vin: vin, moduleID: module.id)
                 let identity = await app.codingIdentity(module: module)
+                let car = CodingBackupEntry.describe(app.vehicle)
                 let snapshot = ModuleSnapshot(id: UUID().uuidString, vin: vin.uppercased(), moduleID: module.id, moduleName: module.name,
                                               address: module.address, response: module.response, login: module.login,
                                               part: identity?.part, date: Date(), blocks: read.mapValues { UDS.hex($0) },
-                                              first: existing.isEmpty, beforeRestore: false)
+                                              first: existing.isEmpty, beforeRestore: false,
+                                              vehicle: car.vehicle, platform: car.platform, listed: list.dids.count, requested: dids.count)
                 try ModuleSnapshotStore.save(snapshot)
                 snapshots = ModuleSnapshotStore.list(vin: vin, moduleID: module.id)
                 message = String(format: String(localized: "%lld blok yedeklendi (%lld blok modülde yok)."), read.count, dids.count - read.count)
@@ -187,9 +279,17 @@ private struct SnapshotRow: View {
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange.opacity(0.14), in: Capsule())
                 }
             }
-            Text(String(format: String(localized: "%lld blok"), snapshot.blocks.count)).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: blockSummary(snapshot)).font(.caption).foregroundStyle(.secondary)
         }
     }
+}
+
+/// "27 blok" or "5 / 27 blok (seçili)" when only some blocks of the list were saved.
+func blockSummary(_ snapshot: ModuleSnapshot) -> String {
+    if let listed = snapshot.listed, let requested = snapshot.requested, requested < listed {
+        return String(format: String(localized: "%lld blok · %lld / %lld seçili"), snapshot.blocks.count, requested, listed)
+    }
+    return String(format: String(localized: "%lld blok"), snapshot.blocks.count)
 }
 
 /// The outcome of putting back one block.
@@ -237,8 +337,11 @@ struct ModuleSnapshotView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Tarih") { Text(snapshot.date.formatted(date: .abbreviated, time: .shortened)) }
-                LabeledContent("Blok") { Text(verbatim: "\(snapshot.blocks.count)") }
+                LabeledContent("Modül") { Text(verbatim: ModuleName(snapshot.moduleName).title) }
+                if let vehicle = snapshot.vehicle { LabeledContent("Araç") { Text(verbatim: vehicle).multilineTextAlignment(.trailing) } }
+                if let platform = snapshot.platform { LabeledContent("Platform") { Text(verbatim: platform) } }
+                LabeledContent("Tarih") { Text(snapshot.date.formatted(date: .long, time: .shortened)) }
+                LabeledContent("Blok") { Text(verbatim: blockSummary(snapshot)) }
                 if let part = snapshot.part { LabeledContent("Parça no") { Text(verbatim: part) } }
                 LabeledContent("VIN") { Text(verbatim: snapshot.vin).font(.caption.monospaced()) }
                 if !sameCar {
@@ -381,11 +484,14 @@ struct ModuleSnapshotView: View {
             let targets = self.targets
             guard !targets.isEmpty else { message = String(localized: "Seçilen bloklar araçtakiyle aynı."); return }
             let identity = await app.codingIdentity(module: module)
-            try ModuleSnapshotStore.save(ModuleSnapshot(id: UUID().uuidString, vin: vin, moduleID: module.id, moduleName: module.name,
-                                                        address: module.address, response: module.response, login: module.login,
-                                                        part: identity?.part, date: Date(), blocks: now.mapValues { UDS.hex($0) },
-                                                        first: false, beforeRestore: true))
-            onChange()
+            if !app.emulated {
+                let car = CodingBackupEntry.describe(app.vehicle)
+                try ModuleSnapshotStore.save(ModuleSnapshot(id: UUID().uuidString, vin: vin, moduleID: module.id, moduleName: module.name,
+                                                            address: module.address, response: module.response, login: module.login,
+                                                            part: identity?.part, date: Date(), blocks: now.mapValues { UDS.hex($0) },
+                                                            first: false, beforeRestore: true, vehicle: car.vehicle, platform: car.platform))
+                onChange()
+            }
             let login = module.login.flatMap { UInt32($0) }
             progress = (0, targets.count)
             for (index, did) in targets.enumerated() {

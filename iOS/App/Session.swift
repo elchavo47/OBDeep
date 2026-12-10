@@ -36,6 +36,9 @@ final class Session: ObservableObject {
     @Published var message: String? = nil
     /// Simulated live data with no adapter. Never true together with `connected`.
     @Published var demo = false
+    /// The adapter answers but the car does not (ignition off is the usual cause): the connection stays open and keeps
+    /// probing until the car answers, instead of failing with "ECU veri döndürmedi".
+    @Published var waitingForIgnition = false
     /// A virtual ECU is answering instead of a real car. `connected` is true (the coding flow is gated on it), but
     /// this flag keeps the UI honest and lets `codingReadiness` skip the live speed/RPM/voltage preconditions.
     @Published var emulated = false
@@ -177,7 +180,11 @@ final class Session: ObservableObject {
                     try adapter.openAccessory(item)
                 }
                 try check(token)
-                try await handshake(token)
+                do {
+                    try await handshake(token)
+                } catch OBDError.noData {
+                    try await waitForCar(token)
+                }
                 var base = 0
                 while base <= 0x40 {
                     try check(token)
@@ -262,6 +269,24 @@ final class Session: ObservableObject {
         throw OBDError.noData
     }
 
+    /// The adapter is fine but no ECU answered any protocol: keep the link, tell the user to switch the ignition on, and
+    /// probe with automatic protocol search every few seconds until the car answers (or the user disconnects).
+    func waitForCar(_ token: UUID) async throws {
+        waitingForIgnition = true
+        defer { if epoch == token { waitingForIgnition = false } }
+        adapter.note("ARAÇ CEVAP VERMİYOR — kontak bekleniyor")
+        _ = try? await adapter.command("ATSP0", seconds: 5)
+        while true {
+            try check(token)
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            try check(token)
+            if await probeECU(seconds: 12) {
+                adapter.note("ARAÇ CEVAP VERDİ — bağlantı tamamlanıyor")
+                return
+            }
+        }
+    }
+
     /// True when the car answers Mode 01 PID 00 (41 00 …) on the selected protocol.
     func probeECU(seconds: UInt64) async -> Bool {
         guard let raw = try? await adapter.command("0100", seconds: seconds) else { return false }
@@ -314,6 +339,7 @@ final class Session: ObservableObject {
     }
 
     func disconnect() {
+        waitingForIgnition = false
         identified.removeAll()
         identities.removeAll()
         if demo {

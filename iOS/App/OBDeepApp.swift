@@ -15,6 +15,11 @@ struct OBDeepApp: App {
                 NavigationStack {
                     MainView(app: app).toolbar(.hidden, for: .navigationBar)
                 }
+                // Above every screen, pushed ones included: demo data and the emulator are never a real car.
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if app.demo || app.emulated { SimulationStrip(emulated: app.emulated).transition(.move(edge: .top).combined(with: .opacity)) }
+                }
+                .animation(.easeOut(duration: 0.25), value: app.demo || app.emulated)
                 if showOnboarding {
                     OnboardingView { onboarded = true; withAnimation(.easeOut(duration: 0.4)) { showOnboarding = false } }
                         .transition(.opacity).zIndex(2)
@@ -172,8 +177,8 @@ struct MainView: View {
                     pairing = true
                 } label: {
                     HStack(spacing: 6) {
-                        Circle().fill(app.connected ? theme.green : (app.demo ? theme.amber : theme.muted)).frame(width: 8, height: 8)
-                        Text(app.connected ? "ECU bağlı" : (app.demo ? "Demo modu" : "Bağlan"))
+                        Circle().fill(app.emulated || app.demo ? theme.amber : (app.connected ? theme.green : theme.muted)).frame(width: 8, height: 8)
+                        Text(app.emulated ? "Emülatör" : (app.connected ? "ECU bağlı" : (app.demo ? "Demo modu" : "Bağlan")))
                     }
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -265,5 +270,24 @@ struct MainView: View {
         guard page != .settings else { return }
         forward = true
         withAnimation(motion ? .spring(response: 0.38, dampingFraction: 0.86) : nil) { page = .settings }
+    }
+}
+
+/// Thin amber strip shown above every screen while the data does not come from a real car (demo or ECU emulator).
+struct SimulationStrip: View {
+    let emulated: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: emulated ? "cpu" : "play.rectangle.fill").font(.caption.weight(.bold))
+            Text(emulated ? "EMÜLATÖR" : "DEMO").font(.caption.weight(.heavy)).tracking(0.8)
+            Text(emulated ? "Sanal modül · gerçek araç değil, yedek kaydedilmez" : "Simüle veriler · gerçek araç değil")
+                .font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.black.opacity(0.85))
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .frame(maxWidth: .infinity)
+        .background(Color(red: 0.98, green: 0.75, blue: 0.14))
+        .accessibilityElement(children: .combine)
     }
 }

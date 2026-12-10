@@ -505,9 +505,13 @@ struct LeuchteChannelView: View {
                 throw OBDError.rejected(String(localized: "Kanal okunduktan sonra değişmiş. Değişiklikleri geri alıp yeniden dene."))
             }
             // The backup must be stored before any physical write; a failure here aborts.
-            try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
-                address: module.address, response: module.response, login: module.login, did: channel.did.uppercased(),
-                featureName: "Leuchte \(channel.index) · \(channel.hint)", value: current, stateLabel: nil, date: Date()))
+            if !app.emulated { // the ECU emulator is not a car: nothing of it is stored as a backup
+                let car = CodingBackupEntry.describe(app.vehicle)
+                try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
+                    address: module.address, response: module.response, login: module.login, did: channel.did.uppercased(),
+                    featureName: "Leuchte \(channel.index) · \(channel.hint)", value: current, stateLabel: nil, date: Date(),
+                    vehicle: car.vehicle, platform: car.platform))
+            }
             let id = await app.codingIdentity(module: module)
             let plan = try await account.prepareWrite(module: module.id, feature: "leuchte:\(channel.index):block", value: spec,
                                                       current: UDS.hex(current), vin: vin, speed: c.speed, rpm: c.rpm,

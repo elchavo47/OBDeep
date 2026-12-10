@@ -18,6 +18,18 @@ struct CodingBackupEntry: Codable, Identifiable, Hashable {
     /// by older builds (which have no label) still decode: a missing key becomes nil.
     var stateLabel: String?
     let date: Date
+    /// The car it was taken on ("VW Golf · Golf 7 (5G) · 2016") and its platform; nil in backups from older builds.
+    var vehicle: String? = nil
+    var platform: String? = nil
+}
+
+extension CodingBackupEntry {
+    /// Car description for a backup taken on `vehicle` (the garage's active car at write time).
+    static func describe(_ vehicle: Vehicle?) -> (vehicle: String?, platform: String?) {
+        guard let vehicle else { return (nil, nil) }
+        let parts = [vehicle.title, vehicle.catalogName ?? vehicle.generation, vehicle.year].filter { !$0.isEmpty }
+        return (parts.isEmpty ? nil : parts.joined(separator: " · "), vehicle.platform.isEmpty ? nil : vehicle.platform)
+    }
 }
 
 /// Central index of coding backups, kept on top of SecureStore (keychain, this device only). The per-module write

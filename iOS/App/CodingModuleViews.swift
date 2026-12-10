@@ -26,6 +26,16 @@ struct ModuleFeaturesView: View {
     /// Full module backup list, when the server has one for this module (VAG MQB / MLBevo / PQ26).
     @State private var backupList: ModuleBackupList?
 
+    /// DID → labels of the loaded features that live in that block, so a backup can name its blocks.
+    private var blockNames: [String: [String]] {
+        var out: [String: [String]] = [:]
+        for feature in features {
+            let dids = Set(([feature.did] + feature.writeBlocks.map(\.did)).compactMap { $0?.uppercased() })
+            for did in dids where !(out[did]?.contains(feature.label) ?? false) { out[did, default: []].append(feature.label) }
+        }
+        return out
+    }
+
     var body: some View {
         List {
             identitySection
@@ -37,7 +47,7 @@ struct ModuleFeaturesView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "lightbulb.fill").font(.title3).foregroundStyle(.tint)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Leuchte editörü").font(.subheadline.weight(.semibold))
+                                Text("Leuchte editörü").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
                                 Text("Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34).")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -48,12 +58,12 @@ struct ModuleFeaturesView: View {
             if let backupList, query.isEmpty {
                 Section {
                     NavigationLink {
-                        ModuleBackupView(app: app, account: account, module: resolved ?? module, list: backupList)
+                        ModuleBackupView(app: app, account: account, module: resolved ?? module, list: backupList, names: blockNames)
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "externaldrive.fill").font(.title3).foregroundStyle(.tint)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Tam modül yedeği").font(.subheadline.weight(.semibold))
+                                Text("Tam modül yedeği").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
                                 Text(String(format: String(localized: "Modülün %lld ayar bloğunu yedekle, karşılaştır, geri yükle."), backupList.dids.count))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -461,7 +471,7 @@ struct FeatureWriteSheet: View {
         if loginCode.isEmpty, let known = module.login { loginCode = known }
         // Surface any persisted pre-write backup immediately, before the live read: it must stay visible after the
         // user leaves and re-enters the module even with no adapter connected or when the read below fails.
-        if let did = feature.did { loadLocalBackup(did: did) }
+        if let did = feature.did, !app.emulated { loadLocalBackup(did: did) }
         if case .blocked(let reason) = app.codingReadiness(engineMayRun: feature.isLeuchte) { fail(reason); return }
         guard let did = feature.did, let read = feature.readCommand else { fail("Bu özellik için okuma tanımı yok."); return }
         guard !vin.isEmpty else { fail("Önce araçtan VIN oku (Ayarlar → Araç Profili)."); return }
@@ -642,10 +652,18 @@ struct FeatureWriteSheet: View {
         guard !current.isEmpty else { throw OBDError.rejected("Yedek alınamadı: mevcut değer okunamadı.") }
         // Persist BEFORE any physical write and confirm it is readable back; only then mark it taken. A keychain
         // failure here aborts the write instead of telling the user a backup exists when it does not (OB).
+        // The ECU emulator is not a car: its values are kept for this sheet only and never stored as a backup.
+        if app.emulated {
+            localBackup = current
+            app.adapter.note("EMÜLATÖR: yedek yalnızca bu ekranda tutuldu (kaydedilmedi)")
+            return
+        }
         try SecureStore.write(current, key: localBackupKey(did: did))
+        let car = CodingBackupEntry.describe(app.vehicle)
         try CodingBackupStore.saveVerified(CodingBackupEntry(vin: vin, moduleID: module.id, moduleName: module.name,
             address: module.address, response: module.response, login: module.login, did: did.uppercased(),
-            featureName: feature.label, value: current, stateLabel: feature.stateLabel(for: current), date: Date()))
+            featureName: feature.label, value: current, stateLabel: feature.stateLabel(for: current), date: Date(),
+            vehicle: car.vehicle, platform: car.platform))
         guard let check: [UInt8] = SecureStore.read(localBackupKey(did: did)), check == current else {
             throw OBDError.rejected("Yedek doğrulanamadı.")
         }

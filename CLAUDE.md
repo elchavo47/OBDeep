@@ -22,8 +22,10 @@ iOS/App/            SwiftUI app. Biggest: CodingAPI.swift, Adapter.swift (BLE/Wi
   ModuleNames.swift plain module names + system groups for the coding module list (keyword rules on the technical name)
   LeuchteEditor.swift MQB BCM light channel editor (Leuchte 0–34), opened from ModuleFeaturesView when /coding/module
                     sends a `leuchte` catalogue; writes go through FeatureWriteSheet (docs/CODING.md)
-  ModuleBackup.swift full VAG module backup: dated device-side snapshots of the server's DID list, compare, restore
-                    differing blocks via server feature backup:<DID> (docs/CODING.md)
+  ModuleBackup.swift full VAG module backup: dated device-side snapshots of the server's DID list (all or chosen
+                    blocks), compare, restore chosen differing blocks via server feature backup:<DID> (docs/CODING.md).
+                    Settings → Yedekler (CodingBackupsView) lists code backups and module snapshots of every car.
+                    The ECU emulator never stores a code backup or snapshot; demo/emulator show SimulationStrip on top.
   DTCCatalog.swift  offline DTC texts: VAGFaults.json (VAG numbers) + DTCPack.bin (encrypted per-make/generic pack,
                     built by scripts/build_dtc_pack.py; key from CI secret OBDEEP_DTC_KEY via scripts/write_dtc_key.py
                     into DTCPackKey.swift, which stays EMPTY in git)

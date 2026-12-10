@@ -53,16 +53,17 @@ struct Dashboard: View {
         return HStack(spacing: 14) {
             ZStack {
                 Circle().fill(.white.opacity(0.16))
-                Image(systemName: app.connected ? "dot.radiowaves.left.and.right" : (app.demo ? "play.fill" : "cable.connector"))
+                Image(systemName: app.connected ? "dot.radiowaves.left.and.right" : (app.demo ? "play.fill" : (app.waitingForIgnition ? "key.fill" : "cable.connector")))
                     .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
             }
             .frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 3) {
-                Text(app.demo ? "Demo modu" : (app.connected ? app.adapterName : (app.working ? "Adaptör hazırlanıyor" : "Bağlı değil")))
+                Text(app.demo ? "Demo modu" : (app.connected ? app.adapterName : (app.waitingForIgnition ? "Araç cevap vermiyor" : (app.working ? "Adaptör hazırlanıyor" : "Bağlı değil"))))
                     .font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
                 Group {
                     if app.demo { Text("Simüle veriler · araç bağlı değil") }
                     else if app.connected { Text(verbatim: "Protokol \(app.protocolID) · \(app.lastLatency) ms") }
+                    else if app.waitingForIgnition { Text("Kontağın açık olduğundan emin ol, bağlantı bekleniyor…") }
                     else if app.working { Text(verbatim: app.adapterName.isEmpty ? "Hazırlanıyor…" : app.adapterName) }
                     else { Text("Canlı veriler için adaptör seç") }
                 }
