@@ -747,3 +747,15 @@
 "Benzin" = "Petrol";
 "Dizel" = "Diesel";
 "Ayar bloğu" = "Settings block";
+"Yeni araç" = "New vehicle";
+"VIN ile otomatik tanı" = "Identify by VIN";
+"VIN’i tekrar oku" = "Read VIN again";
+"Araç bağlanınca yakıt tipi araçtan okunur; okunamazsa senden seçmen istenir." = "The fuel type is read from the car once connected; if it cannot be read, you are asked to choose.";
+"Araçtan okunan: %@" = "Read from the car: %@";
+"Elle seçildi; araçtan okunan değer kullanılmaz." = "Chosen by hand; the value read from the car is not used.";
+"Otomatik (%@ rpm)" = "Automatic (%@ rpm)";
+"Yakıt tipi araçtan okunamadı" = "The car did not report its fuel type";
+"Devir göstergesinin kırmızı bölgesi buna göre ayarlanır." = "The tachometer's red zone is set from it.";
+"Hareket ve dokunuş" = "Motion and touch";
+"Kadranlar ve geçişler hareketli" = "Animated dials and transitions";
+"Dokununca hafif titreşim" = "A light tap on touch";

@@ -75,6 +75,17 @@ enum ELM {
         return output
     }
 
+    /// Mode 01 PID 51 (fuel type, SAE J1979 table): "diesel" for diesel, diesel hybrid and bi-fuel diesel; "petrol" for
+    /// the other combustion types (petrol, ethanol, methanol, LPG, CNG, propane and their hybrids); nil when the car
+    /// gives no answer (0), is fully electric (8) or sends a value outside the table.
+    static func fuelKind(_ code: UInt8) -> String? {
+        switch code {
+        case 4, 19, 23: return "diesel"
+        case 1, 2, 3, 5, 6, 7, 9...14, 16, 17, 18, 21, 22: return "petrol"
+        default: return nil
+        }
+    }
+
     static func supported(_ bytes: [UInt8], base: Int) throws -> Set<Int> {
         guard bytes.count == 4 else { throw OBDError.invalid }
         var result = Set<Int>()

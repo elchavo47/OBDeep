@@ -14,6 +14,8 @@ final class Session: ObservableObject {
     @Published var samples: [Int: Measurement] = [:]
     @Published var series: [Int: [Measurement]] = [:]
     @Published var supported: Set<Int> = []
+    /// True after a connection whose car did not report its fuel type (PID 51): the dashboard asks the user to pick it.
+    @Published var fuelUnknown = false
     @Published var connected = false
     @Published var working = false
     @Published var adapterName = ""
@@ -208,6 +210,7 @@ final class Session: ObservableObject {
                 let protocolResponse = try await adapter.command("ATDPN")
                 try check(token)
                 protocolID = ELM.rows(protocolResponse, request: "ATDPN").first ?? ""
+                try await detectFuel(token)
                 connected = true
                 working = false
                 if case .ble(let id, let name) = destination {
@@ -377,6 +380,7 @@ final class Session: ObservableObject {
         working = false
         stage = 0
         supported = []
+        fuelUnknown = false
         samples = [:]
         series = [:]
         voltage = nil
@@ -421,6 +425,23 @@ final class Session: ObservableObject {
     func check(_ token: UUID) throws {
         try Task.checkCancellation()
         guard token == epoch else { throw CancellationError() }
+    }
+
+    /// Reads the fuel type (mode 01 PID 51) into the active profile when the car supports it. A car that does not
+    /// report it leaves `fuelUnknown` set, so the user is asked once (unless they already chose one by hand).
+    private func detectFuel(_ token: UUID) async throws {
+        fuelUnknown = false
+        guard let index = garage.vehicles.firstIndex(where: { $0.id == garage.active }) else { return }
+        var kind: String?
+        if supported.contains(0x51), let block = try? await payloads("0151", [0x41, 0x51], seconds: 4).first, let code = block.first {
+            kind = ELM.fuelKind(code)
+        }
+        try check(token)
+        if let kind {
+            if garage.vehicles[index].fuelDetected != kind { garage.vehicles[index].fuelDetected = kind }
+        } else {
+            fuelUnknown = garage.vehicles[index].fuelType == nil
+        }
     }
 
     func payloads(_ command: String, _ prefix: [UInt8], seconds: UInt64 = 5) async throws -> [[UInt8]] {

@@ -74,6 +74,16 @@ final class Obd {
         return bytes;
     }
 
+    /** Twin of ELM.fuelKind: mode 01 PID 51 fuel type as "diesel" / "petrol", or null (no answer, electric, unknown). */
+    static String fuelKind(int code) {
+        switch (code) {
+            case 4: case 19: case 23: return "diesel";
+            case 1: case 2: case 3: case 5: case 6: case 7: case 9: case 10: case 11: case 12: case 13: case 14:
+            case 16: case 17: case 18: case 21: case 22: return "petrol";
+            default: return null;
+        }
+    }
+
     static BitSet supported(List<byte[]> rows, int base) throws IOException {
         BitSet pids = new BitSet();
         for (byte[] mask : rows) {

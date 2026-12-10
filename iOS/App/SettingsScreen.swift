@@ -196,49 +196,129 @@ struct SettingsScreen: View {
 
     private var appearanceSettings: some View {
         SettingsPage(title: "Görünüm") {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("Tema", selection: $app.garage.preferences.theme) {
-                    Text("Gündüz").tag("light")
-                    Text("Gece").tag("dark")
-                    Text("Sistem").tag("system")
-                }.pickerStyle(.segmented)
-                Picker("Dil", selection: Binding(
-                    get: { app.garage.preferences.language ?? "tr" },
-                    set: { app.garage.preferences.language = $0 }
-                )) {
-                    Text("Türkçe").tag("tr")
-                    Text("English").tag("en")
+            appearanceCard("Tema", symbol: "circle.lefthalf.filled", color: theme.violet) {
+                HStack(spacing: 10) {
+                    themeTile("Gündüz", symbol: "sun.max.fill", tag: "light", colors: [Color(red: 1, green: 0.8, blue: 0.3), Color(red: 1, green: 0.55, blue: 0.2)])
+                    themeTile("Gece", symbol: "moon.stars.fill", tag: "dark", colors: [Color(red: 0.2, green: 0.25, blue: 0.55), Color(red: 0.08, green: 0.1, blue: 0.25)])
+                    themeTile("Sistem", symbol: "iphone", tag: "system", colors: [theme.accent, theme.violet])
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Kadran ibresi").font(.subheadline.weight(.semibold))
-                    HStack(spacing: 10) {
-                        ForEach(NeedleStyle.allCases) { style in
-                            let selected = (NeedleStyle(rawValue: app.garage.preferences.needle ?? "") ?? .red) == style
-                            Button {
-                                app.feedback()
-                                app.garage.preferences.needle = style == .red ? nil : style.rawValue
-                            } label: {
-                                VStack(spacing: 5) {
-                                    ZStack {
-                                        Circle().fill(style.color(theme)).frame(width: 30, height: 30)
-                                        if selected { Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(style == .classic ? theme.panel : .white) }
-                                    }
-                                    .padding(3)
-                                    .overlay(Circle().strokeBorder(selected ? style.color(theme) : .clear, lineWidth: 2))
-                                    Text(style.title).font(.caption2.weight(.semibold)).foregroundStyle(selected ? theme.text : theme.muted)
-                                        .lineLimit(1).minimumScaleFactor(0.7)
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                        }
+            }
+            appearanceCard("Dil", symbol: "globe", color: theme.accent) {
+                HStack(spacing: 10) {
+                    languageTile("Türkçe", code: "TR", tag: "tr")
+                    languageTile("English", code: "EN", tag: "en")
+                }
+            }
+            appearanceCard("Kadran ibresi", symbol: "gauge.with.needle.fill", color: theme.red) {
+                HStack(spacing: 14) {
+                    Dial(title: "", unit: "km/h", value: 120, maximum: 280, step: 10, redline: nil, tint: theme.accent, animate: false)
+                        .frame(width: 110, height: 118)
+                        .environment(\.dialNeedle, NeedleStyle(rawValue: app.garage.preferences.needle ?? "") ?? .red)
+                        .allowsHitTesting(false)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 8)], spacing: 10) {
+                        ForEach(NeedleStyle.allCases) { style in needleSwatch(style) }
                     }
                 }
-                Toggle("Animasyonlar", isOn: $app.garage.preferences.animations)
-                Toggle("Dokunsal geri bildirim", isOn: $app.garage.preferences.haptics)
-            }.panel()
+            }
+            appearanceCard("Hareket ve dokunuş", symbol: "hand.tap.fill", color: theme.green) {
+                switchRow("Animasyonlar", detail: "Kadranlar ve geçişler hareketli", symbol: "sparkles", isOn: $app.garage.preferences.animations)
+                switchRow("Dokunsal geri bildirim", detail: "Dokununca hafif titreşim", symbol: "iphone.radiowaves.left.and.right", isOn: $app.garage.preferences.haptics)
+            }
         }
+    }
+
+    private func appearanceCard<Content: View>(_ title: LocalizedStringKey, symbol: String, color: Color, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                IconTile(symbol: symbol, color: color, size: 32)
+                Text(title).font(.headline)
+            }
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liftedCard(radius: 22)
+    }
+
+    private func themeTile(_ title: LocalizedStringKey, symbol: String, tag: String, colors: [Color]) -> some View {
+        let selected = app.garage.preferences.theme == tag
+        return Button { app.feedback(); withAnimation(.easeOut(duration: 0.2)) { app.garage.preferences.theme = tag } } label: {
+            VStack(spacing: 8) {
+                Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 64)
+                    .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(selected ? theme.text : theme.muted)
+            }
+            .padding(6)
+            .background(selected ? theme.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(selected ? theme.accent : theme.border.opacity(0.6), lineWidth: selected ? 2 : 0.75))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func languageTile(_ title: String, code: String, tag: String) -> some View {
+        let selected = (app.garage.preferences.language ?? "tr") == tag
+        return Button { app.feedback(); app.garage.preferences.language = tag } label: {
+            HStack(spacing: 10) {
+                Text(verbatim: code).font(.caption.weight(.heavy)).foregroundStyle(selected ? .white : theme.muted)
+                    .frame(width: 34, height: 34)
+                    .background {
+                        if selected {
+                            Circle().fill(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        } else {
+                            Circle().fill(theme.raised)
+                        }
+                    }
+                Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                Spacer(minLength: 0)
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.accent) }
+            }
+            .padding(10)
+            .background(selected ? theme.accent.opacity(0.1) : theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(selected ? theme.accent : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func needleSwatch(_ style: NeedleStyle) -> some View {
+        let selected = (NeedleStyle(rawValue: app.garage.preferences.needle ?? "") ?? .red) == style
+        return Button {
+            app.feedback()
+            withAnimation(.easeOut(duration: 0.15)) { app.garage.preferences.needle = style == .red ? nil : style.rawValue }
+        } label: {
+            VStack(spacing: 5) {
+                ZStack {
+                    Circle().fill(style.color(theme)).frame(width: 30, height: 30)
+                    if selected { Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(style == .classic ? theme.panel : .white) }
+                }
+                .padding(3)
+                .overlay(Circle().strokeBorder(selected ? style.color(theme) : .clear, lineWidth: 2))
+                Text(style.title).font(.caption2.weight(.semibold)).foregroundStyle(selected ? theme.text : theme.muted)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func switchRow(_ title: LocalizedStringKey, detail: LocalizedStringKey, symbol: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                    .frame(width: 34, height: 34).background(theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(theme.muted)
+                }
+            }
+        }
+        .tint(theme.accent)
+        .padding(12)
+        .background(theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var unitsSettings: some View {

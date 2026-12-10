@@ -9,7 +9,10 @@ struct Vehicle: Identifiable, Codable {
     var year = ""
     var engine = ""
     var engineCode = ""
+    /// Fuel the user chose: "petrol", "diesel", or "" to use what the car reports (`fuelDetected`).
     var fuel = ""
+    /// Fuel type read from the car (mode 01 PID 51), "petrol" / "diesel"; nil until read.
+    var fuelDetected: String?
     var transmission = ""
     var platform = ""
     var redline = ""
@@ -18,6 +21,8 @@ struct Vehicle: Identifiable, Codable {
     /// Coding catalogue generation (VehicleCatalog.json / server generations.id) and its display name.
     var catalogID: String?
     var catalogName: String?
+    /// The fuel the dials use: the user's choice, else what the car reported; nil when neither is known.
+    var fuelType: String? { fuel.isEmpty ? fuelDetected : fuel }
     var title: String { name.isEmpty ? "\(brand) \(model)" : name }
     var subtitle: String { [brand, catalogName ?? model, year, platform].filter { !$0.isEmpty }.joined(separator: " · ") }
 }

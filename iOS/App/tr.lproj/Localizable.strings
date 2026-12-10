@@ -747,3 +747,15 @@
 "Benzin" = "Benzin";
 "Dizel" = "Dizel";
 "Ayar bloğu" = "Ayar bloğu";
+"Yeni araç" = "Yeni araç";
+"VIN ile otomatik tanı" = "VIN ile otomatik tanı";
+"VIN’i tekrar oku" = "VIN’i tekrar oku";
+"Araç bağlanınca yakıt tipi araçtan okunur; okunamazsa senden seçmen istenir." = "Araç bağlanınca yakıt tipi araçtan okunur; okunamazsa senden seçmen istenir.";
+"Araçtan okunan: %@" = "Araçtan okunan: %@";
+"Elle seçildi; araçtan okunan değer kullanılmaz." = "Elle seçildi; araçtan okunan değer kullanılmaz.";
+"Otomatik (%@ rpm)" = "Otomatik (%@ rpm)";
+"Yakıt tipi araçtan okunamadı" = "Yakıt tipi araçtan okunamadı";
+"Devir göstergesinin kırmızı bölgesi buna göre ayarlanır." = "Devir göstergesinin kırmızı bölgesi buna göre ayarlanır.";
+"Hareket ve dokunuş" = "Hareket ve dokunuş";
+"Kadranlar ve geçişler hareketli" = "Kadranlar ve geçişler hareketli";
+"Dokununca hafif titreşim" = "Dokununca hafif titreşim";

@@ -6,6 +6,18 @@ import XCTest
 #endif
 
 final class ELMTests: XCTestCase {
+    func testFuelKind() {
+        XCTAssertEqual(ELM.fuelKind(4), "diesel")
+        XCTAssertEqual(ELM.fuelKind(19), "diesel")
+        XCTAssertEqual(ELM.fuelKind(23), "diesel")
+        XCTAssertEqual(ELM.fuelKind(1), "petrol")
+        XCTAssertEqual(ELM.fuelKind(5), "petrol")
+        XCTAssertEqual(ELM.fuelKind(17), "petrol")
+        XCTAssertNil(ELM.fuelKind(0))
+        XCTAssertNil(ELM.fuelKind(8))
+        XCTAssertNil(ELM.fuelKind(200))
+    }
+
     func testDiscoveryMaskAndMeasurements() throws {
         let blocks = try ELM.payloads("0100\rSEARCHING...\r41 00 BE 3E B8 13\r>", request: "0100", prefix: [0x41, 0])
         let available = try ELM.supported(XCTUnwrap(blocks.first), base: 0)

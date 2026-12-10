@@ -26,6 +26,7 @@ struct Dashboard: View {
                 Text(app.vehicle?.subtitle ?? "Canlı araç verileri").font(.subheadline).foregroundStyle(theme.muted)
             }
             connectionCard
+            if app.connected && app.fuelUnknown && app.vehicle?.fuelType == nil { fuelPrompt }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 speed; rpm; coolant; fourth
             }
@@ -101,6 +102,40 @@ struct Dashboard: View {
         .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 14, x: 0, y: 8)
     }
 
+    /// The car did not report its fuel type: one tap sets it on the profile (it decides the tachometer's red zone).
+    private var fuelPrompt: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                IconTile(symbol: "fuelpump.fill", color: theme.amber, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Yakıt tipi araçtan okunamadı").font(.subheadline.weight(.bold))
+                    Text("Devir göstergesinin kırmızı bölgesi buna göre ayarlanır.").font(.caption).foregroundStyle(theme.muted)
+                }
+            }
+            HStack(spacing: 10) {
+                fuelButton("Benzin", symbol: "drop.fill", value: "petrol")
+                fuelButton("Dizel", symbol: "drop.triangle.fill", value: "diesel")
+            }
+        }
+        .padding(16)
+        .liftedCard(radius: 20, highlight: theme.amber)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func fuelButton(_ title: LocalizedStringKey, symbol: String, value: String) -> some View {
+        Button {
+            guard var vehicle = app.vehicle else { return }
+            app.feedback()
+            vehicle.fuel = value
+            withAnimation(.easeOut(duration: 0.2)) { app.saveVehicle(vehicle); app.fuelUnknown = false }
+        } label: {
+            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .background(theme.raised, in: Capsule())
+        }
+        .buttonStyle(PressScale())
+    }
+
     private var animate: Bool { !reduced && app.garage.preferences.animations }
     private var speed: some View {
         let speed = app.garage.preferences.speed
@@ -112,7 +147,7 @@ struct Dashboard: View {
     private var rpm: some View {
         // Red zone: the profile's own start if set, else by fuel — diesel 4500 on a 0–6 scale, petrol 6500 on 0–8.
         let custom = app.vehicle.flatMap { Double($0.redline) }.flatMap { $0.isFinite && (1000...12000).contains($0) ? $0 : nil }
-        let diesel = app.vehicle?.fuel == "diesel"
+        let diesel = app.vehicle?.fuelType == "diesel"
         let redline = custom ?? (diesel ? 4500 : 6500)
         let maximum = max(4000, ceil((redline + 1000) / 1000) * 1000)
         return Dial(title: "MOTOR DEVRİ", unit: "rpm", value: value(12), maximum: maximum, step: 250, divisor: 1000,
