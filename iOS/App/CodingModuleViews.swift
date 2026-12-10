@@ -241,7 +241,7 @@ struct ModuleFeaturesView: View {
                     LeuchteEditorView(app: app, account: account, module: resolved ?? module, catalog: leuchte)
                 } label: {
                     toolTile("lightbulb.max.fill", [theme.amber, theme.red.opacity(0.9)], title: "Leuchte editörü",
-                             detail: String(localized: "Far, stop, sinyal ve iç aydınlatma kanalları"))
+                             detail: String(localized: "Far, stop, sinyal ve iç aydınlatma kanalları"), artwork: "LeuchteHero")
                 }
                 .buttonStyle(PressScale())
             }
@@ -257,7 +257,7 @@ struct ModuleFeaturesView: View {
         }
     }
 
-    private func toolTile(_ symbol: String, _ colors: [Color], title: LocalizedStringKey, detail: String) -> some View {
+    private func toolTile(_ symbol: String, _ colors: [Color], title: LocalizedStringKey, detail: String, artwork: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: symbol).font(.title3.weight(.semibold))
@@ -268,14 +268,28 @@ struct ModuleFeaturesView: View {
                     .frame(width: 26, height: 26).background(.white.opacity(0.2), in: Circle())
             }
             Spacer(minLength: 6)
-            Text(title).font(.subheadline.weight(.bold)).multilineTextAlignment(.leading)
-            Text(verbatim: detail).font(.caption2).opacity(0.85).lineLimit(3).multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.subheadline.weight(.heavy)).multilineTextAlignment(.leading)
+                .shadow(color: .black.opacity(artwork == nil ? 0 : 0.8), radius: 3, y: 1)
+            Text(verbatim: detail).font(.caption2.weight(.semibold)).opacity(artwork == nil ? 0.85 : 0.95).lineLimit(3)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .shadow(color: .black.opacity(artwork == nil ? 0 : 0.8), radius: 3, y: 1)
         }
         .foregroundStyle(.white)
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-        .background { CodingHeroBackground(tint: colors[0], second: colors[1]) }
+        .background {
+            if let artwork {
+                // The picture fills the tile; a dark fade from the bottom keeps the title readable over it.
+                GeometryReader { geo in
+                    Image(artwork).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height).clipped()
+                        .overlay(LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.15), .black.opacity(0.85)],
+                                                startPoint: .top, endPoint: .bottom))
+                }
+            } else {
+                CodingHeroBackground(tint: colors[0], second: colors[1])
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: colors[0].opacity(0.3), radius: 12, y: 6)
     }

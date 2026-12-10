@@ -395,9 +395,10 @@ struct Dial: View {
                 }
                 // The needle is always drawn; with no data it rests at the start of the scale.
                 Needle(fraction: fraction)
-                    .fill(value == nil ? theme.muted : needleColor)
+                    // The chosen colour shows with no data too (resting needle), just dimmer.
+                    .fill(needleColor)
                     .shadow(color: needleColor.opacity(scheme == .dark ? 0.5 : 0.25), radius: 3)
-                    .opacity(value == nil ? 0.85 : 1)
+                    .opacity(value == nil ? 0.55 : 1)
                     .animation(animate ? .easeOut(duration: 0.22) : nil, value: fraction)
                 // Needle hub: a small machined cap with a soft rim, covering the needle's pivot.
                 Circle().fill(.linearGradient(colors: [theme.text.opacity(0.55), theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing))
