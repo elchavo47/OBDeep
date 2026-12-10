@@ -26,7 +26,7 @@ struct CodingModule: Decodable, Identifiable, Hashable {
     let response: String?
     let features: Int
     let categories: [String: CodingCategory]
-    /// False for safety-critical ECUs (airbag, ABS/ESP, steering): the server never plans a write for them.
+    /// False for airbag / steering assist, for brakes / ABS / ESP unless the panel opened them, and for admin-locked modules.
     let writable: Bool
     /// VAG login code offered before a write (panel value or the known default); nil when the make has no login.
     let login: String?
