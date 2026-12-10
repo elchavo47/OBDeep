@@ -21,10 +21,28 @@ struct ModuleFeaturesView: View {
     @State private var identifying = false
     /// The module with CAN addresses + login, resolved from the first fetched page (the list no longer carries them).
     @State private var resolved: CodingModule?
+    /// Light channel editor, when the server offers it for this module (MQB central electronics).
+    @State private var leuchte: LeuchteCatalog?
 
     var body: some View {
         List {
             identitySection
+            if let leuchte, query.isEmpty {
+                Section {
+                    NavigationLink {
+                        LeuchteEditorView(app: app, account: account, module: resolved ?? module, catalog: leuchte)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "lightbulb.fill").font(.title3).foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Leuchte editörü").font(.subheadline.weight(.semibold))
+                                Text("Far, stop, sinyal ve iç aydınlatma kanallarını tek tek düzenle (Leuchte 0–34).")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
             if let problem { Text(problem).foregroundStyle(.orange) }
             ForEach(features.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || ($0.detail ?? "").localizedCaseInsensitiveContains(query) }) { feature in
                 Button { if feature.writable { editing = feature } } label: {
@@ -125,7 +143,10 @@ struct ModuleFeaturesView: View {
         defer { loading = false }
         do {
             let result = try await account.features(module: module.id, page: next, part: identity?.part, dataset: identity?.dataset)
-            if next == 0 { resolved = result.moduleInfo(features: module.features) } // carries CAN + login for the write sheet
+            if next == 0 {
+                resolved = result.moduleInfo(features: module.features) // carries CAN + login for the write sheet
+                leuchte = result.leuchte
+            }
             features.append(contentsOf: result.features)
             categories.merge(result.categories) { current, _ in current }
             page = result.page
@@ -229,6 +250,11 @@ struct FeatureWriteSheet: View {
                             }
                             .disabled(!feature.writable)
                             .onChange(of: numericValue) { choice = numericHex($0) }
+                            if feature.isLeuchte, numericMax > 0 {
+                                Slider(value: Binding(get: { Double(numericValue) }, set: { numericValue = Int($0.rounded()) }),
+                                       in: 0...Double(numericMax), step: 1)
+                                    .disabled(!feature.writable)
+                            }
                         } else if options.isEmpty {
                             Text("Bu özellik için seçenek yok.").foregroundStyle(.secondary)
                         } else if options.count <= 3 {
@@ -466,11 +492,22 @@ struct FeatureWriteSheet: View {
     private var currentText: String {
         guard !current.isEmpty else { return "—" }
         if isNumeric { return "\(numericCurrent)" }
+        // A light channel field knows its byte, so its current option can be named (or shown as an unknown code).
+        if feature.isLeuchte, let byte = leuchteCurrentHex {
+            return options.first(where: { $0.value.uppercased() == byte })?.label
+                ?? String(format: String(localized: "Bilinmeyen değer (0x%@)"), byte)
+        }
         // Only an on/off toggle can be mapped from the data block the app holds; a multi-value enum can't be (the
         // byte index lives on the server), so show "—" rather than a label that contradicts the options.
         guard feature.options.isEmpty, let on = feature.isOn(in: current) else { return "—" }
         let value = on ? feature.valueOn : feature.valueOff
         return options.first(where: { $0.value == value })?.label ?? (on ? "Açık" : "Kapalı")
+    }
+
+    /// The current byte of a light channel field, as two hex digits.
+    private var leuchteCurrentHex: String? {
+        guard let bi = feature.byteIndex, bi < current.count else { return nil }
+        return String(format: "%02X", current[bi])
     }
 
     private func start() async {
@@ -500,6 +537,11 @@ struct FeatureWriteSheet: View {
                 if isNumeric {
                     numericValue = numericCurrent
                     choice = numericHex(numericValue)
+                } else if feature.isLeuchte {
+                    // Start on the channel's own value (never on "off" by default); an unknown code leaves the
+                    // choice empty, so nothing can be written until the user picks a value.
+                    let byte = leuchteCurrentHex
+                    choice = options.first(where: { $0.value.uppercased() == byte })?.value ?? ""
                 } else {
                     let toggle = feature.options.isEmpty ? (feature.isOn(in: current) == true ? feature.valueOff : feature.valueOn) : nil
                     choice = toggle ?? options.first?.value ?? ""

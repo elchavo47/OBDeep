@@ -249,8 +249,10 @@ struct CodingModulePage: Decodable {
     let response: String?
     let writable: Bool
     let login: String?
+    /// Light channel editor (MQB BCM); only on the first page of a module it applies to.
+    let leuchte: LeuchteCatalog?
 
-    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features, address, response, writable, login }
+    enum CodingKeys: String, CodingKey { case module, name, page, pages, categories, features, address, response, writable, login, leuchte }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -264,6 +266,7 @@ struct CodingModulePage: Decodable {
         response = try? c.decodeIfPresent(String.self, forKey: .response)
         writable = (try? c.decodeIfPresent(Bool.self, forKey: .writable)) ?? true
         login = try? c.decodeIfPresent(String.self, forKey: .login)
+        leuchte = try? c.decodeIfPresent(LeuchteCatalog.self, forKey: .leuchte)
     }
 
     /// The module (with CAN addresses + login) this page describes, for handing to the write sheet.
@@ -285,4 +288,94 @@ struct AccountDevice: Decodable, Equatable, Identifiable {
     let last_seen: Int
     let current: Bool
     var id: String { "\(created_at)-\(name)" }
+}
+
+/// The light channel ("Leuchte") editor of an MQB central electronics module: 35 channels (one data block each),
+/// the 17 fields of a block and the two value lists. Every field is written as the server feature
+/// "leuchte:<channel>:<field>", through the normal coding flow (backup, verify, rollback).
+struct LeuchteCatalog: Decodable, Hashable {
+    struct Channel: Decodable, Hashable, Identifiable {
+        let index: Int
+        let did: String
+        let name: String
+        let hint: String
+        var id: Int { index }
+    }
+
+    struct Field: Decodable, Hashable, Identifiable {
+        let key: String
+        let byte: Int
+        /// type (load type list), function (light function list), dim (0...127), raw (a plain byte)
+        let kind: String
+        let label: String
+        var id: String { key }
+    }
+
+    let writable: Bool
+    let channels: [Channel]
+    let fields: [Field]
+    let types: [CodingOption]
+    let functions: [CodingOption]
+
+    func options(for field: Field) -> [CodingOption] {
+        switch field.kind {
+        case "type": return types
+        case "function": return functions
+        default: return []
+        }
+    }
+
+    /// The plain-words value of one field in a block read from the car.
+    func valueText(_ field: Field, in block: [UInt8]) -> String {
+        guard field.byte < block.count else { return "—" }
+        let byte = block[field.byte]
+        switch field.kind {
+        case "type", "function":
+            let hex = String(format: "%02X", byte)
+            if let label = options(for: field).first(where: { $0.value.uppercased() == hex })?.label { return label }
+            return String(format: String(localized: "Bilinmeyen değer (0x%@)"), hex)
+        case "dim":
+            let raw = Int(byte & 0x7F)
+            return "%\(Int((Double(raw) / 127 * 100).rounded())) · \(raw)/127"
+        default:
+            return String(format: "0x%02X", byte)
+        }
+    }
+
+    /// The field as a coding feature, so the existing write sheet can read, write and verify it.
+    func feature(channel: Channel, field: Field) -> CodingFeature {
+        CodingFeature(leuchteID: "leuchte:\(channel.index):\(field.key)",
+                      label: "Leuchte \(channel.index) · \(field.label)",
+                      detail: "\(channel.hint) (\(channel.name))",
+                      kind: (field.kind == "type" || field.kind == "function") ? "enum" : "numeric",
+                      writable: writable,
+                      did: channel.did,
+                      byteIndex: field.byte,
+                      bitMask: field.kind == "dim" ? "7F" : nil,
+                      options: options(for: field))
+    }
+}
+
+extension CodingFeature {
+    /// A light channel editor field built from the module's Leuchte catalogue (not from the feature list).
+    init(leuchteID: String, label: String, detail: String, kind: String, writable: Bool, did: String, byteIndex: Int,
+         bitMask: String?, options: [CodingOption]) {
+        self.id = leuchteID
+        self.category = "leuchte"
+        self.label = label
+        self.detail = detail
+        self.kind = kind
+        self.writable = writable
+        self.did = did
+        self.readCommand = "22 \(did.prefix(2)) \(did.suffix(2))"
+        self.byteIndex = byteIndex
+        self.bitMask = bitMask
+        self.valueOn = nil
+        self.valueOff = nil
+        self.options = options
+        self.fit = "verified"
+        self.writeBlocks = []
+    }
+
+    var isLeuchte: Bool { category == "leuchte" && id.hasPrefix("leuchte:") }
 }

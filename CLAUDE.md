@@ -19,6 +19,8 @@ iOS/App/            SwiftUI app. Biggest: CodingAPI.swift, Adapter.swift (BLE/Wi
                     CodingAccountViews.swift (ServiceNoticeCard/AccountCard/AuthCard); per-module write UI in
                     CodingModuleViews.swift (ModuleFeaturesView/FeatureWriteSheet); CodingAccount (CodingAPI.swift)
                     re-syncs /status + /account on tab open, foreground and a timer
+  LeuchteEditor.swift MQB BCM light channel editor (Leuchte 0–34), opened from ModuleFeaturesView when /coding/module
+                    sends a `leuchte` catalogue; writes go through FeatureWriteSheet (docs/CODING.md)
   CodingAPI.swift   API client + CodingAccount; the Decodable catalogue models are in CodingModels.swift
   OBD.swift         ELM/OBD decoder + UDS (0x22/0x2E) ┐ core `OBDeepCore`
   Garage.swift      vehicle profiles ┘ (Foundation only, built + tested on Linux)

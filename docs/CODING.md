@@ -117,3 +117,21 @@ monitored-but-not-failed DTC, not a fault, and is dropped — else a BCM lists h
 Both the module-scan panel and the generic `ReportView` (stored/pending/permanent + freeze frame + readiness,
 the view demo mode fills) use one compact card language: a colour status dot (red active/permanent, orange
 confirmed, yellow pending, gray past) and tinted rounded cards — keep the two in step when restyling either.
+
+## Light channel editor (Leuchte, MQB BCM)
+
+MQB central electronics (09) keep one data block per output channel: Leuchte 0–34 at DIDs 0550–0572. The first 17
+bytes are, in order: load type, functions A/B, dim AB, light control AB, functions C/D, dim CD, dimming direction CD,
+functions E/F, dim EF, functions G/H, dim GH, dimming direction GH, dimming direction EF. Longer blocks keep their
+other bytes (the write patches one byte at its index).
+
+- The server (`app/lib/Leuchte.php`) adds a `leuchte` catalogue (channels, fields, load types, light functions) to the
+  first page of `/coding/module` only for a VAG central electronics module on an MQB series whose own profile already
+  addresses a channel DID, and only while the panel setting `leuchte_editor` is on.
+- Each field is the synthetic feature `leuchte:<channel>:<field>`, resolved in `Coding::locateFeature`; it goes
+  through the normal prepare → write → result flow (backup, re-read verification, rollback, preconditions, 31347
+  login). Types and functions are `enum` (undefined codes are refused), dim values are `numeric` with mask `7F`
+  (bit 7 kept as read), the four control bytes are plain `numeric` bytes.
+- Turning `leuchte_editor` off stops new writes; a restore of an earlier Leuchte write still resolves.
+- App: `LeuchteEditor.swift` (channel list → channel view that reads the block once and shows every field) opens the
+  usual `FeatureWriteSheet`, which for Leuchte fields names the current value and starts on it (never on "off").

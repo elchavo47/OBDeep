@@ -12,7 +12,7 @@ let package = Package(
                 "AccessoryLink.swift", "Adapter.swift", "CodingAPI.swift", "CodingEnvelope.swift", "CodingScreen.swift",
                 "CodingAccountViews.swift", "CodingModels.swift", "CodingBackups.swift", "CodingBackupsView.swift",
                 "Dashboard.swift", "OBDeepApp.swift", "OnboardingView.swift", "VehicleEditor.swift", "Components.swift", "AdapterScreen.swift",
-                "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift",
+                "SettingsScreen.swift", "DiagnosticsScreen.swift", "CodingModuleViews.swift", "LeuchteEditor.swift",
                 "IntegrityGuard.swift", "BrandLogo.swift",
                 "Session.swift", "Session+Diagnostics.swift", "Session+Coding.swift",
                 "VehicleCatalog.swift", "VehicleCatalog.json", "DTCCatalog.swift", "VAGFaults.json",
