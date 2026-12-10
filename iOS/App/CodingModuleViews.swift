@@ -202,7 +202,7 @@ struct FeatureWriteSheet: View {
     private var isNumeric: Bool { feature.kind == "numeric" }
     private var numericMask: UInt8 { feature.bitMask.flatMap { UInt8($0, radix: 16) } ?? 0xFF }
     private var numericShift: Int { numericMask == 0 ? 0 : numericMask.trailingZeroBitCount }
-    private var numericMax: Int { Int(numericMask >> UInt8(numericShift)) }
+    private var numericMax: Int { feature.valueMax ?? Int(numericMask >> UInt8(numericShift)) }
     private var numericCurrent: Int {
         guard let bi = feature.byteIndex, bi < current.count else { return 0 }
         return Int((current[bi] & numericMask) >> UInt8(numericShift))

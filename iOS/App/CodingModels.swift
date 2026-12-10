@@ -173,6 +173,8 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
     let readCommand: String?
     let byteIndex: Int?
     let bitMask: String?
+    /// For a numeric field with a ceiling below its bit-mask range (e.g. a 0..100 Dimmwert). Nil = use the mask.
+    let valueMax: Int?
     let valueOn: String?
     let valueOff: String?
     let options: [CodingOption]
@@ -186,7 +188,7 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
     var isMultiBlock: Bool { writeBlocks.count > 1 }
 
     enum CodingKeys: String, CodingKey { case id, category, label, description, value_kind, writable, conditions, fit, write_dids }
-    private enum Cond: String, CodingKey { case did, command_read, byte_index, bit_mask, value_on, value_off, values }
+    private enum Cond: String, CodingKey { case did, command_read, byte_index, bit_mask, value_max, value_on, value_off, values }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -205,11 +207,12 @@ struct CodingFeature: Decodable, Identifiable, Hashable {
             readCommand = try? first.decodeIfPresent(String.self, forKey: .command_read)
             byteIndex = try? first.decodeIfPresent(Int.self, forKey: .byte_index)
             bitMask = try? first.decodeIfPresent(String.self, forKey: .bit_mask)
+            valueMax = try? first.decodeIfPresent(Int.self, forKey: .value_max)
             valueOn = try? first.decodeIfPresent(String.self, forKey: .value_on)
             valueOff = try? first.decodeIfPresent(String.self, forKey: .value_off)
             options = (try? first.decodeIfPresent([CodingOption].self, forKey: .values)) ?? []
         } else {
-            did = nil; readCommand = nil; byteIndex = nil; bitMask = nil; valueOn = nil; valueOff = nil; options = []
+            did = nil; readCommand = nil; byteIndex = nil; bitMask = nil; valueMax = nil; valueOn = nil; valueOff = nil; options = []
         }
     }
 
@@ -305,9 +308,11 @@ struct LeuchteCatalog: Decodable, Hashable {
     struct Field: Decodable, Hashable, Identifiable {
         let key: String
         let byte: Int
-        /// type (load type list), function (light function list), dim (0...127), raw (a plain byte)
+        /// type (load type list), function (light function list), dim (0...max percentage), raw (a plain byte)
         let kind: String
         let label: String
+        /// For a dim field: the brightness ceiling (Dimmwert is 0..100). Absent for other kinds.
+        let max: Int?
         var id: String { key }
     }
 
@@ -335,8 +340,9 @@ struct LeuchteCatalog: Decodable, Hashable {
             if let label = options(for: field).first(where: { $0.value.uppercased() == hex })?.label { return label }
             return String(format: String(localized: "Bilinmeyen değer (0x%@)"), hex)
         case "dim":
+            let ceiling = max(field.max ?? 100, 1)
             let raw = Int(byte & 0x7F)
-            return "%\(Int((Double(raw) / 127 * 100).rounded())) · \(raw)/127"
+            return "%\(Int((Double(raw) / Double(ceiling) * 100).rounded())) · \(raw)/\(ceiling)"
         default:
             return String(format: "0x%02X", byte)
         }
@@ -352,6 +358,7 @@ struct LeuchteCatalog: Decodable, Hashable {
                       did: channel.did,
                       byteIndex: field.byte,
                       bitMask: field.kind == "dim" ? "7F" : nil,
+                      valueMax: field.kind == "dim" ? field.max : nil,
                       options: options(for: field))
     }
 }
@@ -359,7 +366,7 @@ struct LeuchteCatalog: Decodable, Hashable {
 extension CodingFeature {
     /// A light channel editor field built from the module's Leuchte catalogue (not from the feature list).
     init(leuchteID: String, label: String, detail: String, kind: String, writable: Bool, did: String, byteIndex: Int,
-         bitMask: String?, options: [CodingOption]) {
+         bitMask: String?, valueMax: Int?, options: [CodingOption]) {
         self.id = leuchteID
         self.category = "leuchte"
         self.label = label
@@ -370,6 +377,7 @@ extension CodingFeature {
         self.readCommand = "22 \(did.prefix(2)) \(did.suffix(2))"
         self.byteIndex = byteIndex
         self.bitMask = bitMask
+        self.valueMax = valueMax
         self.valueOn = nil
         self.valueOff = nil
         self.options = options

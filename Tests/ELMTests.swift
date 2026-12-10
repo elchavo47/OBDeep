@@ -92,4 +92,31 @@ final class ELMTests: XCTestCase {
         XCTAssertEqual(try UDS.payload(raw, service: 0x6E, did: "0564"), [])
         XCTAssertNil(UDS.negative(raw, service: 0x2E))
     }
+
+#if !SWIFT_PACKAGE
+    // LeuchteCatalog lives in the app target (not OBDeepCore), so this runs under Xcode/CI only.
+    /// Real Golf 7 BCM block (DID 0564 "20 BR L A71"), validated field-by-field against Car Scanner. Locks the
+    /// catalogue offsets: a wrong layout read the stop lamp as "Selektör" and brightness 100 as an unknown function.
+    func testLeuchteCatalogDecodesRealBlock() throws {
+        let json = """
+        {"writable":true,
+         "channels":[{"index":20,"did":"0564","name":"BR L A71","hint":"Sol stop"}],
+         "fields":[{"key":"type","byte":0,"kind":"type","label":"Tip"},
+                   {"key":"fa","byte":4,"kind":"function","label":"A"},
+                   {"key":"fc","byte":7,"kind":"function","label":"C"},
+                   {"key":"dab","byte":6,"kind":"dim","label":"AB","max":100},
+                   {"key":"dcd","byte":9,"kind":"dim","label":"CD","max":100}],
+         "types":[{"value":"0D","label":"Stop lambası"}],
+         "functions":[{"value":"18","label":"Fren (stop)"},{"value":"08","label":"Park (genel)"}]}
+        """
+        let cat = try JSONDecoder().decode(LeuchteCatalog.self, from: Data(json.utf8))
+        let block: [UInt8] = [0x0D, 0x10, 0x00, 0x39, 0x18, 0x00, 0x64, 0x08, 0x09, 0x1C, 0, 0, 0, 0, 0, 0]
+        func text(_ key: String) -> String { cat.valueText(cat.fields.first { $0.key == key }!, in: block) }
+        XCTAssertEqual(text("type"), "Stop lambası")
+        XCTAssertEqual(text("fa"), "Fren (stop)")        // byte 4 = 0x18, not "Selektör"
+        XCTAssertEqual(text("fc"), "Park (genel)")       // byte 7 = 0x08
+        XCTAssertEqual(text("dab"), "%100 · 100/100")    // byte 6 = 0x64 = 100%, not an unknown function
+        XCTAssertEqual(text("dcd"), "%28 · 28/100")      // byte 9 = 0x1C = 28%
+    }
+#endif
 }
