@@ -153,7 +153,7 @@ extension Session {
             // ATCFC1 turns ON CAN auto flow control: without it the adapter never sends the flow-control frame, so a
             // multi-frame 19 02 reply (a module with several DTCs — e.g. BCM 09 with 5, dashboard 17 with 2) stalls
             // after the first frame and the module looks empty, while single-DTC modules (single frame) still read.
-            for setting in ["ATAL", "ATCAF1", "ATCFC1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
+            for setting in ["ATAL", "ATCAF1", "ATCFC1"] { _ = try? await adapter.command(setting, seconds: 3) }
             var found: [ModuleScanResult] = []
             for (index, module) in modules.enumerated() {
                 guard token == epoch, !cancelScan, !Task.isCancelled else { break }
@@ -169,14 +169,28 @@ extension Session {
                 _ = try? await adapter.command("ATSH " + module.request, seconds: 3)
                 let filter = (try? await adapter.command("ATCRA " + module.response, seconds: 3)) ?? "(yanıt yok)"
                 _ = try? await adapter.command("ATFCSH " + module.request, seconds: 3)
+                // Flow-control mode 1 only after its header (ATFCSH) and data (ATFCSD) exist: an adapter refuses
+                // ATFCSM 1 while no FC header is defined. Sent once at scan start, that refusal left the FIRST scan
+                // with automatic flow control (sent to response-8, which VAG modules ignore), so every multi-frame
+                // 19 02 reply stopped after its first frame and only single-frame modules showed faults; a second
+                // scan worked because the header from the first one was still set.
+                let flow = (try? await adapter.command("ATFCSM 1", seconds: 3)) ?? "(yanıt yok)"
                 // Open an extended diagnostic session, then read DTCs with status mask 0xAE — NOT 0xFF. Several
                 // VAG modules report nothing to 0xFF but return their faults to 0xAE, and some answer 19 02 only
                 // inside 10 03. Example: the climate ECU (714->7B0) replies 59 02 19 05 06 06 09 to 19 02 AE but
                 // is silent to 19 02 FF.
                 let session = (try? await adapter.command("10 03", seconds: 4)) ?? "(yanıt yok)"
-                let reply = try? await adapter.command("19 02 AE", seconds: 6)
+                var reply = try? await adapter.command("19 02 AE", seconds: 6)
+                var note = ""
+                // A multi-frame reply that arrived short (fewer bytes than its length header) is asked for once more.
+                if let first = reply, Self.incompleteMultiFrame(first) {
+                    note = "  eksik geldi, tekrar istendi: \(Self.oneLine(first))\n"
+                    _ = try? await adapter.command("ATFCSM 1", seconds: 3)
+                    reply = try? await adapter.command("19 02 AE", seconds: 6)
+                }
                 moduleScanLog += "\n[\(module.code)] \(module.name) \(module.request)→\(module.response)\n"
-                    + "  ATCRA: \(Self.oneLine(filter))\n  10 03: \(Self.oneLine(session))\n  19 02 AE: \(reply.map(Self.oneLine) ?? "(zaman aşımı)")\n"
+                    + "  ATCRA: \(Self.oneLine(filter))  ATFCSM 1: \(Self.oneLine(flow))\n  10 03: \(Self.oneLine(session))\n" + note
+                    + "  19 02 AE: \(reply.map(Self.oneLine) ?? "(zaman aşımı)")\(reply.map { Self.incompleteMultiFrame($0) } == true ? "  (EKSİK)" : "")\n"
                 guard let raw = reply else { continue }
                 if let codes = UDS.troubleCodes(raw) {
                     found.append(ModuleScanResult(module: module, codes: codes))
@@ -221,7 +235,7 @@ extension Session {
             // ATCFC1 turns ON CAN auto flow control: without it the adapter never sends the flow-control frame, so a
             // multi-frame 19 02 reply (a module with several DTCs — e.g. BCM 09 with 5, dashboard 17 with 2) stalls
             // after the first frame and the module looks empty, while single-DTC modules (single frame) still read.
-            for setting in ["ATAL", "ATCAF1", "ATCFC1", "ATFCSD 30 00 00", "ATFCSM 1"] { _ = try? await adapter.command(setting, seconds: 3) }
+            for setting in ["ATAL", "ATCAF1", "ATCFC1"] { _ = try? await adapter.command(setting, seconds: 3) }
             // Same addressing the scan uses, including the BMW gateway's extended-address byte on flow control.
             if let ext = module.extended {
                 _ = try? await adapter.command("ATCEA " + ext, seconds: 3)
@@ -233,6 +247,7 @@ extension Session {
             _ = try? await adapter.command("ATSH " + module.request, seconds: 3)
             _ = try? await adapter.command("ATCRA " + module.response, seconds: 3)
             _ = try? await adapter.command("ATFCSH " + module.request, seconds: 3)
+            _ = try? await adapter.command("ATFCSM 1", seconds: 3) // only valid once ATFCSH/ATFCSD are set
             // Many modules only accept the clear inside an extended session.
             _ = try? await adapter.command("10 03", seconds: 4)
             let clearRaw = try? await adapter.command("14 FF FF FF", seconds: 8)
@@ -376,5 +391,20 @@ extension Session {
     static func oneLine(_ raw: String) -> String {
         raw.replacingOccurrences(of: "\r", with: " | ").replacingOccurrences(of: "\n", with: " | ")
             .trimmingCharacters(in: CharacterSet(charactersIn: " |>"))
+    }
+
+    /// True when an ELM multi-frame reply is shorter than its own length header (e.g. "013" = 19 bytes but only frame
+    /// "0:" arrived): the module's consecutive frames were not received, so the message cannot be trusted.
+    static func incompleteMultiFrame(_ raw: String) -> Bool {
+        let lines = raw.uppercased().components(separatedBy: CharacterSet(charactersIn: "\r\n"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let header = lines.first(where: { $0.count == 3 && $0.allSatisfy(\.isHexDigit) }),
+              let declared = Int(header, radix: 16) else { return false }
+        var received = 0
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":"), line[..<colon].count == 1 else { continue }
+            received += line[line.index(after: colon)...].filter(\.isHexDigit).count / 2
+        }
+        return received < declared
     }
 }
