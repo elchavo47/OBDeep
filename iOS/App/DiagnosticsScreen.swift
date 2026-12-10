@@ -339,7 +339,7 @@ struct ReportView: View {
                 Spacer()
                 Text(verbatim: item.category).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             }
-            GenericCodeText(code: item, brand: app.vehicle?.brand ?? "").padding(.leading, 15)
+            GenericCodeText(code: item, brand: brand).padding(.leading, 15)
         }
         .padding(.vertical, 8).padding(.horizontal, 11)
         .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
