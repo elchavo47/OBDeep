@@ -12,6 +12,81 @@ struct ServiceNoticeCard: View {
     @State private var checking = false
 
     var body: some View {
+        switch kind {
+        case .maintenance: artCard(image: "MaintenanceHero", symbol: "wrench.and.screwdriver.fill", tint: Palette(night: true).amber)
+        case .paused: artCard(image: "CodingPausedHero", symbol: "lock.fill", tint: Palette(night: true).red)
+        default: classicCard
+        }
+    }
+
+    /// Maintenance / coding paused: the artwork fills the card's width uncropped and fades into the dark text area.
+    private func artCard(image: String, symbol: String, tint: Color) -> some View {
+        let night = Palette(night: true)
+        let base = Color(red: 0.008, green: 0.04, blue: 0.1)
+        return VStack(alignment: .leading, spacing: 0) {
+            Image(image).resizable().aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [base.opacity(0), base], startPoint: .top, endPoint: .bottom).frame(height: 110)
+                }
+                .overlay(alignment: .topLeading) {
+                    HStack(spacing: 8) {
+                        Image(systemName: symbol).font(.caption.weight(.bold))
+                        Text(LocalizedStringKey(kind == .maintenance ? "Bakım modu" : "Kodlama kapalı")).font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .overlay(Capsule().strokeBorder(tint.opacity(0.5), lineWidth: 1))
+                    .padding(16)
+                    .scaleEffect(pulse ? 1.03 : 1)
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(LocalizedStringKey(kind == .maintenance ? "Bakım çalışması" : "Kodlama kısa bir süre kapalı"))
+                    .font(.title2.bold()).foregroundStyle(.white)
+                if kind == .maintenance, !note.isEmpty {
+                    Text(verbatim: note).font(.body).foregroundStyle(.white)
+                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                } else {
+                    Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor."))
+                        .font(.body).foregroundStyle(.white.opacity(0.85))
+                }
+                Text(LocalizedStringKey(kind == .maintenance ? "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder." : "Tekrar açıldığında bu ekran kendiliğinden kapanır."))
+                    .font(.footnote).foregroundStyle(night.muted)
+                Button {
+                    guard !checking else { return }
+                    checking = true
+                    Task { await retry(); checking = false }
+                } label: {
+                    HStack(spacing: 8) {
+                        if checking { ProgressView().controlSize(.small).tint(.white) } else { Image(systemName: "arrow.clockwise") }
+                        Text("Şimdi kontrol et")
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 48)
+                    .background(.white.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                }
+                .buttonStyle(PressScale())
+                .disabled(checking)
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 18).padding(.bottom, 20).padding(.top, 2)
+        }
+        .background(base)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+
+    @ViewBuilder private var classicCard: some View {
         let theme = Palette(night: scheme == .dark)
         let tint: Color = { switch kind { case .maintenance: return theme.amber; case .updateRequired: return theme.red; case .integrityBlocked: return theme.red; case .paused: return theme.accent } }()
         let symbol: String = { switch kind { case .maintenance: return "wrench.and.screwdriver.fill"; case .updateRequired: return "arrow.down.circle.fill"; case .integrityBlocked: return "exclamationmark.shield.fill"; case .paused: return "pause.circle.fill" } }()
