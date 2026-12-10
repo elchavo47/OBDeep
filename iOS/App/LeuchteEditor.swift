@@ -94,7 +94,7 @@ struct LeuchteChannelView: View {
         FieldGroup(id: "cd", title: "Fonksiyon C / D", keys: ["fc", "fd", "dcd"]),
         FieldGroup(id: "ef", title: "Fonksiyon E / F", keys: ["fe", "ff", "def"]),
         FieldGroup(id: "gh", title: "Fonksiyon G / H", keys: ["fg", "fh", "dgh"]),
-        FieldGroup(id: "raw", title: "Gelişmiş (ham baytlar)", keys: ["cab", "rcd", "ref", "rgh"]),
+        FieldGroup(id: "raw", title: "Gelişmiş (ham baytlar)", keys: ["ca", "cb", "cc"]),
     ]
 
     var body: some View {
