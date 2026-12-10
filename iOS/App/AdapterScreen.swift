@@ -118,12 +118,10 @@ struct AdapterScreen: View {
             } else {
                 // Not connected: the adapter artwork, darkened on the left where the text sits.
                 ZStack {
-                    Image("AdapterHero").resizable().scaledToFill()
-                    LinearGradient(colors: [.black.opacity(0.78), .black.opacity(0.45), .black.opacity(0.1)], startPoint: .leading, endPoint: .trailing)
+                    HeroArtwork(name: "AdapterHero", anchor: .bottomTrailing)
                     if failure != nil { theme.red.opacity(0.35) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .accessibilityHidden(true)
             }
         }
         .animation(.easeOut(duration: 0.25), value: statusTitle)

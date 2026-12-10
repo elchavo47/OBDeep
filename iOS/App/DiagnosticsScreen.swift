@@ -2,83 +2,21 @@ import SwiftUI
 
 struct DiagnosticsScreen: View {
     @ObservedObject var app: Session
-    @State private var confirm = false
     @State private var selectedReport: Report?
-    @State private var moduleToClear: Session.ModuleScanResult?
     /// Show stored-but-not-active ("archive") codes in the module scan. On by default, like a full report.
     @AppStorage("obdeep.dtc.showInactive") private var showInactive = true
+    @Environment(\.colorScheme) private var scheme
+    private var theme: Palette { Palette(night: scheme == .dark) }
+    private var canScan: Bool { (app.connected || app.demo) && !app.working }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Arıza teşhisi").font(.largeTitle.bold())
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top) {
-                    Label("OBD-II taraması", systemImage: "waveform.path.ecg").font(.headline)
-                    Spacer()
-                    if let mil = app.report?.mil {
-                        Text(mil ? "MIL açık" : "MIL kapalı").font(.caption.bold()).foregroundStyle(mil ? Color.orange : Color.secondary)
-                    }
-                }
-                if let title = app.scanTitle {
-                    Text(LocalizedStringKey(title)).font(.subheadline.bold())
-                    ProgressView(value: Double(app.stage), total: 4)
-                    Text("Tamamlanan adım \(app.stage)/4").font(.caption).foregroundStyle(.secondary)
-                    Button("Taramayı durdur") { app.cancelDiagnostics() }
-                } else {
-                    Text(app.connected ? "Kayıtlı, bekleyen ve kalıcı hata kodlarını tara."
-                         : (app.demo ? "Demo modu: örnek arıza kodları simüle edilir." : "Taramaya başlamak için adaptöre bağlan."))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Taramayı başlat") { app.feedback(); app.diagnosticScan() }.buttonStyle(.borderedProminent)
-                        Button("Kodları sil", role: .destructive) { confirm = true }.buttonStyle(.bordered)
-                    }.disabled(!(app.connected || app.demo) || app.working)
-                }
-            }.panel()
+            Text("Arıza teşhisi").font(.largeTitle.bold()).tracking(-1)
+            obdCard
             moduleScanPanel
             if let report = app.report { ReportView(report: report, previous: previousReport(for: report), brand: app.vehicle?.brand ?? "") }
-            if !app.history.isEmpty {
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("Tarama geçmişi").font(.headline)
-                    ForEach(app.history) { item in
-                        Button {
-                            selectedReport = item
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(LocalizedStringKey(item.label)).fontWeight(.medium)
-                                    Text(item.date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
-                                }
-                                Spacer()
-                                if item.hasResponse && item.unavailable.isEmpty {
-                                    Text("\(item.codes.count) kod").foregroundStyle(.secondary)
-                                } else {
-                                    Text(item.hasResponse ? "Kısmi tarama" : "Yanıt yok").foregroundStyle(.secondary)
-                                }
-                                Image(systemName: "chevron.right").font(.caption)
-                            }.font(.subheadline)
-                        }
-                    }
-                }.panel()
-            }
+            if !app.history.isEmpty { historyCard }
         }
-        .overlay {
-            if confirm {
-                ConfirmDialog(icon: "trash",
-                              title: "Arıza bilgileri silinsin mi?",
-                              message: "Araç durmalı ve motor kapalı, kontak açık olmalı. Freeze Frame ve emisyon hazırlık bilgileri sıfırlanabilir. Fiziksel arıza onarılmaz. Kalıcı DTC’ler kalabilir.",
-                              confirmTitle: "Sil ve tekrar tara",
-                              onConfirm: { confirm = false; app.feedback(); app.diagnosticScan(clear: true) },
-                              onCancel: { confirm = false })
-            } else if let target = moduleToClear {
-                ConfirmDialog(icon: "trash",
-                              title: "Bu modüldeki hata kodları silinsin mi?",
-                              message: "Silme, modülün arıza hafızasını temizler. Arızanın kök nedeni hâlâ varsa kod kısa süre sonra tekrar gelebilir. Araç dursun, kontak açık olsun.",
-                              confirmTitle: "Hataları sil",
-                              onConfirm: { app.feedback(); app.clearModuleFaults(target.module); moduleToClear = nil },
-                              onCancel: { moduleToClear = nil })
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: confirm)
-        .animation(.easeInOut(duration: 0.2), value: moduleToClear != nil)
         .sheet(item: $selectedReport) { report in
             NavigationStack {
                 ScrollView { ReportView(report: report, previous: previousReport(for: report), brand: app.vehicle?.brand ?? "").padding() }.navigationTitle("Tarama sonucu")
@@ -86,50 +24,170 @@ struct DiagnosticsScreen: View {
         }
     }
 
+    /// A full-width primary action: gradient capsule with an icon.
+    private func primaryButton(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                .shadow(color: theme.accent.opacity(0.3), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func secondaryButton(_ title: LocalizedStringKey, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background(tint.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func progressBlock(title: String?, done: Int, total: Int, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold)) }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(theme.raised)
+                    Capsule().fill(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width * CGFloat(done) / CGFloat(max(total, 1)))
+                }
+            }
+            .frame(height: 8)
+            HStack {
+                Text(verbatim: detail).font(.caption.monospacedDigit()).foregroundStyle(theme.muted).lineLimit(1)
+                Spacer()
+                Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption.weight(.semibold)).foregroundStyle(theme.red)
+            }
+        }
+    }
+
+    /// OBD-II (engine / emissions) scan: status, MIL, scan and clear.
+    private var obdCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                IconTile(symbol: "waveform.path.ecg", color: theme.accent, size: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("OBD-II taraması").font(.headline)
+                    Text(app.connected ? "Kayıtlı, bekleyen ve kalıcı hata kodlarını tara."
+                         : (app.demo ? "Demo modu: örnek arıza kodları simüle edilir." : "Taramaya başlamak için adaptöre bağlan."))
+                        .font(.caption).foregroundStyle(theme.muted)
+                }
+                Spacer(minLength: 6)
+                if let mil = app.report?.mil {
+                    Label(mil ? "MIL açık" : "MIL kapalı", systemImage: mil ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                        .font(.caption2.weight(.bold)).foregroundStyle(mil ? theme.amber : theme.green)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background((mil ? theme.amber : theme.green).opacity(0.12), in: Capsule())
+                }
+            }
+            if app.scanTitle != nil {
+                progressBlock(title: app.scanTitle, done: app.stage, total: 4,
+                              detail: String(format: String(localized: "Adım %lld/4"), app.stage))
+            } else {
+                HStack(spacing: 10) {
+                    primaryButton("Taramayı başlat", symbol: "play.fill") { app.feedback(); app.diagnosticScan() }
+                    secondaryButton("Kodları sil", symbol: "trash", tint: theme.red) { askClearAll() }
+                        .frame(maxWidth: 140)
+                }
+                .disabled(!canScan)
+                .opacity(canScan ? 1 : 0.5)
+            }
+        }
+        .panel()
+    }
+
     /// Every control module of the make asked for its own trouble codes (ABS, climate, body, …).
     private var moduleScanPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Tüm modüller", systemImage: "square.stack.3d.up.fill").font(.headline)
-            if let progress = app.moduleProgress {
-                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-                HStack {
-                    Text(verbatim: "\(progress.done)/\(progress.total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    if !progress.name.isEmpty { Text(LocalizedStringKey(progress.name)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                    Spacer()
-                    Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                IconTile(symbol: "square.stack.3d.up.fill", color: theme.violet, size: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Tüm modüller").font(.headline)
+                    Text("Motor, ABS, klima, merkezi elektronik ve diğer bütün modüllerin hata kodlarını tek tek okur.")
+                        .font(.caption).foregroundStyle(theme.muted)
                 }
+            }
+            if let progress = app.moduleProgress {
+                progressBlock(title: nil, done: progress.done, total: progress.total,
+                              detail: "\(progress.done)/\(progress.total)" + (progress.name.isEmpty ? "" : " · " + NSLocalizedString(progress.name, comment: "")))
             } else {
-                Text("Motor, ABS, klima, merkezi elektronik ve diğer bütün modüllerin hata kodlarını tek tek okur.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Button("Modülleri tara") { app.feedback(); app.scanModules() }
-                    .buttonStyle(.borderedProminent)
+                primaryButton("Modülleri tara", symbol: "magnifyingglass") { app.feedback(); app.scanModules() }
                     .disabled(!app.connected || app.working)
+                    .opacity(app.connected && !app.working ? 1 : 0.5)
             }
             Toggle(isOn: $showInactive) {
                 Text("Etkin olmayan (arşiv) hataları göster").font(.subheadline)
             }
+            .tint(theme.accent)
             if !app.moduleResults.isEmpty {
                 let faulty = app.moduleResults.filter { !visible($0.codes ?? []).isEmpty }
                 let unreadable = app.moduleResults.filter { $0.codes == nil }.count
                 let clean = app.moduleResults.count - faulty.count - unreadable
                 HStack(spacing: 8) {
-                    Image(systemName: faulty.isEmpty ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(faulty.isEmpty ? .green : .orange)
-                    Text(faulty.isEmpty ? "\(app.moduleResults.count) modül tarandı · tümü temiz"
-                                        : "\(faulty.count) modülde arıza · \(app.moduleResults.count) modül tarandı")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
+                    statTile(value: faulty.count, label: "arızalı", color: faulty.isEmpty ? theme.green : theme.red)
+                    statTile(value: clean, label: "temiz", color: theme.green)
+                    statTile(value: unreadable, label: "yanıtsız", color: theme.muted)
                 }
                 ForEach(faulty) { faultyModuleCard($0) }
-                if clean > 0 { scanSummaryLine("checkmark.circle.fill", .green, "\(clean) modül temiz") }
-                if unreadable > 0 { scanSummaryLine("minus.circle", .gray, "\(unreadable) modül yanıt vermedi") }
-                if let text = moduleScanText {
-                    ShareLink(item: text) { Label("Sonucu paylaş", systemImage: "square.and.arrow.up").font(.subheadline) }
-                        .padding(.top, 2)
+                HStack(spacing: 10) {
+                    if let text = moduleScanText {
+                        ShareLink(item: text) {
+                            Label("Sonucu paylaş", systemImage: "square.and.arrow.up").font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12).padding(.vertical, 8).background(theme.raised, in: Capsule())
+                        }
+                    }
+                    if !app.moduleScanLog.isEmpty {
+                        ShareLink(item: app.moduleScanLog) {
+                            Label("Ham günlük", systemImage: "doc.text.magnifyingglass").font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12).padding(.vertical, 8).background(theme.raised, in: Capsule())
+                        }
+                    }
+                    Spacer()
                 }
-                if !app.moduleScanLog.isEmpty {
-                    ShareLink(item: app.moduleScanLog) { Label("Ham tarama günlüğünü paylaş", systemImage: "doc.text.magnifyingglass").font(.subheadline) }
+                .foregroundStyle(theme.text)
+            }
+        }
+        .panel()
+    }
+
+    private func statTile(value: Int, label: LocalizedStringKey, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(verbatim: "\(value)").font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(color)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 10)
+        .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var historyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Tarama geçmişi", symbol: "clock.arrow.circlepath", color: theme.cyan)
+            ForEach(app.history) { item in
+                Button { selectedReport = item } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: item.codes.isEmpty ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(item.codes.isEmpty ? theme.green : theme.amber)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(LocalizedStringKey(item.label)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                            Text(item.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(theme.muted)
+                        }
+                        Spacer()
+                        Group {
+                            if item.hasResponse && item.unavailable.isEmpty { Text("\(item.codes.count) kod") }
+                            else { Text(item.hasResponse ? "Kısmi tarama" : "Yanıt yok") }
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.muted)
+                    }
+                    .padding(12)
+                    .background(theme.raised.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .panel()
@@ -172,33 +230,39 @@ struct DiagnosticsScreen: View {
         }
     }
 
-    /// One faulty module as a compact card: the module, a fault count and its codes with a colored status dot each.
+    /// One faulty module as a card: the module, a fault count, its codes, and a small clear button.
     private func faultyModuleCard(_ result: Session.ModuleScanResult) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                Text(verbatim: result.module.code).font(.caption2.monospaced().weight(.bold))
-                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule()).foregroundStyle(.orange)
+        let codes = visible(result.codes ?? [])
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text(verbatim: result.module.code).font(.caption.monospaced().weight(.bold)).foregroundStyle(theme.red)
+                    .frame(width: 34, height: 34).background(theme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Group {
                     if result.module.localized { Text(LocalizedStringKey(result.module.name)) } else { Text(verbatim: result.module.name) }
-                }.font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                .font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer()
-                Text("\(visible(result.codes ?? []).count)").font(.caption.weight(.bold)).foregroundStyle(.orange)
-                    .padding(.horizontal, 7).padding(.vertical, 2).background(Color.orange.opacity(0.15), in: Capsule())
+                Text(String(format: String(localized: "%lld hata"), codes.count)).font(.caption.weight(.bold)).foregroundStyle(theme.red)
+                    .padding(.horizontal, 8).padding(.vertical, 3).background(theme.red.opacity(0.12), in: Capsule())
             }
-            ForEach(visible(result.codes ?? []), id: \.code) { code in
-                DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code), brand: app.vehicle?.brand ?? "")
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(codes, id: \.code) { code in
+                    DTCRow(code: code, color: dtcColor(code), label: dtcLabel(code), brand: app.vehicle?.brand ?? "")
+                }
             }
-            Button(role: .destructive) { moduleToClear = result } label: {
-                Label("Hataları sil", systemImage: "trash").font(.caption.weight(.semibold))
+            HStack {
+                Spacer()
+                Button { askClear(result) } label: {
+                    Label("Hataları sil", systemImage: "trash").font(.caption.weight(.semibold)).foregroundStyle(theme.red)
+                        .padding(.horizontal, 12).padding(.vertical, 7).background(theme.red.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!app.connected || app.working)
             }
-            .buttonStyle(.bordered)
-            .tint(.orange)
-            .disabled(!app.connected || app.working)
-            .padding(.top, 3)
         }
-        .padding(11)
-        .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.orange.opacity(0.18), lineWidth: 1))
+        .padding(14)
+        .background(theme.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(theme.red.opacity(0.18), lineWidth: 1))
     }
 
     private func scanSummaryLine(_ icon: String, _ color: Color, _ text: LocalizedStringKey) -> some View {
@@ -238,6 +302,18 @@ struct DiagnosticsScreen: View {
             lines.append("\(result.module.code) \(result.module.name): \(codes)")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private func askClearAll() {
+        app.dialog = AppDialog(icon: "trash", title: "Arıza bilgileri silinsin mi?",
+                               message: "Araç durmalı ve motor kapalı, kontak açık olmalı. Freeze Frame ve emisyon hazırlık bilgileri sıfırlanabilir. Fiziksel arıza onarılmaz. Kalıcı DTC’ler kalabilir.",
+                               confirmTitle: "Sil ve tekrar tara") { [app] in app.feedback(); app.diagnosticScan(clear: true) }
+    }
+
+    private func askClear(_ result: Session.ModuleScanResult) {
+        app.dialog = AppDialog(icon: "trash", title: "Bu modüldeki hata kodları silinsin mi?",
+                               message: "Silme, modülün arıza hafızasını temizler. Arızanın kök nedeni hâlâ varsa kod kısa süre sonra tekrar gelebilir. Araç dursun, kontak açık olsun.",
+                               confirmTitle: "Hataları sil") { [app] in app.feedback(); app.clearModuleFaults(result.module) }
     }
 
     private func previousReport(for report: Report) -> Report? {
@@ -427,6 +503,17 @@ struct ReportView: View {
 /// OBDeep's own centred confirmation dialog, used in place of the system action sheet (which appears awkwardly at the
 /// top/bottom). A dimmed backdrop, an icon, title + message and a Cancel / destructive button row, styled with the app
 /// palette. Tapping the backdrop or Cancel dismisses it.
+/// What `MainView` shows over everything as a `ConfirmDialog` (see `Session.dialog`).
+struct AppDialog: Identifiable {
+    let id = UUID()
+    var icon = "exclamationmark.triangle.fill"
+    let title: String
+    let message: String
+    let confirmTitle: String
+    var confirmColor: Color = .red
+    let onConfirm: () -> Void
+}
+
 struct ConfirmDialog: View {
     var icon: String = "exclamationmark.triangle.fill"
     let title: String

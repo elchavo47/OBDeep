@@ -37,6 +37,8 @@ final class Session: ObservableObject {
     /// Why the last connection attempt failed (nil while connecting / connected). Kept apart from `message`, so the
     /// adapter screen can show it without touching other global notices.
     @Published var connectionError: String?
+    /// A confirmation shown over the whole app window (not inside a scrolling screen, where it would sit mid-list).
+    @Published var dialog: AppDialog?
     /// Simulated live data with no adapter. Never true together with `connected`.
     @Published var demo = false
     /// The adapter answers but the car does not (ignition off is the usual cause): the connection stays open and keeps

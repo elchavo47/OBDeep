@@ -364,23 +364,7 @@ struct FeatureWriteSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    sheetCard {
-                        HStack(alignment: .top, spacing: 12) {
-                            IconTile(symbol: feature.writable ? "slider.horizontal.3" : "eye.fill",
-                                     color: feature.writable ? theme.accent : theme.muted, size: 42)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: feature.label).font(.title3.weight(.bold)).foregroundStyle(theme.text)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                HStack(spacing: 8) {
-                                    FitBadge(fit: feature.fit)
-                                    Text(verbatim: ModuleName(module.name).title).font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
-                                }
-                            }
-                        }
-                        if let detail = feature.detail, !detail.isEmpty {
-                            Text(verbatim: detail).font(.subheadline).foregroundStyle(theme.muted)
-                        }
-                    }
+                    headerHero
                     phaseContent
                     if let logStart {
                         CodingLogSection(adapter: app.adapter, from: logStart) { showLog = true }
@@ -406,6 +390,32 @@ struct FeatureWriteSheet: View {
         .fullScreenCover(isPresented: $showLog) {
             CodingLogViewer(adapter: app.adapter, from: logStart ?? 0, module: module.name, feature: feature.label)
         }
+    }
+
+    /// The setting's header: a coloured hero with the module's system colour, its icon, name, fit and description.
+    private var headerHero: some View {
+        let plain = ModuleName(module.name)
+        let tint = plain.system.color(theme)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: plain.system.symbol).font(.subheadline.weight(.bold))
+                    .frame(width: 32, height: 32).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text(verbatim: plain.title).font(.caption.weight(.bold)).textCase(.uppercase).opacity(0.85)
+                Spacer()
+                FitBadge(fit: feature.fit)
+                    .padding(2).background(.white, in: Capsule())
+            }
+            Text(verbatim: feature.label).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            if let detail = feature.detail, !detail.isEmpty {
+                Text(verbatim: detail).font(.subheadline).opacity(0.85).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [tint, tint.opacity(0.75), theme.violet.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: tint.opacity(0.25), radius: 14, y: 6)
     }
 
     @ViewBuilder private var phaseContent: some View {
@@ -504,18 +514,22 @@ struct FeatureWriteSheet: View {
 
     @ViewBuilder private var valueControls: some View {
         if isNumeric {
-            Stepper(value: $numericValue, in: 0...max(numericMax, 0)) {
-                HStack {
-                    Text("Değer").font(.subheadline)
-                    Spacer()
-                    Text(verbatim: "\(numericValue)").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(theme.accent)
-                    Text(verbatim: "/ \(numericMax)").font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
+            // A number: round − / + buttons around a big value, and a slider for the whole range.
+            HStack(spacing: 16) {
+                stepButton("minus", enabled: numericValue > 0) { numericValue -= 1 }
+                VStack(spacing: 2) {
+                    Text(verbatim: "\(numericValue)").font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(theme.accent).contentTransition(.numericText())
+                    Text(String(format: String(localized: "0 – %lld arası"), numericMax)).font(.caption).foregroundStyle(theme.muted)
                 }
+                .frame(maxWidth: .infinity)
+                stepButton("plus", enabled: numericValue < numericMax) { numericValue += 1 }
             }
             .onChange(of: numericValue) { choice = numericHex($0) }
-            if feature.isLeuchte, numericMax > 0 {
+            if numericMax > 0 {
                 Slider(value: Binding(get: { Double(numericValue) }, set: { numericValue = Int($0.rounded()) }),
                        in: 0...Double(numericMax), step: 1)
+                    .tint(theme.accent)
             }
         } else if options.isEmpty {
             Text("Bu özellik için seçenek yok.").font(.subheadline).foregroundStyle(theme.muted)
@@ -525,6 +539,17 @@ struct FeatureWriteSheet: View {
                 ForEach(options, id: \.value) { option in optionRow(option) }
             }
         }
+    }
+
+    private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.12)) { action() } } label: {
+            Image(systemName: symbol).font(.title3.weight(.bold))
+                .foregroundStyle(enabled ? theme.accent : theme.muted.opacity(0.5))
+                .frame(width: 52, height: 52)
+                .background(enabled ? theme.accent.opacity(0.12) : theme.raised, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 
     /// One selectable option: a full-width tappable row with a radio mark; the car's current value is tagged.

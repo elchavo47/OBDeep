@@ -246,6 +246,15 @@ struct MainView: View {
         .background(theme.background.ignoresSafeArea())
         .sheet(isPresented: $pairing) { AdapterScreen(app: app, adapter: app.adapter) }
         .overlay {
+            if let dialog = app.dialog {
+                ConfirmDialog(icon: dialog.icon, title: dialog.title, message: dialog.message, confirmTitle: dialog.confirmTitle,
+                              confirmColor: dialog.confirmColor,
+                              onConfirm: { app.dialog = nil; dialog.onConfirm() },
+                              onCancel: { app.dialog = nil })
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: app.dialog?.id)
+        .overlay {
             if !revealed {
                 theme.background.ignoresSafeArea()
                     .overlay { Image("Brand").resizable().scaledToFit().frame(width: 100).clipShape(RoundedRectangle(cornerRadius: 20)) }
@@ -289,5 +298,24 @@ struct SimulationStrip: View {
         .frame(maxWidth: .infinity)
         .background(Color(red: 0.98, green: 0.75, blue: 0.14))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A photo backdrop for a hero card: fills the card, anchored where the picture's subject is (the crown at the top
+/// right, the adapter at the bottom right), darkened from the left so white text on it stays readable.
+struct HeroArtwork: View {
+    let name: String
+    var anchor: Alignment = .center
+    var shade: Double = 0.75
+
+    var body: some View {
+        GeometryReader { geo in
+            Image(name).resizable().scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height, alignment: anchor)
+                .clipped()
+                .overlay(LinearGradient(colors: [.black.opacity(shade), .black.opacity(shade * 0.55), .black.opacity(shade * 0.12)],
+                                        startPoint: .leading, endPoint: .trailing))
+        }
+        .accessibilityHidden(true)
     }
 }

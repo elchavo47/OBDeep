@@ -135,12 +135,7 @@ struct CodingScreen: View {
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
         .background {
-            ZStack {
-                Image("CodingHero").resizable().scaledToFill()
-                // Darker on the left, where the text sits; the car stays visible on the right.
-                LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
-            }
-            .accessibilityHidden(true)
+            HeroArtwork(name: "CodingHero", anchor: .trailing, shade: 0.72)
         }
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
@@ -176,13 +171,7 @@ struct CodingScreen: View {
             }
             .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
             .padding(14)
-            .background {
-                ZStack {
-                    Image("AdapterHero").resizable().scaledToFill()
-                    LinearGradient(colors: [.black.opacity(0.8), .black.opacity(0.5), .black.opacity(0.15)], startPoint: .leading, endPoint: .trailing)
-                }
-                .accessibilityHidden(true)
-            }
+            .background { HeroArtwork(name: "AdapterHero", anchor: .bottomTrailing, shade: 0.8) }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)

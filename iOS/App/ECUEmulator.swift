@@ -110,9 +110,13 @@ final class ECUEmulator {
     }
 
     private func dtcReply(_ bytes: [UInt8]) -> String {
-        // 19 02 <mask>: report DTCs by status. Records are [B1,B2,B3,status]. One confirmed fault (0x2F passes the
-        // app's real-fault filter) and one monitored-but-not-failed (0x10, which the scan must drop).
-        return Self.hex([0x59, 0x02, 0xFF, 0x42, 0x08, 0x13, 0x2F, 0xC1, 0x0A, 0x00, 0x10])
+        // 19 02 <mask>: report DTCs by status. Records are [B1,B2,B3,status]. Real VAG fault numbers, so the scan
+        // shows their texts: 00532 supply voltage (active, 0x2F), 01044 incorrectly coded control unit (stored, 0x08),
+        // and one monitored-but-not-failed record (0x10, which the scan must drop).
+        return Self.hex([0x59, 0x02, 0xFF,
+                         0x00, 0x02, 0x14, 0x2F,
+                         0x00, 0x04, 0x14, 0x08,
+                         0xC1, 0x0A, 0x00, 0x10])
     }
 
     // MARK: - Helpers

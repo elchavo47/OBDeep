@@ -87,8 +87,11 @@ struct Dashboard: View {
             .buttonStyle(.plain)
         }
         .padding(16)
-        .frame(maxWidth: .infinity)
-        .background(grad)
+        .frame(maxWidth: .infinity, minHeight: 92)
+        .background {
+            // Every "not connected" card shares the adapter artwork; connected and demo keep their colours.
+            if app.connected || app.demo { grad } else { HeroArtwork(name: "AdapterHero", anchor: .bottomTrailing) }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
         .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 14, x: 0, y: 8)

@@ -110,14 +110,6 @@ struct AccountCard: View {
 
     // MARK: Hero — a rich gradient header: avatar with ring, name, premium badge, membership status.
 
-    private func heroGradient() -> LinearGradient {
-        account.premium
-            ? LinearGradient(colors: [Color(red: 0.06, green: 0.09, blue: 0.19), Color(red: 0.12, green: 0.18, blue: 0.38),
-                                      Color(red: 0.20, green: 0.30, blue: 0.58)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            : LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.21), Color(red: 0.21, green: 0.24, blue: 0.31)],
-                             startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
     private func hero(_ theme: Palette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
@@ -134,18 +126,8 @@ struct AccountCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if account.premium {
-                // Premium: the crown artwork, darkened on the left where the name and status sit.
-                ZStack {
-                    Image("PremiumHero").resizable().scaledToFill()
-                    LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.35), .black.opacity(0.05)], startPoint: .leading, endPoint: .trailing)
-                }
-                .accessibilityHidden(true)
-            } else {
-                heroGradient()
-            }
-        }
+        // The crown artwork for every account, anchored top right so the crown stays in view.
+        .background { HeroArtwork(name: "PremiumHero", anchor: .topTrailing, shade: 0.72) }
         .clipped()
     }
 
