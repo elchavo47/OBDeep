@@ -27,6 +27,8 @@ struct ModuleSnapshot: Codable, Identifiable, Hashable {
     /// Whether the server allowed writes to this module when the snapshot was taken (safety modules: false). Snapshots
     /// without it (older builds) are treated as not restorable outside the module's own page.
     var restorable: Bool? = nil
+    /// DID → plain name of the block when the snapshot was taken (nil in older snapshots).
+    var names: [String: String]? = nil
 }
 
 /// Snapshots live as JSON files in Application Support/ModuleBackups/<VIN>/<module id>/, protected until first unlock
@@ -236,12 +238,12 @@ struct ModuleBackupView: View {
         .onDisappear { task?.cancel() }
     }
 
-    /// A block named by what it holds: a light channel, or the features stored in it.
+    /// A block named by what it holds: the server's names (every feature of the module, light channel, coding,
+    /// identification), else the features of the pages loaded on the module screen.
     private func blockTitle(_ did: String) -> String {
-        if let value = Int(did, radix: 16), (0x0550...0x0572).contains(value) {
-            return String(format: String(localized: "Leuchte %lld"), value - 0x0550)
-        }
-        guard let labels = names[did.uppercased()], !labels.isEmpty else { return String(localized: "Diğer ayarlar") }
+        let key = did.uppercased()
+        let labels = list.names[key].flatMap { $0.isEmpty ? nil : $0 } ?? names[key] ?? []
+        guard !labels.isEmpty else { return String(localized: "Ayar bloğu") }
         return labels.prefix(3).joined(separator: ", ") + (labels.count > 3 ? " +\(labels.count - 3)" : "")
     }
 
@@ -268,7 +270,8 @@ struct ModuleBackupView: View {
                                               part: identity?.part, date: Date(), blocks: read.mapValues { UDS.hex($0) },
                                               first: existing.isEmpty, beforeRestore: false,
                                               vehicle: car.vehicle, platform: car.platform, listed: list.dids.count, requested: dids.count,
-                                              restorable: list.restorable && module.writable)
+                                              restorable: list.restorable && module.writable,
+                                              names: Dictionary(uniqueKeysWithValues: dids.map { ($0.uppercased(), blockTitle($0)) }))
                 try ModuleSnapshotStore.save(snapshot)
                 snapshots = ModuleSnapshotStore.list(vin: vin, moduleID: module.id)
                 message = String(format: String(localized: "%lld blok yedeklendi (%lld blok modülde yok)."), read.count, dids.count - read.count)
@@ -399,7 +402,8 @@ struct ModuleSnapshotView: View {
                                             .font(.title3).foregroundStyle(selected.contains(did) ? Color.accentColor : Color.secondary)
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(verbatim: Self.blockName(did)).font(.caption.weight(.semibold))
+                                        Text(verbatim: title(did)).font(.caption.weight(.semibold))
+                                        Text(verbatim: Self.blockName(did)).font(.caption2.monospaced()).foregroundStyle(.secondary)
                                         Text(verbatim: "Yedek: \(snapshot.blocks[did] ?? "")").font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                                         Text(verbatim: "Araç: \(current?[did].map { UDS.hex($0) } ?? "")").font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                                     }
@@ -473,13 +477,16 @@ struct ModuleSnapshotView: View {
         }
     }
 
-    /// A readable name for a block: light channels by number, the rest by DID.
-    static func blockName(_ did: String) -> String {
-        if let value = Int(did, radix: 16), (0x0550...0x0572).contains(value) {
-            return String(format: String(localized: "Leuchte %lld (DID %@)"), value - 0x0550, did)
-        }
-        return "DID \(did)"
+    /// What the block holds, from the snapshot or the server; else a neutral "settings block".
+    private func title(_ did: String) -> String {
+        let key = did.uppercased()
+        if let name = snapshot.names?[key], !name.isEmpty { return name }
+        if let labels = list.names[key], !labels.isEmpty { return labels.prefix(3).joined(separator: ", ") }
+        return String(localized: "Ayar bloğu")
     }
+
+    /// The block's data identifier, shown under its name.
+    static func blockName(_ did: String) -> String { "DID \(did)" }
 
     private func restore() async {
         guard !busy, sameCar, list.restorable else { return }
@@ -507,7 +514,8 @@ struct ModuleSnapshotView: View {
                                                             address: module.address, response: module.response, login: module.login,
                                                             part: identity?.part, date: Date(), blocks: now.mapValues { UDS.hex($0) },
                                                             first: false, beforeRestore: true, vehicle: car.vehicle, platform: car.platform,
-                                                            restorable: list.restorable && module.writable))
+                                                            restorable: list.restorable && module.writable,
+                                                            names: snapshot.names ?? list.names.mapValues { $0.prefix(3).joined(separator: ", ") }))
                 onChange()
             }
             let login = module.login.flatMap { UInt32($0) }

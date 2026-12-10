@@ -46,58 +46,83 @@ struct DiagnosticsScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func progressBlock(title: String?, done: Int, total: Int, detail: String) -> some View {
+    private func progressBlock(title: String?, done: Int, total: Int, detail: String, onDark: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold)) }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(theme.raised)
+                    Capsule().fill(onDark ? Color.white.opacity(0.18) : theme.raised)
                     Capsule().fill(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .leading, endPoint: .trailing))
                         .frame(width: geo.size.width * CGFloat(done) / CGFloat(max(total, 1)))
                 }
             }
             .frame(height: 8)
             HStack {
-                Text(verbatim: detail).font(.caption.monospacedDigit()).foregroundStyle(theme.muted).lineLimit(1)
+                Text(verbatim: detail).font(.caption.monospacedDigit()).foregroundStyle(onDark ? Color.white.opacity(0.75) : theme.muted).lineLimit(1)
                 Spacer()
-                Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption.weight(.semibold)).foregroundStyle(theme.red)
+                Button("Taramayı durdur") { app.cancelDiagnostics() }.font(.caption.weight(.semibold)).foregroundStyle(onDark ? .white : theme.red)
             }
         }
     }
 
     /// OBD-II (engine / emissions) scan: status, MIL, scan and clear.
+    /// OBD-II scan on the car artwork: status, MIL, scan, and — once a scan has run — clear.
     private var obdCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                IconTile(symbol: "waveform.path.ecg", color: theme.accent, size: 44)
+                Image(systemName: "waveform.path.ecg").font(.system(size: 19, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("OBD-II taraması").font(.headline)
                     Text(app.connected ? "Kayıtlı, bekleyen ve kalıcı hata kodlarını tara."
                          : (app.demo ? "Demo modu: örnek arıza kodları simüle edilir." : "Taramaya başlamak için adaptöre bağlan."))
-                        .font(.caption).foregroundStyle(theme.muted)
+                        .font(.caption).opacity(0.8)
+                        .frame(maxWidth: 220, alignment: .leading)
                 }
                 Spacer(minLength: 6)
                 if let mil = app.report?.mil {
                     Label(mil ? "MIL açık" : "MIL kapalı", systemImage: mil ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                         .font(.caption2.weight(.bold)).foregroundStyle(mil ? theme.amber : theme.green)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background((mil ? theme.amber : theme.green).opacity(0.12), in: Capsule())
+                        .background(.black.opacity(0.45), in: Capsule())
                 }
             }
+            Spacer(minLength: 24)
             if app.scanTitle != nil {
                 progressBlock(title: app.scanTitle, done: app.stage, total: 4,
-                              detail: String(format: String(localized: "Adım %lld/4"), app.stage))
+                              detail: String(format: String(localized: "Adım %lld/4"), app.stage), onDark: true)
             } else {
                 HStack(spacing: 10) {
-                    primaryButton("Taramayı başlat", symbol: "play.fill") { app.feedback(); app.diagnosticScan() }
-                    secondaryButton("Kodları sil", symbol: "trash", tint: theme.red) { askClearAll() }
-                        .frame(maxWidth: 140)
+                    primaryButton(app.report == nil ? "Taramayı başlat" : "Tekrar tara", symbol: app.report == nil ? "play.fill" : "arrow.clockwise") {
+                        app.feedback(); app.diagnosticScan()
+                    }
+                    // Clearing only makes sense once a scan has shown what is stored.
+                    if app.report != nil {
+                        Button { askClearAll() } label: {
+                            Label("Kodları sil", systemImage: "trash")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).frame(height: 48)
+                                .background(theme.red.opacity(0.85), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: 150)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
                 .disabled(!canScan)
-                .opacity(canScan ? 1 : 0.5)
+                .opacity(canScan ? 1 : 0.55)
             }
         }
-        .panel()
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
+        .background { HeroArtwork(name: "DiagnosticsHero", anchor: .trailing, shade: 0.7) }
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 1))
+        .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.15), radius: 14, y: 6)
+        .animation(.easeOut(duration: 0.2), value: app.report == nil)
     }
 
     /// Every control module of the make asked for its own trouble codes (ABS, climate, body, …).

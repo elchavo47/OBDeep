@@ -123,6 +123,8 @@ struct Preferences: Codable {
     var backend = ""
     var fingerprints: String?
     var sensor = 13
+    /// Dial needle colour (`NeedleStyle` raw value); nil = red.
+    var needle: String?
 }
 
 struct Garage: Codable {

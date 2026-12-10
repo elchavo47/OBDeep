@@ -209,6 +209,32 @@ struct SettingsScreen: View {
                     Text("Türkçe").tag("tr")
                     Text("English").tag("en")
                 }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Kadran ibresi").font(.subheadline.weight(.semibold))
+                    HStack(spacing: 10) {
+                        ForEach(NeedleStyle.allCases) { style in
+                            let selected = (NeedleStyle(rawValue: app.garage.preferences.needle ?? "") ?? .red) == style
+                            Button {
+                                app.feedback()
+                                app.garage.preferences.needle = style == .red ? nil : style.rawValue
+                            } label: {
+                                VStack(spacing: 5) {
+                                    ZStack {
+                                        Circle().fill(style.color(theme)).frame(width: 30, height: 30)
+                                        if selected { Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(style == .classic ? theme.panel : .white) }
+                                    }
+                                    .padding(3)
+                                    .overlay(Circle().strokeBorder(selected ? style.color(theme) : .clear, lineWidth: 2))
+                                    Text(style.title).font(.caption2.weight(.semibold)).foregroundStyle(selected ? theme.text : theme.muted)
+                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
                 Toggle("Animasyonlar", isOn: $app.garage.preferences.animations)
                 Toggle("Dokunsal geri bildirim", isOn: $app.garage.preferences.haptics)
             }.panel()

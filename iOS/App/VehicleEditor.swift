@@ -88,6 +88,10 @@ struct VehicleEditor: View {
                     }
                 }
                 Section {
+                    Picker("Yakıt tipi", selection: $vehicle.fuel) {
+                        Text("Benzin").tag("")
+                        Text("Dizel").tag("diesel")
+                    }
                     Picker("Kırmızı bölge başlangıcı", selection: $vehicle.redline) {
                         Text("Otomatik").tag("")
                         ForEach(redlines, id: \.self) { Text(verbatim: "\($0) rpm").tag($0) }

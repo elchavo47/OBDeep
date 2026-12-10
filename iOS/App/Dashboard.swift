@@ -16,6 +16,10 @@ struct Dashboard: View {
     /// The fourth dial's sensor (oil temperature by default); the user can pick another from the dial's menu.
     @AppStorage("obdeep.dash.fourth") private var fourthChoice = 0x5C
     var body: some View {
+        content.environment(\.dialNeedle, NeedleStyle(rawValue: app.garage.preferences.needle ?? "") ?? .red)
+    }
+
+    @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(app.vehicle?.title ?? "Gösterge paneli").font(.system(.largeTitle, design: .default).weight(.bold)).tracking(-1.25)
@@ -100,12 +104,17 @@ struct Dashboard: View {
     private var animate: Bool { !reduced && app.garage.preferences.animations }
     private var speed: some View {
         let speed = app.garage.preferences.speed
+        // Like a real speedometer: km/h numbered every 40 up to 280, mph every 20 up to 160; the top number is red.
         return Dial(title: "HIZ", unit: speed, value: value(13).map { app.converted($0, unit: "km/h").0 },
-                    maximum: speed == "mph" ? 160 : 260, step: 5, redline: nil, tint: theme.accent, animate: animate).panel(10)
+                    maximum: speed == "mph" ? 160 : 280, step: speed == "mph" ? 5 : 10, redline: nil, tint: theme.accent,
+                    animate: animate, labelEvery: 4).panel(10)
     }
     private var rpm: some View {
-        let redline = app.vehicle.flatMap { Double($0.redline) }.flatMap { $0.isFinite && (1000...12000).contains($0) ? $0 : nil }
-        let maximum = redline.map { max(4000, ceil(($0 + 500) / 1000) * 1000) } ?? 8000
+        // Red zone: the profile's own start if set, else by fuel — diesel 4500 on a 0–6 scale, petrol 6500 on 0–8.
+        let custom = app.vehicle.flatMap { Double($0.redline) }.flatMap { $0.isFinite && (1000...12000).contains($0) ? $0 : nil }
+        let diesel = app.vehicle?.fuel == "diesel"
+        let redline = custom ?? (diesel ? 4500 : 6500)
+        let maximum = max(4000, ceil((redline + 1000) / 1000) * 1000)
         return Dial(title: "MOTOR DEVRİ", unit: "rpm", value: value(12), maximum: maximum, step: 250, divisor: 1000,
                     redline: redline, tint: theme.violet, animate: animate).panel(10)
     }
@@ -286,12 +295,16 @@ struct Dial: View {
     var tint: Color = .blue
     let animate: Bool
     var unsupported = false
+    /// Minor ticks per numbered tick; a medium tick sits halfway. The last mark is always numbered (in red).
+    var labelEvery = 4
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dialNeedle) private var needleChoice
     var theme: Palette { Palette(night: scheme == .dark) }
 
     private var span: Double { max(1, maximum - minimum) }
     private var fraction: Double { min(1, max(0, ((value ?? minimum) - minimum) / span)) }
     private var hot: Bool { value.map { v in redline.map { v >= $0 } ?? false } ?? false }
+    private var needleColor: Color { needleChoice.color(theme) }
 
     var body: some View {
         VStack(spacing: 3) {
@@ -321,23 +334,34 @@ struct Dial: View {
                         let angle = (135 + Double(index) * 270 / Double(marks)) * .pi / 180
                         return CGPoint(x: center.x + cos(angle) * radius * distance, y: center.y + sin(angle) * radius * distance)
                     }
+                    let every = max(1, labelEvery)
+                    let half = max(1, every / 2)
                     for index in 0...marks {
-                        let major = index % 4 == 0 || index == marks
+                        let last = index == marks
+                        let major = index % every == 0 || last
+                        let medium = !major && every > 2 && index % half == 0
                         let mark = minimum + Double(index) * step
                         let high = redline.map { mark >= $0 } ?? false
                         var tick = Path()
                         tick.move(to: point(index, 0.8))
-                        tick.addLine(to: point(index, major ? 0.68 : 0.74))
-                        context.stroke(tick, with: .color(high ? theme.red : (major ? theme.text : theme.muted)), lineWidth: major ? 1.6 : 0.65)
-                        if major && (index != marks || marks.isMultiple(of: 4)) {
-                            context.draw(Text(String(Int((mark / divisor).rounded()))).font(.system(size: max(7, radius * 0.11), weight: .semibold, design: .monospaced)).foregroundColor(theme.muted), at: point(index, 0.56))
+                        tick.addLine(to: point(index, major ? 0.67 : (medium ? 0.715 : 0.75)))
+                        context.stroke(tick, with: .color(high || last ? theme.red : (major ? theme.text : theme.muted)),
+                                       lineWidth: major ? 1.8 : (medium ? 1.1 : 0.6))
+                        // Numbers: every `labelEvery` mark and the last one; a regular number too close to the last is
+                        // left out so the two never touch.
+                        let crowded = !last && marks - index < max(2, half)
+                        if major && !crowded {
+                            let label = Text(String(Int((mark / divisor).rounded())))
+                                .font(.system(size: max(8, radius * 0.125), weight: .bold, design: .rounded))
+                                .foregroundColor(high || last ? theme.red : theme.text.opacity(0.8))
+                            context.draw(label, at: point(index, 0.53))
                         }
                     }
                 }
                 // The needle is always drawn; with no data it rests at the start of the scale.
                 Needle(fraction: fraction)
-                    .fill(value == nil ? theme.muted : (hot ? theme.red : theme.text))
-                    .shadow(color: theme.red.opacity(scheme == .dark ? 0.5 : 0.2), radius: 3)
+                    .fill(value == nil ? theme.muted : needleColor)
+                    .shadow(color: needleColor.opacity(scheme == .dark ? 0.5 : 0.25), radius: 3)
                     .opacity(value == nil ? 0.85 : 1)
                     .animation(animate ? .easeOut(duration: 0.22) : nil, value: fraction)
                 // Needle hub: a small machined cap with a soft rim, covering the needle's pivot.
@@ -354,6 +378,40 @@ struct Dial: View {
             }.aspectRatio(1, contentMode: .fit)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Needle colours the user can pick in Settings → Görünüm (stored in `Preferences.needle`, red by default).
+enum NeedleStyle: String, CaseIterable, Identifiable {
+    case red, orange, blue, violet, green, classic
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .red: return "Kırmızı"
+        case .orange: return "Turuncu"
+        case .blue: return "Mavi"
+        case .violet: return "Mor"
+        case .green: return "Yeşil"
+        case .classic: return "Klasik"
+        }
+    }
+    func color(_ theme: Palette) -> Color {
+        switch self {
+        case .red: return Color(red: 0.93, green: 0.16, blue: 0.2)
+        case .orange: return Color(red: 1, green: 0.55, blue: 0.1)
+        case .blue: return theme.accent
+        case .violet: return theme.violet
+        case .green: return theme.green
+        case .classic: return theme.text
+        }
+    }
+}
+
+private struct DialNeedleKey: EnvironmentKey { static let defaultValue = NeedleStyle.red }
+extension EnvironmentValues {
+    var dialNeedle: NeedleStyle {
+        get { self[DialNeedleKey.self] }
+        set { self[DialNeedleKey.self] = newValue }
     }
 }
 

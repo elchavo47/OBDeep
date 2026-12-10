@@ -12,12 +12,15 @@ struct OBDeepApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                NavigationStack {
-                    MainView(app: app).toolbar(.hidden, for: .navigationBar)
-                }
-                // Above every screen, pushed ones included: demo data and the emulator are never a real car.
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if app.demo || app.emulated { SimulationStrip(emulated: app.emulated).transition(.move(edge: .top).combined(with: .opacity)) }
+                // Above every screen, pushed ones included: demo data and the emulator are never a real car. The strip sits
+                // in the stack (not a safe-area inset), so the app below it starts under it instead of behind it.
+                VStack(spacing: 0) {
+                    if app.demo || app.emulated {
+                        SimulationStrip(emulated: app.emulated).transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    NavigationStack {
+                        MainView(app: app).toolbar(.hidden, for: .navigationBar)
+                    }
                 }
                 .animation(.easeOut(duration: 0.25), value: app.demo || app.emulated)
                 if showOnboarding {
@@ -296,7 +299,7 @@ struct SimulationStrip: View {
         .foregroundStyle(.black.opacity(0.85))
         .padding(.horizontal, 16).padding(.vertical, 7)
         .frame(maxWidth: .infinity)
-        .background(Color(red: 0.98, green: 0.75, blue: 0.14))
+        .background(Color(red: 0.98, green: 0.75, blue: 0.14).ignoresSafeArea(edges: .top))
         .accessibilityElement(children: .combine)
     }
 }

@@ -303,6 +303,20 @@ struct AccountDevice: Decodable, Equatable, Identifiable {
 struct ModuleBackupList: Decodable, Hashable {
     let dids: [String]
     let restorable: Bool
+    /// DID → plain names of what the block holds (every feature of the module, light channel, coding, identification).
+    var names: [String: [String]] = [:]
+
+    init(dids: [String], restorable: Bool, names: [String: [String]] = [:]) {
+        self.dids = dids; self.restorable = restorable; self.names = names
+    }
+
+    enum CodingKeys: String, CodingKey { case dids, restorable, names }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dids = try c.decode([String].self, forKey: .dids)
+        restorable = try c.decode(Bool.self, forKey: .restorable)
+        names = (try? c.decodeIfPresent([String: [String]].self, forKey: .names)) ?? [:]
+    }
 }
 
 /// The light channel ("Leuchte") editor of an MQB central electronics module: 35 channels (one data block each),
