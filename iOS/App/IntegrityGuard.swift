@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -34,10 +35,13 @@ enum IntegrityGuard {
         #if targetEnvironment(simulator)
         return nil
         #else
+        armAntiDebug()
         if isTraced() { return (.debugger, "traced") }
         if reparented() { return (.debugger, "ppid") }
         if injectedEnv() { return (.hook, "env") }
         if let image = foreignImage() { return (.foreignImage, image) }
+        if let executable = executableMemoryThreat() { return executable }
+        if let text = textFingerprintThreat() { return text }
         if let hook = objcImpHook() { return (.objcImpHook, hook) }
         if let symbol = reboundSymbol() { return (.symbolRebind, symbol) }
         if inlineHooked() { return (.inlinePatch, "critical-symbol-prologue") }
@@ -107,6 +111,14 @@ enum IntegrityGuard {
 
     // MARK: checks
 
+    /// Denies future debugger attachment. The reactive sysctl check below remains authoritative for an already
+    /// attached debugger; a failure to resolve ptrace is caught by the critical-symbol provenance check.
+    private static func armAntiDebug() {
+        #if canImport(Darwin)
+        _ = ptrace(PT_DENY_ATTACH, 0, nil, 0)
+        #endif
+    }
+
     private struct LoadedImage: Hashable {
         let path: String
         let header: UInt
@@ -115,6 +127,7 @@ enum IntegrityGuard {
     private static let imageLock = NSLock()
     private static var callbackImages = Set<LoadedImage>()
     private static var imageWatcherInstalled = false
+    private static var impBaseline: [String: UInt] = [:]
 
     /// Registers before the first comparison. dyld invokes this callback for images that were already loaded,
     /// then for every later dlopen/add-image event. The callback set is deliberately independent from the public
@@ -154,6 +167,27 @@ enum IntegrityGuard {
         #endif
     }
 
+    /// Reads dyld's image address array through the task port rather than through the public image-name API. This is
+    /// still an in-process read, but it provides a third independent view for the cross-check.
+    private static func kernelImageHeaders() -> Set<UInt>? {
+        #if canImport(Darwin) && canImport(MachO)
+        var dyldInfo = task_dyld_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_dyld_info_data_t>.stride / MemoryLayout<natural_t>.stride)
+        let result = withUnsafeMutablePointer(to: &dyldInfo) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_DYLD_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS,
+              let all = UnsafePointer<dyld_all_image_infos>(bitPattern: UInt(dyldInfo.all_image_info_addr)),
+              let array = all.pointee.infoArray else { return nil }
+        let imageCount = Int(all.pointee.infoArrayCount)
+        return Set((0..<imageCount).map { UInt(bitPattern: array[$0].imageLoadAddress) })
+        #else
+        return nil
+        #endif
+    }
+
     private static func trustedImagePath(_ path: String) -> Bool {
         let normalized = path.replacingOccurrences(of: "\\", with: "/")
         let bundle = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/")
@@ -173,9 +207,125 @@ enum IntegrityGuard {
             let missing = callback.first { !apiKeys.contains($0.path + "#" + String($0.header)) }
             return "source-disagreement:" + (missing?.path ?? "dyld-image-list")
         }
+        guard let kernelHeaders = kernelImageHeaders() else { return "source-unavailable:task_info" }
+        if Set(api.map(\.header)) != kernelHeaders {
+            return "source-disagreement:task-dyld-info"
+        }
         if let image = api.first(where: { !trustedImagePath($0.path) }) {
             return image.path
         }
+        return nil
+    }
+
+    /// Independent minimal gate used at the physical write call-site as well as by scan(). It intentionally does
+    /// not call scan(), so replacing scan() with a stub does not remove this last foreign-image check.
+    static func independentWriteGate() -> (threat: Threat, detail: String)? {
+        #if targetEnvironment(simulator)
+        return nil
+        #else
+        installImageWatcher()
+        let images = publicImages()
+        if let image = images.first(where: { !trustedImagePath($0.path) }) {
+            return (.foreignImage, image.path)
+        }
+        return executableMemoryThreat()
+        #endif
+    }
+
+    /// W^X and anonymous executable memory are hard signals. The app does not use JavaScriptCore/WebKit JIT, so there
+    /// is no anonymous-executable allowlist here. File-backed executable regions are accepted and still pass through
+    /// the image provenance checks above.
+    private static func executableMemoryThreat() -> (threat: Threat, detail: String)? {
+        #if canImport(Darwin)
+        if let text = mainTextPermissionThreat() { return text }
+        var address: mach_vm_address_t = 0
+        var depth: natural_t = 0
+        var visited = false
+        while true {
+            var size: mach_vm_size_t = 0
+            var info = vm_region_submap_info_64()
+            var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_64>.stride / MemoryLayout<natural_t>.stride)
+            let result = withUnsafeMutablePointer(to: &info) { pointer in
+                pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+                }
+            }
+            guard result == KERN_SUCCESS, size > 0 else { break }
+            visited = true
+            if info.is_submap != 0 {
+                depth += 1
+                continue
+            }
+            let protection = info.protection
+            if (protection & VM_PROT_EXECUTE) != 0 {
+                if (protection & VM_PROT_WRITE) != 0 {
+                    return (.wxViolation, String(format: "0x%llx+0x%llx", address, size))
+                }
+                var filename = [CChar](repeating: 0, count: Int(PATH_MAX))
+                let length = proc_regionfilename(getpid(), address, &filename, UInt32(filename.count))
+                if length <= 0 {
+                    return (.anonymousExecMemory, String(format: "0x%llx+0x%llx", address, size))
+                }
+            }
+            address += size
+        }
+        if !visited { return (.tamper, "vm-map-unavailable") }
+        #endif
+        return nil
+    }
+
+    /// The first page of the main image is part of its __TEXT mapping. It must remain executable and non-writable.
+    /// This catches a permission flip even when a patch does not create an anonymous W+X region.
+    private static func mainTextPermissionThreat() -> (threat: Threat, detail: String)? {
+        #if canImport(MachO) && canImport(Darwin)
+        guard let header = _dyld_get_image_header(0) else { return (.tamper, "main-header-unavailable") }
+        var address = mach_vm_address_t(UInt(bitPattern: header))
+        var size: mach_vm_size_t = 0
+        var depth: natural_t = 0
+        var info = vm_region_submap_info_64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_64>.stride / MemoryLayout<natural_t>.stride)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return (.tamper, "main-text-map-unavailable") }
+        if (info.protection & VM_PROT_EXECUTE) == 0 || (info.protection & VM_PROT_WRITE) != 0 {
+            return (.inlinePatch, "main-text-permission")
+        }
+        #endif
+        return nil
+    }
+
+    private struct TextManifest: Decodable {
+        let algorithm: String
+        let section: String
+        let size: Int
+        let sha256: String
+    }
+
+    /// Compares the linked __TEXT,__text bytes with the post-build manifest. Missing or malformed manifests fail
+    /// closed on a real device; the simulator exits before reaching this function.
+    private static func textFingerprintThreat() -> (threat: Threat, detail: String)? {
+        #if canImport(MachO)
+        guard let url = Bundle.main.url(forResource: "IntegrityManifest", withExtension: "json") else {
+            return (.tamper, "text-manifest-missing")
+        }
+        guard let data = try? Data(contentsOf: url),
+              let manifest = try? JSONDecoder().decode(TextManifest.self, from: data),
+              manifest.algorithm == "sha256", manifest.section == "__TEXT,__text", manifest.size > 0 else {
+            return (.tamper, "text-manifest-invalid")
+        }
+        guard let header = _dyld_get_image_header(0) else { return (.tamper, "text-header-missing") }
+        var size: UInt = 0
+        let section = UnsafeMutablePointer(mutating: header).withMemoryRebound(to: mach_header_64.self, capacity: 1) {
+            getsectiondata($0, "__TEXT", "__text", &size)
+        }
+        guard let section, Int(size) == manifest.size else { return (.tamper, "text-section-mismatch") }
+        let digest = SHA256.hash(data: Data(bytes: UnsafeRawPointer(section), count: Int(size)))
+            .map { String(format: "%02x", $0) }.joined()
+        guard digest == manifest.sha256.lowercased() else { return (.inlinePatch, "text-hash-mismatch") }
+        #endif
         return nil
     }
 
@@ -202,6 +352,25 @@ enum IntegrityGuard {
                 if !trustedImagePath(actualPath) {
                     let selector = NSStringFromSelector(method_getName(method))
                     return String(cString: class_getName(cls)) + ":" + selector + " -> " + actualPath
+                }
+                let selector = NSStringFromSelector(method_getName(method))
+                let className = String(cString: class_getName(cls))
+                let critical = selector.localizedCaseInsensitiveContains("prepare")
+                    || selector.localizedCaseInsensitiveContains("coding")
+                    || selector.localizedCaseInsensitiveContains("restore")
+                    || selector.localizedCaseInsensitiveContains("verify")
+                    || className.localizedCaseInsensitiveContains("secure")
+                    || className.localizedCaseInsensitiveContains("coding")
+                if critical {
+                    let key = className + ":" + selector
+                    let current = UInt(bitPattern: imp)
+                    imageLock.lock()
+                    let previous = impBaseline[key]
+                    if previous == nil { impBaseline[key] = current }
+                    imageLock.unlock()
+                    if let previous, previous != current {
+                        return key + ":baseline-changed"
+                    }
                 }
             }
         }

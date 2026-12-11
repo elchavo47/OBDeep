@@ -21,6 +21,11 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    postBuildScripts:
+      - name: Generate IntegrityManifest
+        basedOnDependencyAnalysis: false
+        script: |
+          python3 "${SRCROOT}/scripts/build_integrity_manifest.py"
     info:
       path: iOS/Info.plist
       properties:
