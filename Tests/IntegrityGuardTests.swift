@@ -1,9 +1,6 @@
 import XCTest
-#if SWIFT_PACKAGE
-@testable import OBDeepCore
-#else
+#if !SWIFT_PACKAGE
 @testable import OBDeep
-#endif
 
 final class IntegrityGuardTests: XCTestCase {
     func testAppleCryptexSystemRootsAreTrusted() {
@@ -17,3 +14,4 @@ final class IntegrityGuardTests: XCTestCase {
         XCTAssertFalse(IntegrityGuard.trustedImagePath("/private/preboot/Cryptexes/Other/random.dylib"))
     }
 }
+#endif

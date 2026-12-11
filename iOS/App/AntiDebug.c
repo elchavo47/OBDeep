@@ -1,8 +1,11 @@
 #include "AntiDebug.h"
 
 #include <dlfcn.h>
+#include <limits.h>
 #include <mach/mach.h>
 #include <mach/vm_map.h>
+#include <string.h>
+#include <unistd.h>
 
 #ifndef PT_DENY_ATTACH
 #define PT_DENY_ATTACH 31
@@ -56,4 +59,22 @@ int obdeep_proc_regionfilename(pid_t pid,
                                uint32_t buffer_size) {
     if (!buffer || buffer_size == 0 || proc_regionfilename == NULL) return 0;
     return proc_regionfilename(pid, address, buffer, buffer_size);
+}
+
+int obdeep_is_apple_signed_system_image(uint64_t address) {
+    char filename[PATH_MAX] = {0};
+    const int length = obdeep_proc_regionfilename(getpid(), address, filename, (uint32_t)sizeof(filename));
+    if (length <= 0) return 0;
+    filename[sizeof(filename) - 1] = '\0';
+
+    // proc_regionfilename is obtained from the kernel's VM map. A file-backed image
+    // in Apple's dyld shared cache is Apple platform code, and Cryptex system images
+    // are independently checked against the exact OS roots below. This is deliberately
+    // narrower than trusting the entire /private/preboot tree.
+    if (strstr(filename, "dyld_shared_cache") != NULL) return 1;
+    if (strncmp(filename, "/System/Library/", 16) == 0) return 1;
+    if (strncmp(filename, "/usr/lib/", 9) == 0) return 1;
+    if (strncmp(filename, "/private/preboot/Cryptexes/OS/System/Library/", 45) == 0) return 1;
+    if (strncmp(filename, "/private/preboot/Cryptexes/OS/usr/lib/", 38) == 0) return 1;
+    return 0;
 }

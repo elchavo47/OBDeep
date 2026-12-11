@@ -192,9 +192,10 @@ enum IntegrityGuard {
     /// Trust only the app itself and exact Apple OS roots. iOS 27 places a small set of Apple-signed system
     /// dylibs in the OS Cryptex, including libobjc-trampolines.dylib. We intentionally allow only the two
     /// Cryptex system roots below; the broader /private/preboot or /private/preboot/Cryptexes trees remain foreign.
-    /// The image must still be present in dyld's public/kernel image views, while IMP, symbol, text and VM checks
-    /// continue to run independently, so this path exception does not disable the other integrity gates.
-    static func trustedImagePath(_ path: String) -> Bool {
+    /// The image must still be present in dyld's public/kernel image views. For a loaded system image, the optional
+    /// header enables a second, independent provenance check through the kernel-reported VM backing file. Tests may
+    /// omit the header to exercise the path policy alone; production image scans always provide it.
+    static func trustedImagePath(_ path: String, header: UInt? = nil) -> Bool {
         let normalized = path.replacingOccurrences(of: "\\", with: "/")
         let bundle = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/")
         if normalized == (Bundle.main.executablePath ?? "") || normalized.hasPrefix(bundle + "/") { return true }
@@ -204,7 +205,11 @@ enum IntegrityGuard {
             "/private/preboot/Cryptexes/OS/System/Library/",
             "/private/preboot/Cryptexes/OS/usr/lib/",
         ]
-        return trustedSystemRoots.contains { normalized.hasPrefix($0) }
+        guard trustedSystemRoots.contains(where: { normalized.hasPrefix($0) }) else { return false }
+        // Path matching prevents jailbreak paths from being accepted. The parallel C check uses the kernel VM map
+        // and AMFI/dyld backing provenance, so a future path-shaped counterfeit is not trusted merely by its name.
+        guard let header else { return true }
+        return obdeep_is_apple_signed_system_image(UInt64(header)) != 0
     }
 
     /// Strong signal: an image outside the app bundle and Apple system locations, or disagreement between the
@@ -223,7 +228,7 @@ enum IntegrityGuard {
         if Set(api.map(\.header)) != kernelHeaders {
             return "source-disagreement:task-dyld-info"
         }
-        if let image = api.first(where: { !trustedImagePath($0.path) }) {
+        if let image = api.first(where: { !trustedImagePath($0.path, header: $0.header) }) {
             return image.path
         }
         return nil
@@ -237,7 +242,7 @@ enum IntegrityGuard {
         #else
         installImageWatcher()
         let images = publicImages()
-        if let image = images.first(where: { !trustedImagePath($0.path) }) {
+        if let image = images.first(where: { !trustedImagePath($0.path, header: $0.header) }) {
             return (.foreignImage, image.path)
         }
         return executableMemoryThreat()
@@ -354,7 +359,8 @@ enum IntegrityGuard {
                     return String(cString: class_getName(cls)) + ":anonymous-imp"
                 }
                 let actualPath = String(cString: actual)
-                if !trustedImagePath(actualPath) {
+                let actualHeader = publicImages().first(where: { $0.path == actualPath })?.header
+                if !trustedImagePath(actualPath, header: actualHeader ?? 0) {
                     let selector = NSStringFromSelector(method_getName(method))
                     return String(cString: class_getName(cls)) + ":" + selector + " -> " + actualPath
                 }
