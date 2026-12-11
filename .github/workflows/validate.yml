@@ -36,6 +36,14 @@ jobs:
           cd build/package
           zip -qr OBDeep-unsigned.ipa Payload
           unzip -tq OBDeep-unsigned.ipa
+      - name: Build unsigned Debug IPA
+        run: |
+          xcodebuild -scheme OBDeep -sdk iphoneos -configuration Debug -derivedDataPath build/debug-iphoneos CODE_SIGNING_ALLOWED=NO build
+          mkdir -p build/debug-package/Payload
+          cp -R build/debug-iphoneos/Build/Products/Debug-iphoneos/OBDeep.app build/debug-package/Payload/
+          cd build/debug-package
+          zip -qr OBDeep-debug-unsigned.ipa Payload
+          unzip -tq OBDeep-debug-unsigned.ipa
       - name: iOS unit tests
         run: |
           xcodebuild -scheme OBDeep -sdk iphonesimulator \
@@ -45,6 +53,11 @@ jobs:
         with:
           name: OBDeep-unsigned
           path: build/package/OBDeep-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBDeep-debug-unsigned
+          path: build/debug-package/OBDeep-debug-unsigned.ipa
           if-no-files-found: error
 
   swift-core:
