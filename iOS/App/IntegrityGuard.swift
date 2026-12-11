@@ -515,6 +515,9 @@ enum IntegrityGuard {
                 unknownDetail = unknownDetail ?? (detail + "·provenance=unknown")
             case .none:
                 break
+            case .some:
+                // classifyExecutableRegion currently returns only the three region-policy threats above.
+                break
             }
             address += size
         }
@@ -584,7 +587,7 @@ enum IntegrityGuard {
                 guard commandSize >= MemoryLayout<load_command>.stride, offset + commandSize <= commandsEnd else { break }
                 if command.cmd == UInt32(LC_SEGMENT_64), commandSize >= MemoryLayout<segment_command_64>.stride {
                     let segment = raw.advanced(by: offset).assumingMemoryBound(to: segment_command_64.self).pointee
-                    let slide = _dyld_get_image_vmaddr_slide(index)
+                    let slide = Int64(_dyld_get_image_vmaddr_slide(index))
                     let signedStart = Int64(bitPattern: segment.vmaddr)
                     let (adjustedStart, startOverflow) = signedStart.addingReportingOverflow(slide)
                     guard !startOverflow, adjustedStart >= 0 else { return nil }
