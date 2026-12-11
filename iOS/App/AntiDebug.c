@@ -54,6 +54,45 @@ int obdeep_vm_region_recurse(uint64_t *address,
     return result;
 }
 
+int obdeep_vm_region_recurse_metadata(uint64_t *address,
+                                      uint64_t *size,
+                                      uint32_t *depth,
+                                      int32_t *protection,
+                                      int32_t *max_protection,
+                                      int32_t *inheritance,
+                                      int32_t *behavior,
+                                      int32_t *user_tag,
+                                      int32_t *share_mode,
+                                      int *is_submap) {
+    if (!address || !size || !depth || !protection || !max_protection || !inheritance || !behavior ||
+        !user_tag || !share_mode || !is_submap) return KERN_INVALID_ARGUMENT;
+
+    struct vm_region_submap_info_64 info;
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    vm_address_t vm_address = (vm_address_t)*address;
+    vm_size_t vm_size = (vm_size_t)*size;
+    natural_t vm_depth = (natural_t)*depth;
+    kern_return_t result = vm_region_recurse_64(mach_task_self(),
+                                                 &vm_address,
+                                                 &vm_size,
+                                                 &vm_depth,
+                                                 (vm_region_recurse_info_t)&info,
+                                                 &count);
+    if (result != KERN_SUCCESS) return result;
+
+    *address = (uint64_t)vm_address;
+    *size = (uint64_t)vm_size;
+    *depth = (uint32_t)vm_depth;
+    *protection = (int32_t)info.protection;
+    *max_protection = (int32_t)info.max_protection;
+    *inheritance = (int32_t)info.inheritance;
+    *behavior = (int32_t)info.behavior;
+    *user_tag = (int32_t)info.user_tag;
+    *share_mode = (int32_t)info.share_mode;
+    *is_submap = info.is_submap != 0;
+    return result;
+}
+
 // proc_regionfilename is exported by libproc on iOS but is not declared in the
 // public SDK headers. Keep the declaration at this C boundary.
 extern int proc_regionfilename(int pid, uint64_t address, void *buffer, uint32_t buffersize) __attribute__((weak_import));

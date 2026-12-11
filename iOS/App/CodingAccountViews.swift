@@ -262,7 +262,9 @@ struct AccountCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity)
-        .background(theme.panel)
+        .background {
+            LinearGradient(colors: [theme.panel, theme.raised.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+        }
     }
 
     private func menuButton(_ theme: Palette, onHero: Bool) -> some View {
@@ -443,6 +445,14 @@ struct AuthCard: View {
 
     private func form(_ theme: Palette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.shield.fill").font(.caption.weight(.bold)).foregroundStyle(theme.green)
+                Text("Güvenli hesap erişimi").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                Spacer()
+                Text(mode == .login ? "GİRİŞ" : "KAYIT")
+                    .font(.caption2.weight(.heavy)).tracking(0.8).foregroundStyle(theme.accent)
+            }
+
             if let notice = account.notice { noticeView(notice, theme) }
 
             if account.registrationOpen { modePicker(theme) }
@@ -515,9 +525,9 @@ struct AuthCard: View {
                     Text(LocalizedStringKey(mode == .login ? "Giriş yap" : "Hesabı oluştur")).font(.headline)
                 }
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .frame(maxWidth: .infinity).frame(height: 52)
                 .background(LinearGradient(colors: [theme.accent, theme.violet], startPoint: .leading, endPoint: .trailing),
-                            in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            in: Capsule())
                 .shadow(color: theme.accent.opacity(canSubmit ? 0.35 : 0), radius: 10, y: 4)
                 .opacity(canSubmit || account.busy ? 1 : 0.5)
             }
@@ -548,7 +558,8 @@ struct AuthCard: View {
                     account.error = nil
                     password = ""; confirm = ""
                 } label: {
-                    Text(LocalizedStringKey(item == .login ? "Giriş yap" : "Hesap oluştur"))
+                    Label(LocalizedStringKey(item == .login ? "Giriş yap" : "Hesap oluştur"),
+                          systemImage: item == .login ? "person.fill" : "person.badge.plus")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(mode == item ? theme.text : theme.muted)
                         .frame(maxWidth: .infinity).padding(.vertical, 9)

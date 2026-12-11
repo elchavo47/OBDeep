@@ -12,6 +12,9 @@ import MachO
 #if canImport(ObjectiveC.runtime)
 import ObjectiveC.runtime
 #endif
+#if DEBUG && canImport(Security)
+import Security
+#endif
 
 /// Client-side integrity checks run in-process. None of this is tamper-proof on its own: a determined attacker on a
 /// compromised device can defeat any single in-process check. It is therefore one layer, backed by the server — a
@@ -822,5 +825,389 @@ enum IntegrityGuard {
 #if canImport(MachO)
 private func obdeepImageAdded(_ header: UnsafePointer<mach_header>?, _ slide: Int) {
     IntegrityGuard.recordAddedImage(header)
+}
+#endif
+
+#if DEBUG
+/// Debug-only, read-only evidence model for diagnosing a region that the production detector classified as
+/// anonymous executable memory. These types are compiled out of Release/App Store builds together with the panel.
+extension IntegrityGuard {
+    struct DebugDLAddr: Sendable {
+        let address: UInt64
+        let resolved: Bool
+        let file: String
+        let base: String
+        let symbol: String
+        let symbolAddress: String
+    }
+
+    struct DebugImage: Identifiable, Sendable {
+        let id: UInt64
+        let path: String
+        let header: UInt64
+        let slide: Int64
+        let rangeStart: UInt64?
+        let rangeEnd: UInt64?
+        let trust: String
+        let backingPath: String
+
+        var range: String {
+            guard let rangeStart, let rangeEnd else { return "unavailable" }
+            return "0x\(String(rangeStart, radix: 16))-0x\(String(rangeEnd, radix: 16))"
+        }
+    }
+
+    struct DebugRegion: Identifiable, Sendable {
+        let id: UInt64
+        let start: UInt64
+        let end: UInt64
+        let size: UInt64
+        let protection: Int32
+        let maxProtection: Int32
+        let protectionText: String
+        let maxProtectionText: String
+        let readable: Bool
+        let writable: Bool
+        let executable: Bool
+        let userTag: Int32
+        let shareMode: Int32
+        let inheritance: Int32
+        let depth: UInt32
+        let isSubmap: Bool
+        let backingPath: String
+        let dyldImage: String
+        let dyldHeader: String
+        let dyldRange: String
+        let trust: String
+        let reason: String
+        let dladdr: [DebugDLAddr]
+
+        var isSuspicious: Bool {
+            executable && (writable || backingPath == "anonymous/unresolved" || trust == "foreign")
+        }
+
+        var addressText: String { "0x\(String(start, radix: 16))" }
+        var sizeText: String { "0x\(String(size, radix: 16))" }
+    }
+
+    struct DebugSigning: Sendable {
+        let profilePresent: Bool
+        let applicationIdentifier: String
+        let teamIdentifier: String
+        let getTaskAllow: String
+        let debuggerEntitlement: String
+
+        var lines: [String] {
+            [
+                "embedded.mobileprovision: \(profilePresent ? "present" : "absent")",
+                "application-identifier: \(applicationIdentifier)",
+                "team-identifier: \(teamIdentifier)",
+                "get-task-allow: \(getTaskAllow)",
+                "debugger entitlement: \(debuggerEntitlement)",
+                "install method: not exposed by the app; provisioning data above is the only observed evidence",
+            ]
+        }
+    }
+
+    struct DebugSnapshot: Sendable {
+        let createdAt: Date
+        let deviceModel: String
+        let operatingSystem: String
+        let appVersion: String
+        let build: String
+        let signing: DebugSigning
+        let regions: [DebugRegion]
+        let images: [DebugImage]
+        let detectorReasons: [String]
+
+        var suspiciousRegions: [DebugRegion] { regions.filter(\.isSuspicious) }
+
+        var fullDiagnostic: String {
+            var lines: [String] = [
+                "OBDeep Integrity Debug Diagnostic",
+                "created_at=\(ISO8601DateFormatter().string(from: createdAt))",
+                "device_model=\(deviceModel)",
+                "ios=\(operatingSystem)",
+                "app_version=\(appVersion)",
+                "build=\(build)",
+                "",
+                "[signing/provisioning]",
+            ]
+            lines.append(contentsOf: signing.lines)
+            lines.append("")
+            lines.append("[detector reasons]")
+            lines.append(contentsOf: detectorReasons.isEmpty ? ["none"] : detectorReasons)
+            lines.append("")
+            lines.append("[executable regions]")
+            lines.append("ADDRESS | SIZE | R/W/X | PATH | DYLD IMAGE | TRUST | REASON")
+            for region in regions {
+                lines.append("\(region.addressText) | \(region.sizeText) | \(region.protectionText) | \(region.backingPath) | \(region.dyldImage) | \(region.trust) | \(region.reason)")
+                lines.append(contentsOf: regionDetails(region))
+            }
+            lines.append("")
+            lines.append("[dyld images]")
+            for image in images {
+                lines.append("path=\(image.path) header=0x\(String(image.header, radix: 16)) slide=\(image.slide) range=\(image.range) trust=\(image.trust) backing=\(image.backingPath)")
+            }
+            return lines.joined(separator: "\n")
+        }
+
+        private func regionDetails(_ region: DebugRegion) -> [String] {
+            var result = [
+                "  range=0x\(String(region.start, radix: 16))-0x\(String(region.end, radix: 16)) size=\(region.size)",
+                "  protection=\(region.protection) (\(region.protectionText)) max_protection=\(region.maxProtection) (\(region.maxProtectionText))",
+                "  readable=\(region.readable) writable=\(region.writable) executable=\(region.executable)",
+                "  user_tag=\(region.userTag) share_mode=\(region.shareMode) inheritance=\(region.inheritance) depth=\(region.depth) submap=\(region.isSubmap)",
+                "  dyld_header=\(region.dyldHeader) dyld_range=\(region.dyldRange) backing=\(region.backingPath)",
+            ]
+            for item in region.dladdr {
+                result.append("  dladdr address=0x\(String(item.address, radix: 16)) resolved=\(item.resolved) dli_fname=\(item.file) dli_fbase=\(item.base) dli_sname=\(item.symbol) dli_saddr=\(item.symbolAddress)")
+            }
+            return result
+        }
+    }
+
+    /// Captures only diagnostic data. It never changes a Threat, allowlist, write-gate decision or report.
+    static func debugSnapshot() -> DebugSnapshot {
+        let images = debugImages()
+        let regions = debugExecutableRegions(images: images)
+        // Do not call scan() here: opening a diagnostic screen must not initialize a baseline, report an event, or
+        // alter any production decision. Reconstruct only the already-visible region predicates for explanation.
+        var detectorReasons = regions.filter(\.isSuspicious).map { "\($0.addressText): \($0.reason)" }
+        if detectorReasons.isEmpty { detectorReasons = ["detector not rerun; this panel is read-only"] }
+        return DebugSnapshot(
+            createdAt: Date(),
+            deviceModel: sysctlString("hw.machine").isEmpty ? "unavailable" : sysctlString("hw.machine"),
+            operatingSystem: operatingSystemVersion(),
+            appVersion: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unavailable",
+            build: (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "unavailable",
+            signing: debugSigning(),
+            regions: regions,
+            images: images,
+            detectorReasons: detectorReasons
+        )
+    }
+
+    private static func operatingSystemVersion() -> String {
+        #if canImport(UIKit)
+        return UIDevice.current.systemVersion
+        #else
+        return ProcessInfo.processInfo.operatingSystemVersionString
+        #endif
+    }
+
+    private static func debugSigning() -> DebugSigning {
+        let profilePath = (Bundle.main.bundlePath as NSString).appendingPathComponent("embedded.mobileprovision")
+        return DebugSigning(
+            profilePresent: FileManager.default.fileExists(atPath: profilePath),
+            applicationIdentifier: debugEntitlement("application-identifier"),
+            teamIdentifier: debugEntitlement("com.apple.developer.team-identifier"),
+            getTaskAllow: debugEntitlement("get-task-allow"),
+            debuggerEntitlement: debugEntitlement("com.apple.security.get-task-allow")
+        )
+    }
+
+    private static func debugEntitlement(_ name: String) -> String {
+        #if canImport(Security)
+        guard let task = SecTaskCreateFromSelf(nil),
+              let value = SecTaskCopyValueForEntitlement(task, name as CFString, nil) else { return "unavailable" }
+        if let boolean = value as? NSNumber { return boolean.boolValue ? "true" : "false" }
+        if let string = value as? String { return string }
+        return String(describing: value)
+        #else
+        return "unavailable"
+        #endif
+    }
+
+    private static func debugImages() -> [DebugImage] {
+        #if canImport(MachO)
+        var result: [DebugImage] = []
+        for loaded in publicImages().sorted(by: { $0.path < $1.path }) {
+            var slide: Int64 = 0
+            var range: (UInt64, UInt64)?
+            for index in 0..<_dyld_image_count() {
+                guard let header = _dyld_get_image_header(index), UInt(bitPattern: header) == loaded.header else { continue }
+                slide = Int64(_dyld_get_image_vmaddr_slide(index))
+                range = debugImageRange(header: header, slide: slide)
+                break
+            }
+            let provenance = systemImageTrust(loaded.path, header: loaded.header)
+            result.append(DebugImage(
+                id: loaded.header,
+                path: loaded.path,
+                header: UInt64(loaded.header),
+                slide: slide,
+                rangeStart: range?.0,
+                rangeEnd: range?.1,
+                trust: debugTrust(provenance.result),
+                backingPath: provenance.backingPath.isEmpty ? "unavailable" : provenance.backingPath
+            ))
+        }
+        return result
+        #else
+        return []
+        #endif
+    }
+
+    private static func debugImageRange(header: UnsafePointer<mach_header>, slide: Int64) -> (UInt64, UInt64)? {
+        #if canImport(MachO)
+        let raw = UnsafeRawPointer(header)
+        guard raw.load(as: UInt32.self) == MH_MAGIC_64 else { return nil }
+        let header64 = raw.assumingMemoryBound(to: mach_header_64.self).pointee
+        let commandsStart = MemoryLayout<mach_header_64>.stride
+        let commandsEnd = commandsStart + Int(header64.sizeofcmds)
+        guard commandsEnd >= commandsStart, commandsEnd < 16 * 1024 * 1024 else { return nil }
+        var offset = commandsStart
+        var lower: UInt64?
+        var upper: UInt64?
+        let commandCount = min(Int(header64.ncmds), 4096)
+        for _ in 0..<commandCount {
+            guard offset + MemoryLayout<load_command>.stride <= commandsEnd else { break }
+            let command = raw.advanced(by: offset).assumingMemoryBound(to: load_command.self).pointee
+            let commandSize = Int(command.cmdsize)
+            guard commandSize >= MemoryLayout<load_command>.stride, offset + commandSize <= commandsEnd else { break }
+            if command.cmd == UInt32(LC_SEGMENT_64), commandSize >= MemoryLayout<segment_command_64>.stride {
+                let segment = raw.advanced(by: offset).assumingMemoryBound(to: segment_command_64.self).pointee
+                let signedStart = Int64(bitPattern: segment.vmaddr) + slide
+                let signedEnd = signedStart + Int64(segment.vmsize)
+                if signedStart >= 0, signedEnd >= signedStart {
+                    lower = min(lower ?? UInt64.max, UInt64(signedStart))
+                    upper = max(upper ?? 0, UInt64(signedEnd))
+                }
+            }
+            offset += commandSize
+        }
+        guard let lower, let upper, upper > lower else { return nil }
+        return (lower, upper)
+        #else
+        return nil
+        #endif
+    }
+
+    private static func debugExecutableRegions(images: [DebugImage]) -> [DebugRegion] {
+        #if canImport(Darwin)
+        var regions: [DebugRegion] = []
+        var address: UInt64 = 0
+        var depth: UInt32 = 0
+        var iterations = 0
+        while iterations < 200_000 {
+            iterations += 1
+            var size: UInt64 = 0
+            var current: Int32 = 0
+            var maximum: Int32 = 0
+            var inheritance: Int32 = 0
+            var behavior: Int32 = 0
+            var userTag: Int32 = 0
+            var shareMode: Int32 = 0
+            var isSubmap = 0
+            let result = obdeep_vm_region_recurse_metadata(&address, &size, &depth, &current, &maximum,
+                                                           &inheritance, &behavior, &userTag, &shareMode, &isSubmap)
+            guard result == 0, size > 0 else { break }
+            if isSubmap != 0 {
+                depth += 1
+                continue
+            }
+            let end = address.addingReportingOverflow(size)
+            guard !end.overflow else { break }
+            if current & 4 != 0 {
+                let path = debugBackingPath(address)
+                let matched = images.first { image in
+                    guard let start = image.rangeStart, let imageEnd = image.rangeEnd else { return false }
+                    return address < imageEnd && end.partialValue > start
+                }
+                let provenance: (trust: String, backing: String) = {
+                    guard let matched else {
+                        return (path == "anonymous/unresolved" ? "unknown" : "unknown", path)
+                    }
+                    let header = UInt(matched.header)
+                    let value = systemImageTrust(matched.path, header: header)
+                    return (debugTrust(value.result), value.backingPath.isEmpty ? path : value.backingPath)
+                }()
+                let matchedName = matched?.path ?? "none"
+                let reason: String
+                if current & 2 != 0 {
+                    reason = "executable=true + writable=true (W+X)"
+                } else if path == "anonymous/unresolved" {
+                    reason = "executable=true + proc_regionfilename failed"
+                } else {
+                    reason = "executable=true + file-backed path"
+                }
+                let samples = debugDLAddrSamples(start: address, size: size)
+                regions.append(DebugRegion(
+                    id: address,
+                    start: address,
+                    end: end.partialValue,
+                    size: size,
+                    protection: current,
+                    maxProtection: maximum,
+                    protectionText: debugProtection(current),
+                    maxProtectionText: debugProtection(maximum),
+                    readable: current & 1 != 0,
+                    writable: current & 2 != 0,
+                    executable: current & 4 != 0,
+                    userTag: userTag,
+                    shareMode: shareMode,
+                    inheritance: inheritance,
+                    depth: depth,
+                    isSubmap: false,
+                    backingPath: provenance.backing.isEmpty ? path : provenance.backing,
+                    dyldImage: matchedName,
+                    dyldHeader: matched.map { "0x\(String($0.header, radix: 16))" } ?? "unavailable",
+                    dyldRange: matched?.range ?? "unavailable",
+                    trust: provenance.trust,
+                    reason: reason,
+                    dladdr: samples
+                ))
+            }
+            address = end.partialValue
+        }
+        return regions
+        #else
+        return []
+        #endif
+    }
+
+    private static func debugBackingPath(_ address: UInt64) -> String {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let length = buffer.withUnsafeMutableBufferPointer { pointer in
+            obdeep_proc_regionfilename(getpid(), address, pointer.baseAddress, UInt32(pointer.count))
+        }
+        guard length > 0, let first = buffer.first, first != 0 else { return "anonymous/unresolved" }
+        return String(cString: buffer)
+    }
+
+    private static func debugDLAddrSamples(start: UInt64, size: UInt64) -> [DebugDLAddr] {
+        var addresses = [start]
+        if size > 1 { addresses.append(start + min(size - 1, 0x1000)) }
+        if size > 0x2000 { addresses.append(start + min(size - 1, size / 2)) }
+        return Array(Set(addresses)).sorted().map { debugDLAddr($0) }
+    }
+
+    private static func debugDLAddr(_ address: UInt64) -> DebugDLAddr {
+        guard let pointer = UnsafeRawPointer(bitPattern: UInt(address)) else {
+            return DebugDLAddr(address: address, resolved: false, file: "unavailable", base: "unavailable", symbol: "unavailable", symbolAddress: "unavailable")
+        }
+        var info = Dl_info()
+        guard dladdr(pointer, &info) != 0 else {
+            return DebugDLAddr(address: address, resolved: false, file: "unresolved", base: "unresolved", symbol: "unresolved", symbolAddress: "unresolved")
+        }
+        let file = info.dli_fname.map { String(cString: $0) } ?? "unavailable"
+        let base = info.dli_fbase.map { "0x\(String(UInt(bitPattern: $0), radix: 16))" } ?? "unavailable"
+        let symbol = info.dli_sname.map { String(cString: $0) } ?? "unavailable"
+        let symbolAddress = info.dli_saddr.map { "0x\(String(UInt(bitPattern: $0), radix: 16))" } ?? "unavailable"
+        return DebugDLAddr(address: address, resolved: true, file: file, base: base, symbol: symbol, symbolAddress: symbolAddress)
+    }
+
+    private static func debugProtection(_ value: Int32) -> String {
+        (value & 1 != 0 ? "r" : "-") + (value & 2 != 0 ? "w" : "-") + (value & 4 != 0 ? "x" : "-")
+    }
+
+    private static func debugTrust(_ value: ImageTrust) -> String {
+        switch value {
+        case .trusted: return "trusted"
+        case .foreign: return "foreign"
+        case .unknown: return "unknown"
+        }
+    }
 }
 #endif

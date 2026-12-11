@@ -15,6 +15,19 @@ int obdeep_vm_region_recurse(uint64_t *address,
                              uint32_t *protection,
                              int *is_submap);
 
+// Debug-only metadata boundary. Keeping the Mach VM structure in C avoids exposing
+// SDK-version-specific layout details to Swift. All values are outputs for one region.
+int obdeep_vm_region_recurse_metadata(uint64_t *address,
+                                      uint64_t *size,
+                                      uint32_t *depth,
+                                      int32_t *protection,
+                                      int32_t *max_protection,
+                                      int32_t *inheritance,
+                                      int32_t *behavior,
+                                      int32_t *user_tag,
+                                      int32_t *share_mode,
+                                      int *is_submap);
+
 int obdeep_proc_regionfilename(pid_t pid,
                                uint64_t address,
                                char *buffer,

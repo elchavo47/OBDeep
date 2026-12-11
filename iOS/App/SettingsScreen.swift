@@ -33,6 +33,9 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Ayarlar").font(.largeTitle.bold()).tracking(-1)
             accountSection
+#if DEBUG
+            IntegrityDebugLauncher()
+#endif
             profiles
             preferences
         }
