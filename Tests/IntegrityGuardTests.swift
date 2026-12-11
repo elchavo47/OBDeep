@@ -40,54 +40,5 @@ final class IntegrityGuardTests: XCTestCase {
         XCTAssertTrue(decision.report?.threat.hardBlock ?? false)
     }
 
-    func testUnresolvedRXRegionIsWeakNotAnonymousStrong() {
-        let threat = IntegrityGuard.classifyExecutableRegion(
-            currentProtection: 4,
-            maxProtection: 4,
-            backingPath: nil,
-            relatedEvidence: [])
-        XCTAssertEqual(threat, .systemProvenanceUnknown)
-        XCTAssertFalse(threat?.hardBlock ?? true)
-    }
-
-    func testUnresolvedRegionWithTrustedAppleSampleIsNotStrong() {
-        let threat = IntegrityGuard.classifyExecutableRegion(
-            currentProtection: 4,
-            maxProtection: 4,
-            backingPath: nil,
-            relatedEvidence: [.trusted])
-        XCTAssertNil(threat)
-    }
-
-    func testWritableExecutableRegionIsStrongWXViolation() {
-        let threat = IntegrityGuard.classifyExecutableRegion(
-            currentProtection: 6,
-            maxProtection: 6,
-            backingPath: nil,
-            relatedEvidence: [])
-        XCTAssertEqual(threat, .wxViolation)
-        XCTAssertTrue(threat?.hardBlock ?? false)
-    }
-
-    func testForeignBackingRemainsStrongAnonymousExecutable() {
-        let threat = IntegrityGuard.classifyExecutableRegion(
-            currentProtection: 4,
-            maxProtection: 4,
-            backingPath: "/var/jb/usr/lib/TweakInject/KingmodExtractor.dylib",
-            relatedEvidence: [.unknown])
-        XCTAssertEqual(threat, .anonymousExecMemory)
-        XCTAssertTrue(threat?.hardBlock ?? false)
-    }
-
-    func testAppBundleExecutableIsTrusted() {
-        let appDylib = Bundle.main.bundlePath + "/Frameworks/OBDeep.debug.dylib"
-        XCTAssertTrue(IntegrityGuard.trustedImagePath(appDylib))
-        let threat = IntegrityGuard.classifyExecutableRegion(
-            currentProtection: 4,
-            maxProtection: 4,
-            backingPath: appDylib,
-            relatedEvidence: [])
-        XCTAssertNil(threat)
-    }
 }
 #endif

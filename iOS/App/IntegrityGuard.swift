@@ -24,7 +24,7 @@ import ObjectiveC.runtime
 /// XOR-obfuscated and decoded only at the moment of comparison. That keeps them out of the static binary (where they
 /// would be obvious giveaways to anyone fingerprinting the detector) and out of this public repository's source.
 enum IntegrityGuard {
-    enum Threat: String, Equatable {
+    enum Threat: String {
         case debugger, jailbreak, frida, hook, tamper
         case foreignImage, objcImpHook, inlinePatch, symbolRebind, anonymousExecMemory, wxViolation
         case systemProvenanceUnknown
