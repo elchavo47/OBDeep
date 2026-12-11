@@ -25,7 +25,7 @@ int obdeep_vm_region_recurse(uint64_t *address,
                              int *is_submap) {
     if (!address || !size || !depth || !protection || !is_submap) return KERN_INVALID_ARGUMENT;
 
-    vm_region_submap_info_64 info;
+    struct vm_region_submap_info_64 info;
     mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
     vm_address_t vm_address = (vm_address_t)*address;
     vm_size_t vm_size = (vm_size_t)*size;
