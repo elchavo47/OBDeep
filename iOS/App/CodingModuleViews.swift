@@ -125,6 +125,9 @@ struct ModuleFeaturesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .animation(.easeOut(duration: 0.2), value: filter)
+        // Daily quota, maintenance or a paused service takes over the whole coding tab; step out of this module so
+        // the user sees that screen instead of an inline error here.
+        .onChange(of: account.service) { if account.service.takesOver { dismiss() } }
         .task {
             guard features.isEmpty else { preparing = false; return }
             // Page 0 carries the CAN addresses + login the identity read needs. With a known identity the server

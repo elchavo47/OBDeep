@@ -39,6 +39,7 @@ struct CodingScreen: View {
         case .updateRequired: return "update"
         case .integrityBlocked: return "blocked"
         case .codingOff: return "paused"
+        case .quotaReached: return "quota"
         default: return account.signedIn ? "in" : "out"
         }
     }
@@ -87,6 +88,9 @@ struct CodingScreen: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
         case .codingOff:
             ServiceNoticeCard(kind: .paused, note: "") { await account.sync(force: true) }
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+        case .quotaReached:
+            ServiceNoticeCard(kind: .quota, note: "") { await account.sync(force: true) }
                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
         default:
             VStack(alignment: .leading, spacing: 16) {

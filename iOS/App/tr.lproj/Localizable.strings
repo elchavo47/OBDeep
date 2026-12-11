@@ -763,3 +763,7 @@
 "Kodlama listesinde karşılığı olmayan ham modül verisi" = "Kodlama listesinde karşılığı olmayan ham modül verisi";
 "Bu bloklar araçta var ama hiçbir kodlama ayarına bağlı değil, bu yüzden adları yok. Tam bir yedek için seçili bırak." = "Bu bloklar araçta var ama hiçbir kodlama ayarına bağlı değil, bu yüzden adları yok. Tam bir yedek için seçili bırak.";
 "Blokları göster" = "Blokları göster";
+"Günlük limit" = "Günlük limit";
+"Günlük kodlama hakkın doldu" = "Günlük kodlama hakkın doldu";
+"Bugünlük kodlama açma hakkını kullandın. Hakkın yarın sıfırlanır; canlı veri ve arıza kodları çalışmaya devam ediyor." = "Bugünlük kodlama açma hakkını kullandın. Hakkın yarın sıfırlanır; canlı veri ve arıza kodları çalışmaya devam ediyor.";
+"Hakkın yarın otomatik yenilenir." = "Hakkın yarın otomatik yenilenir.";

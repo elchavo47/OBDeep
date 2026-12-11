@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shown instead of the coding screen while the server is in maintenance (with the panel's note) or coding is paused.
 struct ServiceNoticeCard: View {
-    enum Kind { case maintenance, paused, updateRequired, integrityBlocked }
+    enum Kind { case maintenance, paused, quota, updateRequired, integrityBlocked }
     let kind: Kind
     let note: String
     let retry: () async -> Void
@@ -15,6 +15,7 @@ struct ServiceNoticeCard: View {
         switch kind {
         case .maintenance: artCard(image: "MaintenanceHero", symbol: "wrench.and.screwdriver.fill", tint: Palette(night: true).amber)
         case .paused: artCard(image: "CodingPausedHero", symbol: "lock.fill", tint: Palette(night: true).red)
+        case .quota: artCard(image: "CodingPausedHero", symbol: "hourglass", tint: Palette(night: true).amber)
         default: classicCard
         }
     }
@@ -32,7 +33,7 @@ struct ServiceNoticeCard: View {
                 .overlay(alignment: .topLeading) {
                     HStack(spacing: 8) {
                         Image(systemName: symbol).font(.caption.weight(.bold))
-                        Text(LocalizedStringKey(kind == .maintenance ? "Bakım modu" : "Kodlama kapalı")).font(.caption.weight(.bold))
+                        Text(LocalizedStringKey(kind == .maintenance ? "Bakım modu" : (kind == .quota ? "Günlük limit" : "Kodlama kapalı"))).font(.caption.weight(.bold))
                     }
                     .foregroundStyle(tint)
                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -43,7 +44,7 @@ struct ServiceNoticeCard: View {
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
-                Text(LocalizedStringKey(kind == .maintenance ? "Bakım çalışması" : "Kodlama kısa bir süre kapalı"))
+                Text(LocalizedStringKey(kind == .maintenance ? "Bakım çalışması" : (kind == .quota ? "Günlük kodlama hakkın doldu" : "Kodlama kısa bir süre kapalı")))
                     .font(.title2.bold()).foregroundStyle(.white)
                 if kind == .maintenance, !note.isEmpty {
                     Text(verbatim: note).font(.body).foregroundStyle(.white)
@@ -51,10 +52,10 @@ struct ServiceNoticeCard: View {
                         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
                 } else {
-                    Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor."))
+                    Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : (kind == .quota ? "Bugünlük kodlama açma hakkını kullandın. Hakkın yarın sıfırlanır; canlı veri ve arıza kodları çalışmaya devam ediyor." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor.")))
                         .font(.body).foregroundStyle(.white.opacity(0.85))
                 }
-                Text(LocalizedStringKey(kind == .maintenance ? "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder." : "Tekrar açıldığında bu ekran kendiliğinden kapanır."))
+                Text(LocalizedStringKey(kind == .maintenance ? "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder." : (kind == .quota ? "Hakkın yarın otomatik yenilenir." : "Tekrar açıldığında bu ekran kendiliğinden kapanır.")))
                     .font(.footnote).foregroundStyle(night.muted)
                 Button {
                     guard !checking else { return }

@@ -61,7 +61,7 @@ enum ClientError: LocalizedError, Equatable {
     /// Errors that change what the whole coding screen shows rather than one request.
     var isServiceState: Bool {
         switch self {
-        case .maintenance, .codingDisabled, .offline: return true
+        case .maintenance, .codingDisabled, .offline, .quota: return true
         default: return false
         }
     }
@@ -314,11 +314,21 @@ enum SecureStore {
 /// What the coding screen shows, from the server's point of view.
 enum CodingService: Equatable {
     case unknown, ready, offline, codingOff
+    /// The user's daily coding allowance is used up; resets tomorrow.
+    case quotaReached
     case maintenance(String)
     /// The server requires a newer app than this one; carries the minimum version for the message.
     case updateRequired(String)
     /// A client-integrity threat was detected on this device; coding is locked and the server has been notified.
     case integrityBlocked
+
+    /// States that replace the whole coding screen with a notice (so a pushed module view should step aside).
+    var takesOver: Bool {
+        switch self {
+        case .maintenance, .codingOff, .quotaReached, .integrityBlocked, .updateRequired: return true
+        default: return false
+        }
+    }
 }
 
 /// Why the app signed this device out; shown once on the sign-in card.
@@ -472,6 +482,7 @@ final class CodingAccount: ObservableObject {
         switch client {
         case .maintenance(let note): update(\.service, .maintenance(note))
         case .codingDisabled: update(\.service, .codingOff)
+        case .quota: update(\.service, .quotaReached)
         case .offline: update(\.service, .offline)
         default:
             if client.endsSession { endSession(notice: AccountNotice(client)) }
