@@ -189,11 +189,22 @@ enum IntegrityGuard {
         #endif
     }
 
-    private static func trustedImagePath(_ path: String) -> Bool {
+    /// Trust only the app itself and exact Apple OS roots. iOS 27 places a small set of Apple-signed system
+    /// dylibs in the OS Cryptex, including libobjc-trampolines.dylib. We intentionally allow only the two
+    /// Cryptex system roots below; the broader /private/preboot or /private/preboot/Cryptexes trees remain foreign.
+    /// The image must still be present in dyld's public/kernel image views, while IMP, symbol, text and VM checks
+    /// continue to run independently, so this path exception does not disable the other integrity gates.
+    static func trustedImagePath(_ path: String) -> Bool {
         let normalized = path.replacingOccurrences(of: "\\", with: "/")
         let bundle = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/")
         if normalized == (Bundle.main.executablePath ?? "") || normalized.hasPrefix(bundle + "/") { return true }
-        return normalized.hasPrefix("/System/Library/") || normalized.hasPrefix("/usr/lib/")
+        let trustedSystemRoots = [
+            "/System/Library/",
+            "/usr/lib/",
+            "/private/preboot/Cryptexes/OS/System/Library/",
+            "/private/preboot/Cryptexes/OS/usr/lib/",
+        ]
+        return trustedSystemRoots.contains { normalized.hasPrefix($0) }
     }
 
     /// Strong signal: an image outside the app bundle and Apple system locations, or disagreement between the

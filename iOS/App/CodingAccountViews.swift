@@ -16,6 +16,7 @@ struct ServiceNoticeCard: View {
         case .maintenance: artCard(image: "MaintenanceHero", symbol: "wrench.and.screwdriver.fill", tint: Palette(night: true).amber)
         case .paused: artCard(image: "CodingPausedHero", symbol: "lock.fill", tint: Palette(night: true).red)
         case .quota: artCard(image: "CodingPausedHero", symbol: "hourglass", tint: Palette(night: true).amber)
+        case .integrityBlocked: artCard(image: "CodingPausedHero", symbol: "exclamationmark.shield.fill", tint: Palette(night: true).red)
         default: classicCard
         }
     }
@@ -33,7 +34,7 @@ struct ServiceNoticeCard: View {
                 .overlay(alignment: .topLeading) {
                     HStack(spacing: 8) {
                         Image(systemName: symbol).font(.caption.weight(.bold))
-                        Text(LocalizedStringKey(kind == .maintenance ? "Bakım modu" : (kind == .quota ? "Günlük limit" : "Kodlama kapalı"))).font(.caption.weight(.bold))
+                        Text(LocalizedStringKey(kind == .maintenance ? "Bakım modu" : (kind == .quota ? "Günlük limit" : (kind == .integrityBlocked ? "Güvenlik uyarısı" : "Kodlama kapalı")))).font(.caption.weight(.bold))
                     }
                     .foregroundStyle(tint)
                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -44,7 +45,7 @@ struct ServiceNoticeCard: View {
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
-                Text(LocalizedStringKey(kind == .maintenance ? "Bakım çalışması" : (kind == .quota ? "Günlük kodlama hakkın doldu" : "Kodlama kısa bir süre kapalı")))
+                Text(LocalizedStringKey(kind == .maintenance ? "Bakım çalışması" : (kind == .quota ? "Günlük kodlama hakkın doldu" : (kind == .integrityBlocked ? "Güvenlik uyarısı" : "Kodlama kısa bir süre kapalı"))))
                     .font(.title2.bold()).foregroundStyle(.white)
                 if kind == .maintenance, !note.isEmpty {
                     Text(verbatim: note).font(.body).foregroundStyle(.white)
@@ -52,10 +53,10 @@ struct ServiceNoticeCard: View {
                         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
                 } else {
-                    Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : (kind == .quota ? "Bugünlük kodlama açma hakkını kullandın. Hakkın yarın sıfırlanır; canlı veri ve arıza kodları çalışmaya devam ediyor." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor.")))
+                    Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : (kind == .quota ? "Bugünlük kodlama açma hakkını kullandın. Hakkın yarın sıfırlanır; canlı veri ve arıza kodları çalışmaya devam ediyor." : (kind == .integrityBlocked ? "Bu cihazda güvenlik açısından riskli bir durum algılandığı için kodlama kapatıldı." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor."))))
                         .font(.body).foregroundStyle(.white.opacity(0.85))
                 }
-                Text(LocalizedStringKey(kind == .maintenance ? "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder." : (kind == .quota ? "Hakkın yarın otomatik yenilenir." : "Tekrar açıldığında bu ekran kendiliğinden kapanır.")))
+                Text(LocalizedStringKey(kind == .maintenance ? "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder." : (kind == .quota ? "Hakkın yarın otomatik yenilenir." : (kind == .integrityBlocked ? "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir." : "Tekrar açıldığında bu ekran kendiliğinden kapanır."))))
                     .font(.footnote).foregroundStyle(night.muted)
                 Button {
                     guard !checking else { return }
