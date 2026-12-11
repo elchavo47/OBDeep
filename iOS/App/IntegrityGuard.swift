@@ -687,6 +687,7 @@ enum IntegrityGuard {
             let key = dx(bytes)
             if getenv(key) != nil { return key }
         }
+        return nil
         #else
         return nil
         #endif
