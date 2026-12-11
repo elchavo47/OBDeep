@@ -587,7 +587,7 @@ final class CodingAccount: ObservableObject {
     /// `part` / `dataset` (22 F187 / F19E from the car) let the server put matching features first and leave out
     /// those written for other module variants.
     func features(module: Int, page: Int, part: String? = nil, dataset: String? = nil, open: Bool = false) async throws -> CodingModulePage {
-        try await authorized { api, token in
+        return try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
             return try await api.codingRequest(ModuleRequest(module: module, page: page, part: part, dataset: dataset, open: open), stage: .module, crypto: crypto, token: token, as: CodingModulePage.self)
         }
@@ -701,7 +701,7 @@ final class CodingAccount: ObservableObject {
 
     func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil, did: String? = nil) async throws -> WritePlan {
         try enforceIntegrityBeforeCoding()
-        try await authorized { api, token in
+        return try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
             return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts, part: part, dataset: dataset, did: did),
                                                stage: .prepare, crypto: crypto, token: token, as: WritePlan.self)
@@ -710,7 +710,7 @@ final class CodingAccount: ObservableObject {
 
     func prepareRestore(operation: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int) async throws -> WritePlan {
         try enforceIntegrityBeforeCoding()
-        try await authorized { api, token in
+        return try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
             return try await api.codingRequest(RestoreMsg(operation: operation, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts),
                                                stage: .restore, crypto: crypto, token: token, as: WritePlan.self)

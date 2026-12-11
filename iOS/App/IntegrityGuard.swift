@@ -136,20 +136,23 @@ enum IntegrityGuard {
         imageWatcherInstalled = true
         imageLock.unlock()
         #if canImport(MachO)
-        _dyld_register_func_for_add_image { header, _ in
-            var path = ""
-            for index in 0..<_dyld_image_count() {
-                if _dyld_get_image_header(index) == header, let raw = _dyld_get_image_name(index) {
-                    path = String(cString: raw)
-                    break
-                }
-            }
-            guard !path.isEmpty else { return }
-            imageLock.lock()
-            callbackImages.insert(LoadedImage(path: path, header: UInt(bitPattern: header)))
-            imageLock.unlock()
-        }
+        _dyld_register_func_for_add_image(obdeepImageAdded)
         #endif
+    }
+
+    private static func recordAddedImage(_ header: UnsafePointer<mach_header>?) {
+        guard let header else { return }
+        var path = ""
+        for index in 0..<_dyld_image_count() {
+            if _dyld_get_image_header(index) == header, let raw = _dyld_get_image_name(index) {
+                path = String(cString: raw)
+                break
+            }
+        }
+        guard !path.isEmpty else { return }
+        imageLock.lock()
+        callbackImages.insert(LoadedImage(path: path, header: UInt(bitPattern: header)))
+        imageLock.unlock()
     }
 
     private static func publicImages() -> Set<LoadedImage> {
@@ -595,3 +598,9 @@ enum IntegrityGuard {
         #endif
     }
 }
+
+#if canImport(MachO)
+private func obdeepImageAdded(_ header: UnsafePointer<mach_header>?, _ slide: Int) {
+    IntegrityGuard.recordAddedImage(header)
+}
+#endif
