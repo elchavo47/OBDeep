@@ -242,7 +242,7 @@ enum IntegrityGuard {
         while true {
             var size: UInt64 = 0
             var protection: UInt32 = 0
-            var isSubmap = 0
+            var isSubmap: Int32 = 0
             let result = obdeep_vm_region_recurse(&address, &size, &depth, &protection, &isSubmap)
             guard result == 0, size > 0 else { break }
             visited = true
@@ -278,7 +278,7 @@ enum IntegrityGuard {
         var size: UInt64 = 0
         var depth: UInt32 = 0
         var protection: UInt32 = 0
-        var isSubmap = 0
+        var isSubmap: Int32 = 0
         let result = obdeep_vm_region_recurse(&address, &size, &depth, &protection, &isSubmap)
         guard result == 0 else { return (.tamper, "main-text-map-unavailable") }
         if (protection & 4) == 0 || (protection & 2) != 0 {
