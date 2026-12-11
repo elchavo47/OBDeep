@@ -18,8 +18,9 @@ int obdeep_proc_regionfilename(pid_t pid,
                                char *buffer,
                                uint32_t buffer_size);
 
-// Independent AMFI/dyld provenance check for an executable image header.
-// The result is based on the kernel-reported backing file, not a Swift path string.
-int obdeep_is_apple_signed_system_image(uint64_t address);
+// Independent system provenance check for an executable image header.
+// Returns 0=unknown, 1=Apple system/shared-cache backing, 2=other backing.
+// The optional buffer receives the kernel-reported backing path.
+int obdeep_system_provenance(uint64_t address, char *buffer, uint32_t buffer_size);
 
 #endif

@@ -212,7 +212,7 @@ extension Session {
     func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil,
                      profile: CodingWriteProfile? = nil) async throws -> [UInt8] {
         try await codingSession(module: module) {
-            if !self.emulated, IntegrityGuard.scan() != nil || IntegrityGuard.independentWriteGate() != nil {
+            if !self.emulated, (IntegrityGuard.scan()?.threat.hardBlock ?? false) || (IntegrityGuard.independentWriteGate()?.threat.hardBlock ?? false) {
                 throw CodingAccessError.integrityBlocked
             }
             if let profile {
@@ -432,7 +432,7 @@ extension Session {
     func codingWriteTest(module: CodingModule, command: String, did: String, login: UInt32? = nil,
                          mode: CodingWriteTestMode) async throws -> [UInt8] {
         try await codingSession(module: module) {
-            if !self.emulated, IntegrityGuard.scan() != nil || IntegrityGuard.independentWriteGate() != nil {
+            if !self.emulated, (IntegrityGuard.scan()?.threat.hardBlock ?? false) || (IntegrityGuard.independentWriteGate()?.threat.hardBlock ?? false) {
                 throw CodingAccessError.integrityBlocked
             }
             self.adapter.note("TEST YAZMA MODU: \(mode.logName)")

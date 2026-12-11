@@ -15,8 +15,8 @@ import ObjectiveC.runtime
 
 /// Client-side integrity checks run in-process. None of this is tamper-proof on its own: a determined attacker on a
 /// compromised device can defeat any single in-process check. It is therefore one layer, backed by the server — a
-/// positive result is reported (`CodingAccount.reportIntegrity`) and the server bans the device, so the next request
-/// ends the session even if the check itself is later patched out. The checks are cheap and layered: an attached
+/// result is reported (`CodingAccount.reportIntegrity`) at install level, with strong findings blocking coding and
+/// weak diagnostics remaining telemetry. The checks are cheap and layered: an attached
 /// debugger, a sandbox escape / known compromise artefacts, an open injection control port, and injected or hooking
 /// Mach-O images loaded into the process.
 ///
@@ -27,6 +27,16 @@ enum IntegrityGuard {
     enum Threat: String {
         case debugger, jailbreak, frida, hook, tamper
         case foreignImage, objcImpHook, inlinePatch, symbolRebind, anonymousExecMemory, wxViolation
+        case systemProvenanceUnknown
+
+        var hardBlock: Bool {
+            switch self {
+            case .foreignImage, .objcImpHook, .inlinePatch, .symbolRebind, .anonymousExecMemory, .wxViolation, .tamper:
+                return true
+            case .debugger, .jailbreak, .frida, .hook, .systemProvenanceUnknown:
+                return false
+            }
+        }
     }
 
     /// Scans once and returns the first threat found, or nil when the environment looks clean. Returns nil on the
@@ -39,7 +49,7 @@ enum IntegrityGuard {
         if isTraced() { return (.debugger, "traced") }
         if reparented() { return (.debugger, "ppid") }
         if injectedEnv() { return (.hook, "env") }
-        if let image = foreignImage() { return (.foreignImage, image) }
+        if let image = foreignImage() { return image }
         if let executable = executableMemoryThreat() { return executable }
         if let text = textFingerprintThreat() { return text }
         if let hook = objcImpHook() { return (.objcImpHook, hook) }
@@ -128,7 +138,9 @@ enum IntegrityGuard {
     private static var impBaseline: [String: UInt] = [:]
     // Provenance is keyed by both path and Mach-O header. A new image gets a new key, while repeated scans of the
     // same loaded image avoid another proc_regionfilename/AMFI provenance lookup.
-    private static var appleSignatureCache: [String: Bool] = [:]
+    private enum ImageTrust { case trusted, foreign, unknown }
+    private struct Provenance { let result: ImageTrust; let backingPath: String }
+    private static var systemProvenanceCache: [String: Provenance] = [:]
 
     /// Registers before the first comparison. dyld invokes this callback for images that were already loaded,
     /// then for every later dlopen/add-image event. The callback set is deliberately independent from the public
@@ -192,13 +204,12 @@ enum IntegrityGuard {
         #endif
     }
 
-    /// Trust only the app itself and exact Apple OS roots. iOS 27 places a small set of Apple-signed system
+    /// Trust only the app itself and exact Apple OS roots. iOS 27 places a small set of Apple system
     /// dylibs in the OS Cryptex, including libobjc-trampolines.dylib. We intentionally allow only the two
     /// Cryptex system roots below; the broader /private/preboot or /private/preboot/Cryptexes trees remain foreign.
-    /// The image must still be present in dyld's public/kernel image views. For a loaded system image, the optional
-    /// header enables a second, independent provenance check through the kernel-reported VM backing file. Tests may
-    /// omit the header to exercise the path policy alone; production image scans always provide it.
-    static func trustedImagePath(_ path: String, header: UInt? = nil) -> Bool {
+    /// Path policy only: production scans also call systemImageTrust(), which compares this dyld path with the
+    /// kernel-reported backing file. The exact roots intentionally do not include all of /private/preboot.
+    static func trustedImagePath(_ path: String) -> Bool {
         let normalized = path.replacingOccurrences(of: "\\", with: "/")
         let bundle = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/")
         if normalized == (Bundle.main.executablePath ?? "") || normalized.hasPrefix(bundle + "/") { return true }
@@ -208,25 +219,40 @@ enum IntegrityGuard {
             "/private/preboot/Cryptexes/OS/System/Library/",
             "/private/preboot/Cryptexes/OS/usr/lib/",
         ]
-        guard trustedSystemRoots.contains(where: { normalized.hasPrefix($0) }) else { return false }
-        // Path matching prevents jailbreak paths from being accepted. The parallel C check uses the kernel VM map
-        // and AMFI/dyld backing provenance, so a future path-shaped counterfeit is not trusted merely by its name.
-        guard let header else { return true }
+        return trustedSystemRoots.contains { normalized.hasPrefix($0) }
+    }
+
+    private static func systemImageTrust(_ path: String, header: UInt) -> Provenance {
+        let normalized = path.replacingOccurrences(of: "\\", with: "/")
+        let bundle = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/")
+        if normalized == (Bundle.main.executablePath ?? "") || normalized.hasPrefix(bundle + "/") {
+            return Provenance(result: .trusted, backingPath: normalized)
+        }
+        guard trustedImagePath(normalized) else { return Provenance(result: .foreign, backingPath: "") }
         let cacheKey = normalized + "#" + String(header)
         imageLock.lock()
-        if let cached = appleSignatureCache[cacheKey] {
+        if let cached = systemProvenanceCache[cacheKey] {
             imageLock.unlock()
             return cached
         }
-        let signed = obdeep_is_apple_signed_system_image(UInt64(header)) != 0
-        appleSignatureCache[cacheKey] = signed
+        var backing = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let result = backing.withUnsafeMutableBufferPointer { buffer -> Provenance in
+            let state = obdeep_system_provenance(UInt64(header), buffer.baseAddress, UInt32(buffer.count))
+            let path = buffer.baseAddress.map { String(cString: $0) } ?? ""
+            switch state {
+            case 1: return Provenance(result: .trusted, backingPath: path)
+            case 2: return Provenance(result: .foreign, backingPath: path)
+            default: return Provenance(result: .unknown, backingPath: path)
+            }
+        }
+        systemProvenanceCache[cacheKey] = result
         imageLock.unlock()
-        return signed
+        return result
     }
 
     /// Strong signal: an image outside the app bundle and Apple system locations, or disagreement between the
     /// dyld public enumeration and the add-image callback registry.
-    private static func foreignImage() -> String? {
+    private static func foreignImage() -> (threat: Threat, detail: String)? {
         installImageWatcher()
         let api = publicImages()
         imageLock.lock(); let callback = callbackImages; imageLock.unlock()
@@ -234,14 +260,25 @@ enum IntegrityGuard {
         let callbackKeys = Set(callback.map { $0.path + "#" + String($0.header) })
         if apiKeys != callbackKeys {
             let missing = callback.first { !apiKeys.contains($0.path + "#" + String($0.header)) }
-            return "source-disagreement:" + (missing?.path ?? "dyld-image-list")
+            return (.foreignImage, "source-disagreement:" + (missing?.path ?? "dyld-image-list"))
         }
-        guard let kernelHeaders = kernelImageHeaders() else { return "source-unavailable:task_info" }
+        guard let kernelHeaders = kernelImageHeaders() else {
+            return (.systemProvenanceUnknown, "dyld_path=image-list·vm_backing_path=unavailable·provenance=unknown·source=task_info")
+        }
         if Set(api.map(\.header)) != kernelHeaders {
-            return "source-disagreement:task-dyld-info"
+            return (.foreignImage, "source-disagreement:task-dyld-info")
         }
-        if let image = api.first(where: { !trustedImagePath($0.path, header: $0.header) }) {
-            return image.path
+        var unknown: (LoadedImage, String)?
+        for image in api {
+            let trust = systemImageTrust(image.path, header: image.header)
+            if trust.result == .foreign {
+                let backing = trust.backingPath.isEmpty ? "unavailable" : trust.backingPath
+                return (.foreignImage, "dyld_path=\(image.path)·vm_backing_path=\(backing)·provenance=foreign·header=\(image.header)")
+            }
+            if trust.result == .unknown && unknown == nil { unknown = (image, trust.backingPath) }
+        }
+        if let (image, backing) = unknown {
+            return (.systemProvenanceUnknown, "dyld_path=\(image.path)·vm_backing_path=\(backing.isEmpty ? "unavailable" : backing)·provenance=unknown·header=\(image.header)")
         }
         return nil
     }
@@ -254,8 +291,9 @@ enum IntegrityGuard {
         #else
         installImageWatcher()
         let images = publicImages()
-        if let image = images.first(where: { !trustedImagePath($0.path, header: $0.header) }) {
-            return (.foreignImage, image.path)
+        for image in images {
+            let trust = systemImageTrust(image.path, header: image.header)
+            if trust.result == .foreign { return (.foreignImage, "dyld_path=\(image.path)·vm_backing_path=\(trust.backingPath.isEmpty ? "unavailable" : trust.backingPath)·provenance=foreign") }
         }
         return executableMemoryThreat()
         #endif
@@ -372,7 +410,8 @@ enum IntegrityGuard {
                 }
                 let actualPath = String(cString: actual)
                 let actualHeader = publicImages().first(where: { $0.path == actualPath })?.header
-                if !trustedImagePath(actualPath, header: actualHeader ?? 0) {
+                let actualTrust = actualHeader.map { systemImageTrust(actualPath, header: $0).result }
+                if actualTrust == .foreign || (actualTrust == nil && !trustedImagePath(actualPath)) {
                     let selector = NSStringFromSelector(method_getName(method))
                     return String(cString: class_getName(cls)) + ":" + selector + " -> " + actualPath
                 }
@@ -564,6 +603,16 @@ enum IntegrityGuard {
     }
 
     // MARK: forensic snapshot
+
+    /// Stable, non-personal installation identifier used by the optional-auth integrity endpoint.
+    static func installID() -> String {
+        if let existing: String = SecureStore.read("integrity.install_id"), UUID(uuidString: existing) != nil {
+            return existing.lowercased()
+        }
+        let value = UUID().uuidString.lowercased()
+        try? SecureStore.write(value, key: "integrity.install_id")
+        return value
+    }
 
     /// A compact "key=value·…" snapshot of everything the device can report at the moment a threat fires, for the
     /// security event. `UIDevice.model`/`.name` only ever say "iPhone" (iOS 16+ withholds the real name without a

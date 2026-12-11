@@ -61,20 +61,26 @@ int obdeep_proc_regionfilename(pid_t pid,
     return proc_regionfilename(pid, address, buffer, buffer_size);
 }
 
-int obdeep_is_apple_signed_system_image(uint64_t address) {
+int obdeep_system_provenance(uint64_t address, char *buffer, uint32_t buffer_size) {
     char filename[PATH_MAX] = {0};
     const int length = obdeep_proc_regionfilename(getpid(), address, filename, (uint32_t)sizeof(filename));
-    if (length <= 0) return 0;
+    if (length <= 0) {
+        if (buffer && buffer_size > 0) buffer[0] = '\0';
+        return 0;
+    }
     filename[sizeof(filename) - 1] = '\0';
+    if (buffer && buffer_size > 0) {
+        strncpy(buffer, filename, buffer_size - 1);
+        buffer[buffer_size - 1] = '\0';
+    }
 
-    // proc_regionfilename is obtained from the kernel's VM map. A file-backed image
-    // in Apple's dyld shared cache is Apple platform code, and Cryptex system images
-    // are independently checked against the exact OS roots below. This is deliberately
-    // narrower than trusting the entire /private/preboot tree.
+    // This is provenance, not a claim that this shim cryptographically verifies an Apple certificate.
+    // proc_regionfilename comes from the kernel VM map: shared-cache or exact Apple OS roots are trusted;
+    // every other backing path is foreign. Unknown/unavailable is kept separate by returning 0.
     if (strstr(filename, "dyld_shared_cache") != NULL) return 1;
     if (strncmp(filename, "/System/Library/", 16) == 0) return 1;
     if (strncmp(filename, "/usr/lib/", 9) == 0) return 1;
     if (strncmp(filename, "/private/preboot/Cryptexes/OS/System/Library/", 45) == 0) return 1;
     if (strncmp(filename, "/private/preboot/Cryptexes/OS/usr/lib/", 38) == 0) return 1;
-    return 0;
+    return 2;
 }

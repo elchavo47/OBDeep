@@ -181,6 +181,9 @@ struct CodingAPI {
                 request.setValue(device, forHTTPHeaderField: "X-Device")
             }
         }
+        if let installID: String = SecureStore.read("integrity.install_id") {
+            request.setValue(installID, forHTTPHeaderField: "X-Integrity-Install-ID")
+        }
         let session = SharedSession.session(host: host, pins: pins)
         let data: Data
         let response: URLResponse
@@ -431,13 +434,15 @@ final class CodingAccount: ObservableObject {
 
     private func performSync() async {
         guard let api else { return }
-        // Client-integrity gate, before anything else: a compromised runtime (debugger, injection, jailbreak) locks
-        // coding on this device and, when signed in, is reported so the server bans the device. Runs on every status
+        // Client-integrity telemetry runs before anything else and does not depend on account authentication. Strong
+        // threats lock coding; weak diagnostics are reported but do not block normal service. Runs on every status
         // sync — launch, foreground and the periodic timer — so a threat that appears mid-session is caught too.
         if let threat = IntegrityGuard.scan() {
-            update(\.service, .integrityBlocked)
-            if signedIn { await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail) }
-            return
+            await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail)
+            if threat.threat.hardBlock {
+                update(\.service, .integrityBlocked)
+                return
+            }
         }
         do {
             let status = try await api.status()
@@ -593,29 +598,27 @@ final class CodingAccount: ObservableObject {
         }
     }
 
-    /// The app detected a client-integrity threat (jailbreak, debugger, Frida, injected hook, tamper) and reports it.
-    /// The server records a high-severity security event with this device's IP and account, and when auto-ban is on it
-    /// bans the device so the next request ends the session. The server already knows the account and the device
-    /// (identifierForVendor) from the bearer token; `detail` adds the model and OS. iOS never exposes the IMEI, so no
-    /// IMEI is sent — identifierForVendor + model/OS is the strongest device signal available on the platform.
+    /// Reports a device/install integrity event. Authentication is opportunistic: a valid access token links the
+    /// event to the account/device, while an expired or missing token falls back to anonymous reporting.
     @discardableResult
     func reportIntegrity(kind: String, detail: String = "") async -> Bool {
+        guard let api else { return false }
         var meta = detail
         let snapshot = IntegrityGuard.deviceReport()
         if !snapshot.isEmpty { meta += (meta.isEmpty ? "" : " · ") + snapshot }
-        let body = ["kind": kind, "detail": String(meta.prefix(460))]
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
+        let body = ["kind": kind, "detail": String(meta.prefix(460)), "install_id": IntegrityGuard.installID(),
+                    "app_version": version, "build": build]
         struct Ack: Decodable { let banned: Bool? }
-        do {
-            let ack: Ack = try await authorized { api, token in
-                try await api.request("api/v1/security/report", method: "POST", body: body, token: token)
+        if let tokens: Tokens = SecureStore.read(api.storageKey) {
+            if let ack: Ack = try? await api.request("api/v1/security/integrity-report", method: "POST", body: body, token: tokens.access) {
+                return ack.banned ?? false
             }
-            return ack.banned ?? false
-        } catch let client as ClientError where client.endsSession {
-            endSession(notice: AccountNotice(client) ?? .sessionEnded)
-            return true
-        } catch {
-            return false
         }
+        // Expired credentials must not make a security event disappear.
+        let ack: Ack? = try? await api.request("api/v1/security/integrity-report", method: "POST", body: body)
+        return ack?.banned ?? false
     }
 
     /// The in-flight token refresh. Concurrent 401s coalesce onto this one /auth/refresh instead of each rotating the
@@ -696,7 +699,7 @@ final class CodingAccount: ObservableObject {
     private func enforceIntegrityBeforeCoding() throws {
         guard let threat = IntegrityGuard.scan() else { return }
         Task { _ = await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail) }
-        throw ClientError.integrityBlocked
+        if threat.threat.hardBlock { throw ClientError.integrityBlocked }
     }
 
     func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil, did: String? = nil) async throws -> WritePlan {
