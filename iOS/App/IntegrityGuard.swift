@@ -24,7 +24,7 @@ import ObjectiveC.runtime
 /// XOR-obfuscated and decoded only at the moment of comparison. That keeps them out of the static binary (where they
 /// would be obvious giveaways to anyone fingerprinting the detector) and out of this public repository's source.
 enum IntegrityGuard {
-    enum Threat: String {
+    enum Threat: String, Equatable {
         case debugger, jailbreak, frida, hook, tamper
         case foreignImage, objcImpHook, inlinePatch, symbolRebind, anonymousExecMemory, wxViolation
         case systemProvenanceUnknown
@@ -152,10 +152,50 @@ enum IntegrityGuard {
     private struct Provenance { let result: ImageTrust; let backingPath: String }
     private static var systemProvenanceCache: [String: Provenance] = [:]
 
+    /// Evidence used by the executable-region policy. An unresolved VM filename is not evidence of compromise;
+    /// only a confirmed foreign backing/image association is strong. This is internal so the policy can be tested
+    /// without fabricating Mach VM mappings in an iOS simulator.
+    enum ExecutableRegionEvidence: Equatable {
+        case trusted
+        case foreign
+        case unknown
+    }
+
+    static func classifyExecutableRegion(currentProtection: Int32,
+                                         maxProtection: Int32,
+                                         backingPath: String?,
+                                         relatedEvidence: [ExecutableRegionEvidence]) -> Threat? {
+        let executable = (currentProtection & 4) != 0
+        guard executable else { return nil }
+        if (currentProtection & 2) != 0 {
+            return .wxViolation
+        }
+
+        if let backingPath, !backingPath.isEmpty, backingPath != "anonymous/unresolved" {
+            let normalized = backingPath.replacingOccurrences(of: "\\", with: "/")
+            if !trustedImagePath(normalized) && !normalized.contains("dyld_shared_cache") {
+                return .anonymousExecMemory
+            }
+        }
+
+        // Foreign wins over unknown/trusted. A trusted system/shared-cache association suppresses the old false
+        // positive, while no usable association remains weak telemetry rather than anonymous executable code.
+        if relatedEvidence.contains(.foreign) { return .anonymousExecMemory }
+        if relatedEvidence.contains(.trusted) { return nil }
+        _ = maxProtection // Retained in the policy signature for diagnostics and explicit r-x/max-r-x handling.
+        return .systemProvenanceUnknown
+    }
+
     private struct ImageSnapshot {
         let publicImages: Set<LoadedImage>
         let callbackImages: Set<LoadedImage>
         let kernelHeaders: Set<UInt>?
+    }
+
+    private struct LoadedImageRange {
+        let start: UInt64
+        let end: UInt64
+        let evidence: ExecutableRegionEvidence
     }
 
     private static let imageWatcherRegistration: Void = {
@@ -390,7 +430,10 @@ enum IntegrityGuard {
                                    detail: "dyld_path=\(unknown.path)·vm_backing_path=\(unknown.backing.isEmpty ? "unavailable" : unknown.backing)·provenance=unknown·header=\(unknown.header)")
         }
         if let memory = executableMemoryThreat() {
-            return .blockWriteStrong(threat: memory.threat, detail: memory.detail)
+            if memory.threat.hardBlock {
+                return .blockWriteStrong(threat: memory.threat, detail: memory.detail)
+            }
+            return .blockWriteWeak(threat: memory.threat, detail: memory.detail)
         }
         if let hook = objcImpHook() {
             return .blockWriteStrong(threat: .objcImpHook, detail: hook)
@@ -409,41 +452,153 @@ enum IntegrityGuard {
     /// server-level hard block.
     static func independentWriteGate() -> WriteGateDecision { quickWriteGate() }
 
-    /// W^X and anonymous executable memory are hard signals. The app does not use JavaScriptCore/WebKit JIT, so there
-    /// is no anonymous-executable allowlist here. File-backed executable regions are accepted and still pass through
-    /// the image provenance checks above.
+    /// W^X and confirmed foreign executable mappings are hard signals. A missing VM filename is common for Apple
+    /// shared-cache/framework executable pages, so it is resolved against loaded-image ranges and representative
+    /// dladdr samples before being classified. If all provenance sources are unavailable, return weak telemetry.
     private static func executableMemoryThreat() -> (threat: Threat, detail: String)? {
         #if canImport(Darwin)
         if let text = mainTextPermissionThreat() { return text }
         var address: UInt64 = 0
         var depth: UInt32 = 0
         var visited = false
+        var unknownDetail: String?
+        let images = publicImages()
+        let imageRanges = loadedImageRanges(images)
         while true {
             var size: UInt64 = 0
-            var protection: UInt32 = 0
+            var protection: Int32 = 0
+            var maxProtection: Int32 = 0
+            var inheritance: Int32 = 0
+            var behavior: Int32 = 0
+            var userTag: Int32 = 0
+            var shareMode: Int32 = 0
             var isSubmap: Int32 = 0
-            let result = obdeep_vm_region_recurse(&address, &size, &depth, &protection, &isSubmap)
+            let result = obdeep_vm_region_recurse_metadata(&address, &size, &depth, &protection, &maxProtection,
+                                                           &inheritance, &behavior, &userTag, &shareMode, &isSubmap)
             guard result == 0, size > 0 else { break }
             visited = true
             if isSubmap != 0 {
                 depth += 1
                 continue
             }
-            if (protection & 4) != 0 {
-                if (protection & 2) != 0 {
-                    return (.wxViolation, String(format: "0x%llx+0x%llx", address, size))
-                }
-                var filename = [CChar](repeating: 0, count: Int(PATH_MAX))
-                let length = filename.withUnsafeMutableBufferPointer { buffer in
-                    obdeep_proc_regionfilename(getpid(), address, buffer.baseAddress, UInt32(buffer.count))
-                }
-                if length <= 0 {
-                    return (.anonymousExecMemory, String(format: "0x%llx+0x%llx", address, size))
-                }
+            guard (protection & 4) != 0 else {
+                address += size
+                continue
+            }
+
+            var filename = [CChar](repeating: 0, count: Int(PATH_MAX))
+            let length = filename.withUnsafeMutableBufferPointer { buffer in
+                obdeep_proc_regionfilename(getpid(), address, buffer.baseAddress, UInt32(buffer.count))
+            }
+            let backingPath = length > 0 ? String(cString: filename) : nil
+            var evidence: [ExecutableRegionEvidence] = []
+            if let backingPath {
+                let normalized = backingPath.replacingOccurrences(of: "\\", with: "/")
+                evidence.append(trustedImagePath(normalized) || normalized.contains("dyld_shared_cache") ? .trusted : .foreign)
+            }
+            evidence.append(contentsOf: relatedImageEvidence(address: address, size: size, imageRanges: imageRanges))
+            evidence.append(contentsOf: representativeImageEvidence(address: address, size: size))
+
+            let classification = classifyExecutableRegion(currentProtection: protection,
+                                                          maxProtection: maxProtection,
+                                                          backingPath: backingPath,
+                                                          relatedEvidence: evidence)
+            let pathText = backingPath ?? "anonymous/unresolved"
+            let detail = String(format: "0x%llx+0x%llx·protection=0x%x·max_protection=0x%x·backing=%@",
+                                 address, size, protection, maxProtection, pathText)
+            switch classification {
+            case .some(.wxViolation):
+                return (.wxViolation, detail)
+            case .some(.anonymousExecMemory):
+                return (.anonymousExecMemory, detail)
+            case .some(.systemProvenanceUnknown):
+                unknownDetail = unknownDetail ?? (detail + "·provenance=unknown")
+            case .none:
+                break
             }
             address += size
         }
-        if !visited { return (.tamper, "vm-map-unavailable") }
+        if !visited { return (.systemProvenanceUnknown, "vm-map-unavailable·provenance=unknown") }
+        if let unknownDetail { return (.systemProvenanceUnknown, unknownDetail) }
+        #endif
+        return nil
+    }
+
+    private static func loadedImageRanges(_ images: Set<LoadedImage>) -> [LoadedImageRange] {
+        images.compactMap { image in
+            guard let range = loadedImageRange(image) else { return nil }
+            let trust = systemImageTrust(image.path, header: image.header).result
+            let evidence: ExecutableRegionEvidence
+            switch trust {
+            case .trusted: evidence = .trusted
+            case .foreign: evidence = .foreign
+            case .unknown: evidence = .unknown
+            }
+            return LoadedImageRange(start: range.0, end: range.1, evidence: evidence)
+        }
+    }
+
+    private static func relatedImageEvidence(address: UInt64, size: UInt64, imageRanges: [LoadedImageRange]) -> [ExecutableRegionEvidence] {
+        let endResult = address.addingReportingOverflow(size)
+        guard !endResult.overflow else { return [] }
+        let end = endResult.partialValue
+        var evidence: [ExecutableRegionEvidence] = []
+        for imageRange in imageRanges where address < imageRange.end && end > imageRange.start {
+            evidence.append(imageRange.evidence)
+        }
+        return evidence
+    }
+
+    private static func representativeImageEvidence(address: UInt64, size: UInt64) -> [ExecutableRegionEvidence] {
+        var samples = [address]
+        if size > 1 { samples.append(address + min(size - 1, 0x1000)) }
+        if size > 0x2000 { samples.append(address + size / 2) }
+        var evidence: [ExecutableRegionEvidence] = []
+        for sample in Set(samples) {
+            var info = Dl_info()
+            guard dladdr(UnsafeRawPointer(bitPattern: UInt(sample)), &info) != 0,
+                  let rawPath = info.dli_fname else { continue }
+            let path = String(cString: rawPath).replacingOccurrences(of: "\\", with: "/")
+            evidence.append(trustedImagePath(path) || path.contains("dyld_shared_cache") ? .trusted : .foreign)
+        }
+        return evidence
+    }
+
+    private static func loadedImageRange(_ image: LoadedImage) -> (UInt64, UInt64)? {
+        #if canImport(MachO)
+        for index in 0..<_dyld_image_count() {
+            guard let header = _dyld_get_image_header(index), UInt(bitPattern: header) == image.header else { continue }
+            let raw = UnsafeRawPointer(header)
+            guard raw.load(as: UInt32.self) == MH_MAGIC_64 else { return nil }
+            let header64 = raw.assumingMemoryBound(to: mach_header_64.self).pointee
+            let commandsStart = MemoryLayout<mach_header_64>.stride
+            let commandsEnd = commandsStart + Int(header64.sizeofcmds)
+            guard commandsEnd >= commandsStart, commandsEnd <= 16 * 1024 * 1024 else { return nil }
+            var offset = commandsStart
+            var lower: UInt64?
+            var upper: UInt64?
+            for _ in 0..<min(Int(header64.ncmds), 4096) {
+                guard offset + MemoryLayout<load_command>.stride <= commandsEnd else { break }
+                let command = raw.advanced(by: offset).assumingMemoryBound(to: load_command.self).pointee
+                let commandSize = Int(command.cmdsize)
+                guard commandSize >= MemoryLayout<load_command>.stride, offset + commandSize <= commandsEnd else { break }
+                if command.cmd == UInt32(LC_SEGMENT_64), commandSize >= MemoryLayout<segment_command_64>.stride {
+                    let segment = raw.advanced(by: offset).assumingMemoryBound(to: segment_command_64.self).pointee
+                    let slide = _dyld_get_image_vmaddr_slide(index)
+                    let signedStart = Int64(bitPattern: segment.vmaddr)
+                    let (adjustedStart, startOverflow) = signedStart.addingReportingOverflow(slide)
+                    guard !startOverflow, adjustedStart >= 0 else { return nil }
+                    let start = UInt64(adjustedStart)
+                    let (end, endOverflow) = start.addingReportingOverflow(segment.vmsize)
+                    guard !endOverflow else { return nil }
+                    lower = min(lower ?? UInt64.max, start)
+                    upper = max(upper ?? 0, end)
+                }
+                offset += commandSize
+            }
+            guard let lower, let upper, upper > lower else { return nil }
+            return (lower, upper)
+        }
         #endif
         return nil
     }
