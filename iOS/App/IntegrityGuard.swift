@@ -8,6 +8,9 @@ import Darwin
 #if canImport(MachO)
 import MachO
 #endif
+#if canImport(ObjectiveC.runtime)
+import ObjectiveC.runtime
+#endif
 
 /// Client-side integrity checks run in-process. None of this is tamper-proof on its own: a determined attacker on a
 /// compromised device can defeat any single in-process check. It is therefore one layer, backed by the server — a
@@ -20,7 +23,10 @@ import MachO
 /// XOR-obfuscated and decoded only at the moment of comparison. That keeps them out of the static binary (where they
 /// would be obvious giveaways to anyone fingerprinting the detector) and out of this public repository's source.
 enum IntegrityGuard {
-    enum Threat: String { case debugger, jailbreak, frida, hook, tamper }
+    enum Threat: String {
+        case debugger, jailbreak, frida, hook, tamper
+        case foreignImage, objcImpHook, inlinePatch, symbolRebind, anonymousExecMemory, wxViolation
+    }
 
     /// Scans once and returns the first threat found, or nil when the environment looks clean. Returns nil on the
     /// simulator so development builds are never flagged.
@@ -31,8 +37,10 @@ enum IntegrityGuard {
         if isTraced() { return (.debugger, "traced") }
         if reparented() { return (.debugger, "ppid") }
         if injectedEnv() { return (.hook, "env") }
-        if let image = injectedImage() { return (.hook, "img:" + image) }
-        if inlineHooked() { return (.hook, "prolog") }
+        if let image = foreignImage() { return (.foreignImage, image) }
+        if let hook = objcImpHook() { return (.objcImpHook, hook) }
+        if let symbol = reboundSymbol() { return (.symbolRebind, symbol) }
+        if inlineHooked() { return (.inlinePatch, "critical-symbol-prologue") }
         if controlPortOpen() { return (.frida, "ipc") }
         if let path = compromiseArtefact() { return (.jailbreak, path) }
         if symlinkedSystemPath() { return (.jailbreak, "symlink") }
@@ -98,6 +106,124 @@ enum IntegrityGuard {
     private static let probePath: [UInt8] = [0x75,0x2a,0x28,0x33,0x2c,0x3b,0x2e,0x3f,0x75,0x74,0x35,0x38,0x3e,0x3f,0x3f,0x2a,0x05,0x2a,0x28,0x35,0x38,0x3f]
 
     // MARK: checks
+
+    private struct LoadedImage: Hashable {
+        let path: String
+        let header: UInt
+    }
+
+    private static let imageLock = NSLock()
+    private static var callbackImages = Set<LoadedImage>()
+    private static var imageWatcherInstalled = false
+
+    /// Registers before the first comparison. dyld invokes this callback for images that were already loaded,
+    /// then for every later dlopen/add-image event. The callback set is deliberately independent from the public
+    /// enumeration used below, so a hook that filters `_dyld_get_image_name` cannot hide both views.
+    private static func installImageWatcher() {
+        imageLock.lock()
+        if imageWatcherInstalled { imageLock.unlock(); return }
+        imageWatcherInstalled = true
+        imageLock.unlock()
+        #if canImport(MachO)
+        _dyld_register_func_for_add_image { header, _ in
+            var path = ""
+            for index in 0..<_dyld_image_count() {
+                if _dyld_get_image_header(index) == header, let raw = _dyld_get_image_name(index) {
+                    path = String(cString: raw)
+                    break
+                }
+            }
+            guard !path.isEmpty else { return }
+            imageLock.lock()
+            callbackImages.insert(LoadedImage(path: path, header: UInt(bitPattern: header)))
+            imageLock.unlock()
+        }
+        #endif
+    }
+
+    private static func publicImages() -> Set<LoadedImage> {
+        #if canImport(MachO)
+        var result = Set<LoadedImage>()
+        for index in 0..<_dyld_image_count() {
+            guard let raw = _dyld_get_image_name(index), let header = _dyld_get_image_header(index) else { continue }
+            result.insert(LoadedImage(path: String(cString: raw), header: UInt(bitPattern: header)))
+        }
+        return result
+        #else
+        return []
+        #endif
+    }
+
+    private static func trustedImagePath(_ path: String) -> Bool {
+        let normalized = path.replacingOccurrences(of: "\\", with: "/")
+        let bundle = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/")
+        if normalized == (Bundle.main.executablePath ?? "") || normalized.hasPrefix(bundle + "/") { return true }
+        return normalized.hasPrefix("/System/Library/") || normalized.hasPrefix("/usr/lib/")
+    }
+
+    /// Strong signal: an image outside the app bundle and Apple system locations, or disagreement between the
+    /// dyld public enumeration and the add-image callback registry.
+    private static func foreignImage() -> String? {
+        installImageWatcher()
+        let api = publicImages()
+        imageLock.lock(); let callback = callbackImages; imageLock.unlock()
+        let apiKeys = Set(api.map { $0.path + "#" + String($0.header) })
+        let callbackKeys = Set(callback.map { $0.path + "#" + String($0.header) })
+        if apiKeys != callbackKeys {
+            let missing = callback.first { !apiKeys.contains($0.path + "#" + String($0.header)) }
+            return "source-disagreement:" + (missing?.path ?? "dyld-image-list")
+        }
+        if let image = api.first(where: { !trustedImagePath($0.path) }) {
+            return image.path
+        }
+        return nil
+    }
+
+    private static func objcImpHook() -> String? {
+        #if canImport(ObjectiveC.runtime) && canImport(Darwin)
+        var count: UInt32 = 0
+        guard let classes = objc_copyClassList(&count) else { return nil }
+        defer { free(classes) }
+        let main = Bundle.main.executablePath ?? ""
+        for index in 0..<Int(count) {
+            let cls = classes[index]
+            guard let classImage = class_getImageName(cls), String(cString: classImage) == main else { continue }
+            var methodCount: UInt32 = 0
+            guard let methods = class_copyMethodList(cls, &methodCount) else { continue }
+            defer { free(methods) }
+            for methodIndex in 0..<Int(methodCount) {
+                let method = methods[methodIndex]
+                let imp = method_getImplementation(method)
+                var info = Dl_info()
+                guard dladdr(UnsafeRawPointer(imp), &info) != 0, let actual = info.dli_fname else {
+                    return String(cString: class_getName(cls)) + ":anonymous-imp"
+                }
+                let actualPath = String(cString: actual)
+                if !trustedImagePath(actualPath) {
+                    let selector = NSStringFromSelector(method_getName(method))
+                    return String(cString: class_getName(cls)) + ":" + selector + " -> " + actualPath
+                }
+            }
+        }
+        #endif
+        return nil
+    }
+
+    private static func reboundSymbol() -> String? {
+        #if canImport(Darwin)
+        let handle = UnsafeMutableRawPointer(bitPattern: -2)
+        for symbol in ["open", "stat", "ptrace", "sysctl", "dlopen", "dlsym"] {
+            guard let address = dlsym(handle, symbol) else { continue }
+            var info = Dl_info()
+            guard dladdr(address, &info) != 0, let raw = info.dli_fname else { return symbol + ":anonymous" }
+            let path = String(cString: raw)
+            if !path.hasPrefix("/System/Library/") && !path.hasPrefix("/usr/lib/") {
+                return symbol + " -> " + path
+            }
+        }
+        #endif
+        return nil
+    }
 
     /// An attached debugger sets P_TRACED on the process; read it via sysctl. No ptrace symbol is needed and there are
     /// no false positives in a shipped build.

@@ -125,9 +125,11 @@ extension Session {
 
     enum CodingAccessError: LocalizedError {
         case wrongCode, lockedOut, wait, sfd, notEnough, denied, noModule, noService, slowAdapter
+        case integrityBlocked
         case unknownData(String)
         var errorDescription: String? {
             switch self {
+            case .integrityBlocked: return String(localized: "Güvenlik kontrolü başarısız. Fiziksel yazma durduruldu.")
             case .slowAdapter: return String(localized: "Bu adaptör uzun kodlama yazmayı desteklemiyor olabilir. Daha hızlı bir adaptörle tekrar dene. Değer değiştirilmedi.")
             case .unknownData(let did): return String(localized: "Modül bu özelliğin verisini (DID \(did)) tanımıyor. Aracındaki modül sürümünde bu özellik olmayabilir.")
             case .noModule: return String(localized: "Modül cevap vermedi. Kontağın açık olduğundan emin ol; bu araçta modül farklı bir adreste olabilir.")
@@ -210,6 +212,9 @@ extension Session {
     func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil,
                      profile: CodingWriteProfile? = nil) async throws -> [UInt8] {
         try await codingSession(module: module) {
+            if !self.emulated, IntegrityGuard.scan() != nil {
+                throw CodingAccessError.integrityBlocked
+            }
             if let profile {
                 return try await self.codingWriteProfiled(command: command, did: did, login: login, profile: profile)
             }
@@ -427,6 +432,9 @@ extension Session {
     func codingWriteTest(module: CodingModule, command: String, did: String, login: UInt32? = nil,
                          mode: CodingWriteTestMode) async throws -> [UInt8] {
         try await codingSession(module: module) {
+            if !self.emulated, IntegrityGuard.scan() != nil {
+                throw CodingAccessError.integrityBlocked
+            }
             self.adapter.note("TEST YAZMA MODU: \(mode.logName)")
             _ = try? await self.adapter.command("10 01", seconds: 3)
             try? await Task.sleep(nanoseconds: 80_000_000)

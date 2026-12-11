@@ -18,7 +18,7 @@ enum ClientError: LocalizedError, Equatable {
     case address, response, credentials, storage, premium, quota, suspended, deviceLimit, offline
     case maintenance(String), codingDisabled, invalidCredentials, sessionEnded, securityLogout, deviceRevoked, deviceBanned, deviceMismatch
     case registrationClosed, nameTaken, weakPassword, invalidName, rateLimited, upgradeRequired
-    case invalidValue, unchanged, lengthMismatch, unverifiedProfile, notWritable, definitionInvalid
+    case invalidValue, unchanged, lengthMismatch, unverifiedProfile, notWritable, definitionInvalid, integrityBlocked
     case safetyModule, preconditions, codingConflict
 
     var errorDescription: String? {
@@ -52,6 +52,7 @@ enum ClientError: LocalizedError, Equatable {
         case .unverifiedProfile: return String(localized: "Bu ayar senin modül sürümünde doğrulanmadığı için güvenlik amacıyla yazma kapalı.")
         case .notWritable: return String(localized: "Bu özellik yazılabilir değil.")
         case .definitionInvalid: return String(localized: "Ayar tanımı eksik veya geçersiz.")
+        case .integrityBlocked: return String(localized: "Güvenlik kontrolü başarısız. Kodlama bu cihazda kilitlendi.")
         case .safetyModule: return String(localized: "Güvenlik modülü; bu modüle yazma kapalıdır.")
         case .preconditions: return String(localized: "Kodlama koşulları uygun değil: araç dursun, kontak açık, motor kapalı olsun.")
         case .codingConflict: return String(localized: "İstek işlenemedi. Değeri yeniden oku ve tekrar dene.")
@@ -692,7 +693,14 @@ final class CodingAccount: ObservableObject {
     private struct RestoreMsg: Encodable { let operation: String; let current: String; let vin: String; let speed: Int; let rpm: Int; let millivolts: Int }
     private struct ResultMsg: Encodable { let operation: String; let observed: String?; let result: String }
 
+    private func enforceIntegrityBeforeCoding() throws {
+        guard let threat = IntegrityGuard.scan() else { return }
+        Task { _ = await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail) }
+        throw ClientError.integrityBlocked
+    }
+
     func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil, did: String? = nil) async throws -> WritePlan {
+        try enforceIntegrityBeforeCoding()
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
             return try await api.codingRequest(PrepareMsg(module: module, feature: feature, value: value, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts, part: part, dataset: dataset, did: did),
@@ -701,6 +709,7 @@ final class CodingAccount: ObservableObject {
     }
 
     func prepareRestore(operation: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int) async throws -> WritePlan {
+        try enforceIntegrityBeforeCoding()
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
             return try await api.codingRequest(RestoreMsg(operation: operation, current: current, vin: vin, speed: speed, rpm: rpm, millivolts: millivolts),
