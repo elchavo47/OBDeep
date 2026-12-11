@@ -49,7 +49,6 @@ struct SettingsScreen: View {
             SectionHeader(title: "Hesap", symbol: "person.crop.circle", color: theme.accent)
             if account.signedIn {
                 AccountCard(account: account)
-                if !account.premium { LockedCard(support: account.support) }
             } else {
                 AuthCard(account: account)
             }
