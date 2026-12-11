@@ -36,6 +36,11 @@ jobs:
           cd build/package
           zip -qr OBDeep-unsigned.ipa Payload
           unzip -tq OBDeep-unsigned.ipa
+      - name: iOS unit tests
+        run: |
+          xcodebuild -scheme OBDeep -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build/iphonesimulator CODE_SIGNING_ALLOWED=NO test
       - uses: actions/upload-artifact@v4
         with:
           name: OBDeep-unsigned
