@@ -6,6 +6,7 @@ import UIKit
 struct ModuleFeaturesView: View {
     @ObservedObject var app: Session
     @ObservedObject var account: CodingAccount
+    @Environment(\.dismiss) private var dismiss
     let module: CodingModule
     /// When arriving from a global search hit: open this feature's write sheet once the module's data has loaded.
     var autoOpenFeatureId: String? = nil

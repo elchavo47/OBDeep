@@ -89,8 +89,8 @@ struct ServiceNoticeCard: View {
 
     @ViewBuilder private var classicCard: some View {
         let theme = Palette(night: scheme == .dark)
-        let tint: Color = { switch kind { case .maintenance: return theme.amber; case .updateRequired: return theme.red; case .integrityBlocked: return theme.red; case .paused: return theme.accent } }()
-        let symbol: String = { switch kind { case .maintenance: return "wrench.and.screwdriver.fill"; case .updateRequired: return "arrow.down.circle.fill"; case .integrityBlocked: return "exclamationmark.shield.fill"; case .paused: return "pause.circle.fill" } }()
+        let tint: Color = { switch kind { case .maintenance: return theme.amber; case .updateRequired: return theme.red; case .integrityBlocked: return theme.red; case .paused: return theme.accent; case .quota: return theme.amber } }()
+        let symbol: String = { switch kind { case .maintenance: return "wrench.and.screwdriver.fill"; case .updateRequired: return "arrow.down.circle.fill"; case .integrityBlocked: return "exclamationmark.shield.fill"; case .paused: return "pause.circle.fill"; case .quota: return "hourglass" } }()
         VStack(spacing: 22) {
             ZStack {
                 Circle().fill(tint.opacity(0.12)).frame(width: 132, height: 132)
@@ -105,7 +105,7 @@ struct ServiceNoticeCard: View {
             .accessibilityHidden(true)
 
             VStack(spacing: 10) {
-                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım çalışması"; case .updateRequired: return "Güncelleme gerekli"; case .integrityBlocked: return "Güvenlik uyarısı"; case .paused: return "Kodlama kısa bir süre kapalı" } }()))
+                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım çalışması"; case .updateRequired: return "Güncelleme gerekli"; case .integrityBlocked: return "Güvenlik uyarısı"; case .paused: return "Kodlama kısa bir süre kapalı"; case .quota: return "Günlük kodlama hakkın doldu" } }()))
                     .font(.title2.bold()).multilineTextAlignment(.center)
                 if kind == .maintenance, !note.isEmpty {
                     Text(verbatim: note)
@@ -122,7 +122,7 @@ struct ServiceNoticeCard: View {
                     Text(LocalizedStringKey(kind == .maintenance ? "Hizmeti iyileştirmek için kısa bir bakım yapıyoruz." : "Kodlama geçici olarak durduruldu. Canlı veri ve arıza kodları çalışmaya devam ediyor."))
                         .font(.body).foregroundStyle(theme.muted).multilineTextAlignment(.center)
                 }
-                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder."; case .updateRequired: return "Güncelledikten sonra bu ekran kendiliğinden kapanır."; case .integrityBlocked: return "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir."; case .paused: return "Tekrar açıldığında bu ekran kendiliğinden kapanır." } }()))
+                Text(LocalizedStringKey({ switch kind { case .maintenance: return "Bakım bittiğinde bu ekran kendiliğinden kapanır. Canlı veri ve arıza kodları çalışmaya devam eder."; case .updateRequired: return "Güncelledikten sonra bu ekran kendiliğinden kapanır."; case .integrityBlocked: return "Cihaz güvenli bir duruma döndüğünde tekrar denenebilir."; case .paused: return "Tekrar açıldığında bu ekran kendiliğinden kapanır."; case .quota: return "Hakkın yarın otomatik yenilenir." } }()))
                     .font(.footnote).foregroundStyle(theme.muted).multilineTextAlignment(.center)
             }
 
