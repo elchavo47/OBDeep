@@ -207,6 +207,8 @@ struct CodingAPI {
             case (403, "device_limit"): throw ClientError.deviceLimit
             case (403, "device_revoked"): throw ClientError.deviceRevoked
             case (403, "device_banned"): throw ClientError.deviceBanned
+            // The server blocklist (IP / device) refuses this client; show the coding-paused screen, not an error.
+            case (403, "blocked"): throw ClientError.codingDisabled
             case (403, "device_mismatch"): throw ClientError.deviceMismatch
             case (403, "registration_closed"): throw ClientError.registrationClosed
             case (409, "name_taken"): throw ClientError.nameTaken
@@ -441,6 +443,8 @@ final class CodingAccount: ObservableObject {
             }
             update(\.service, status.coding == "enabled" ? .ready : .codingOff)
         } catch {
+            // A blocklisted client gets 403 blocked on every endpoint, status included: show the coding-paused screen.
+            if let client = error as? ClientError, case .codingDisabled = client { update(\.service, .codingOff); return }
             // Keep a known maintenance state through a network blip; otherwise say we are offline.
             if case .maintenance = service { return }
             update(\.service, .offline)
@@ -512,6 +516,7 @@ final class CodingAccount: ObservableObject {
         } catch let client as ClientError {
             switch client {
             case .maintenance, .offline: absorb(client); self.error = client.localizedDescription
+            case .codingDisabled: absorb(client)  // blocklisted: show the paused screen, not a login error
             default:
                 if let notice = AccountNotice(client) { self.notice = notice } else { self.error = client.localizedDescription }
             }
