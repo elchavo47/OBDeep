@@ -26,6 +26,7 @@ struct ModuleFeaturesView: View {
     @State private var leuchte: LeuchteCatalog?
     /// Full module backup list, when the server has one for this module (VAG MQB / MLBevo / PQ26).
     @State private var backupList: ModuleBackupList?
+    @State private var countedOpening = false
 
     /// DID → labels of the loaded features that live in that block, so a backup can name its blocks.
     private var blockNames: [String: [String]] {
@@ -370,7 +371,9 @@ struct ModuleFeaturesView: View {
         problem = nil
         defer { loading = false }
         do {
-            let result = try await account.features(module: module.id, page: next, part: identity?.part, dataset: identity?.dataset)
+            let opening = next == 0 && !countedOpening
+            let result = try await account.features(module: module.id, page: next, part: identity?.part, dataset: identity?.dataset, open: opening)
+            if opening { countedOpening = true }
             if next == 0 {
                 resolved = result.moduleInfo(features: module.features) // carries CAN + login for the write sheet
                 leuchte = result.leuchte

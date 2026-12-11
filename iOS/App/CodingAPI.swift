@@ -267,7 +267,7 @@ struct CodingAPI {
 
 
 private struct ModuleList: Decodable { let modules: [CodingModule] }
-private struct ModuleRequest: Encodable { let module: Int; let page: Int; let part: String?; let dataset: String? }
+private struct ModuleRequest: Encodable { let module: Int; let page: Int; let part: String?; let dataset: String?; let open: Bool }
 private struct ModulesRequest: Encodable { let generation: String }
 
 private struct SearchRequest: Encodable { let generation: String; let query: String }
@@ -586,10 +586,10 @@ final class CodingAccount: ObservableObject {
     /// One page of a module, inside an encrypted envelope signed by Server.signingKey.
     /// `part` / `dataset` (22 F187 / F19E from the car) let the server put matching features first and leave out
     /// those written for other module variants.
-    func features(module: Int, page: Int, part: String? = nil, dataset: String? = nil) async throws -> CodingModulePage {
+    func features(module: Int, page: Int, part: String? = nil, dataset: String? = nil, open: Bool = false) async throws -> CodingModulePage {
         try await authorized { api, token in
             let crypto = try await api.codingEnvelope(token: token)
-            return try await api.codingRequest(ModuleRequest(module: module, page: page, part: part, dataset: dataset), stage: .module, crypto: crypto, token: token, as: CodingModulePage.self)
+            return try await api.codingRequest(ModuleRequest(module: module, page: page, part: part, dataset: dataset, open: open), stage: .module, crypto: crypto, token: token, as: CodingModulePage.self)
         }
     }
 
