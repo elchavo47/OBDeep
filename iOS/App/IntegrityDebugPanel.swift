@@ -191,6 +191,10 @@ struct IntegrityDebugPanel: View {
                         Text(verbatim: image.path).font(.caption.monospaced()).foregroundStyle(theme.text).textSelection(.enabled)
                         Text(verbatim: "header=0x\(String(image.header, radix: 16)) slide=\(image.slide) range=\(image.range) trust=\(image.trust) backing=\(image.backingPath)")
                             .font(.caption2.monospaced()).foregroundStyle(theme.muted).textSelection(.enabled)
+                        Text(verbatim: image.manifestSummary)
+                            .font(.caption2.monospaced()).foregroundStyle(theme.text).textSelection(.enabled)
+                        Text(verbatim: "reason=\(image.reason)")
+                            .font(.caption2).foregroundStyle(theme.muted).textSelection(.enabled)
                     }
                     .padding(9)
                     .background(theme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
