@@ -486,27 +486,60 @@ struct CodingScreen: View {
 // MARK: - Account
 
 
-/// Signed in without premium.
+/// Signed in without premium: the crown artwork fills the card, with bold white copy below.
 struct LockedCard: View {
     let support: String
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
 
     var body: some View {
-        let theme = Palette(night: scheme == .dark)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                IconTile(symbol: "crown.fill", color: theme.amber, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Premium gerekli").font(.headline)
-                    Text("Modülleri görmek ve kodlama yapmak için premium üyelik gerekir.").font(.subheadline).foregroundStyle(theme.muted)
+        let night = Palette(night: true)
+        let base = Color(red: 0.02, green: 0.02, blue: 0.03)
+        return VStack(alignment: .leading, spacing: 0) {
+            Image("PremiumRequiredHero").resizable().aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [base.opacity(0), base], startPoint: .top, endPoint: .bottom).frame(height: 120)
+                }
+                .overlay(alignment: .topLeading) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "crown.fill").font(.caption.weight(.bold))
+                        Text("Premium").font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(night.amber)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .overlay(Capsule().strokeBorder(night.amber.opacity(0.5), lineWidth: 1))
+                    .padding(16)
+                    .scaleEffect(pulse ? 1.03 : 1)
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Premium gerekli").font(.title2.bold()).foregroundStyle(.white)
+                Text("Modülleri görmek ve kodlama yapmak için premium üyelik gerekir.")
+                    .font(.body).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+                if let mail = URL(string: "mailto:" + support), !support.isEmpty {
+                    Link(destination: mail) {
+                        Label("Destek ile iletişime geç", systemImage: "envelope.fill")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .background(.white.opacity(0.12), in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                    }
+                    .padding(.top, 4)
                 }
             }
-            if let mail = URL(string: "mailto:" + support), !support.isEmpty {
-                Link(destination: mail) {
-                    Label("Destek ile iletişime geç", systemImage: "envelope.fill").font(.subheadline.weight(.semibold))
-                }
-            }
-        }.panel()
+            .padding(.horizontal, 18).padding(.bottom, 20).padding(.top, 2)
+        }
+        .background(base)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { pulse = true }
+        }
     }
 }
 
