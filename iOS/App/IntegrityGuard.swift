@@ -126,6 +126,9 @@ enum IntegrityGuard {
     private static var callbackImages = Set<LoadedImage>()
     private static var imageWatcherInstalled = false
     private static var impBaseline: [String: UInt] = [:]
+    // Provenance is keyed by both path and Mach-O header. A new image gets a new key, while repeated scans of the
+    // same loaded image avoid another proc_regionfilename/AMFI provenance lookup.
+    private static var appleSignatureCache: [String: Bool] = [:]
 
     /// Registers before the first comparison. dyld invokes this callback for images that were already loaded,
     /// then for every later dlopen/add-image event. The callback set is deliberately independent from the public
@@ -209,7 +212,16 @@ enum IntegrityGuard {
         // Path matching prevents jailbreak paths from being accepted. The parallel C check uses the kernel VM map
         // and AMFI/dyld backing provenance, so a future path-shaped counterfeit is not trusted merely by its name.
         guard let header else { return true }
-        return obdeep_is_apple_signed_system_image(UInt64(header)) != 0
+        let cacheKey = normalized + "#" + String(header)
+        imageLock.lock()
+        if let cached = appleSignatureCache[cacheKey] {
+            imageLock.unlock()
+            return cached
+        }
+        let signed = obdeep_is_apple_signed_system_image(UInt64(header)) != 0
+        appleSignatureCache[cacheKey] = signed
+        imageLock.unlock()
+        return signed
     }
 
     /// Strong signal: an image outside the app bundle and Apple system locations, or disagreement between the
