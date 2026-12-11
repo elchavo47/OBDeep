@@ -21,6 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: iOS/App/OBDeep-Bridging-Header.h
     postBuildScripts:
       - name: Generate IntegrityManifest
         basedOnDependencyAnalysis: false

@@ -114,9 +114,7 @@ enum IntegrityGuard {
     /// Denies future debugger attachment. The reactive sysctl check below remains authoritative for an already
     /// attached debugger; a failure to resolve ptrace is caught by the critical-symbol provenance check.
     private static func armAntiDebug() {
-        #if canImport(Darwin)
-        _ = ptrace(PT_DENY_ATTACH, 0, nil, 0)
-        #endif
+        disable_attach()
     }
 
     private struct LoadedImage: Hashable {
@@ -238,31 +236,28 @@ enum IntegrityGuard {
     private static func executableMemoryThreat() -> (threat: Threat, detail: String)? {
         #if canImport(Darwin)
         if let text = mainTextPermissionThreat() { return text }
-        var address: mach_vm_address_t = 0
-        var depth: natural_t = 0
+        var address: UInt64 = 0
+        var depth: UInt32 = 0
         var visited = false
         while true {
-            var size: mach_vm_size_t = 0
-            var info = vm_region_submap_info_64()
-            var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_64>.stride / MemoryLayout<natural_t>.stride)
-            let result = withUnsafeMutablePointer(to: &info) { pointer in
-                pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                    mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
-                }
-            }
-            guard result == KERN_SUCCESS, size > 0 else { break }
+            var size: UInt64 = 0
+            var protection: UInt32 = 0
+            var isSubmap = 0
+            let result = obdeep_vm_region_recurse(&address, &size, &depth, &protection, &isSubmap)
+            guard result == 0, size > 0 else { break }
             visited = true
-            if info.is_submap != 0 {
+            if isSubmap != 0 {
                 depth += 1
                 continue
             }
-            let protection = info.protection
-            if (protection & VM_PROT_EXECUTE) != 0 {
-                if (protection & VM_PROT_WRITE) != 0 {
+            if (protection & 4) != 0 {
+                if (protection & 2) != 0 {
                     return (.wxViolation, String(format: "0x%llx+0x%llx", address, size))
                 }
                 var filename = [CChar](repeating: 0, count: Int(PATH_MAX))
-                let length = proc_regionfilename(getpid(), address, &filename, UInt32(filename.count))
+                let length = filename.withUnsafeMutableBufferPointer { buffer in
+                    obdeep_proc_regionfilename(getpid(), address, buffer.baseAddress, UInt32(buffer.count))
+                }
                 if length <= 0 {
                     return (.anonymousExecMemory, String(format: "0x%llx+0x%llx", address, size))
                 }
@@ -279,18 +274,14 @@ enum IntegrityGuard {
     private static func mainTextPermissionThreat() -> (threat: Threat, detail: String)? {
         #if canImport(MachO) && canImport(Darwin)
         guard let header = _dyld_get_image_header(0) else { return (.tamper, "main-header-unavailable") }
-        var address = mach_vm_address_t(UInt(bitPattern: header))
-        var size: mach_vm_size_t = 0
-        var depth: natural_t = 0
-        var info = vm_region_submap_info_64()
-        var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_64>.stride / MemoryLayout<natural_t>.stride)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return (.tamper, "main-text-map-unavailable") }
-        if (info.protection & VM_PROT_EXECUTE) == 0 || (info.protection & VM_PROT_WRITE) != 0 {
+        var address = UInt64(UInt(bitPattern: header))
+        var size: UInt64 = 0
+        var depth: UInt32 = 0
+        var protection: UInt32 = 0
+        var isSubmap = 0
+        let result = obdeep_vm_region_recurse(&address, &size, &depth, &protection, &isSubmap)
+        guard result == 0 else { return (.tamper, "main-text-map-unavailable") }
+        if (protection & 4) == 0 || (protection & 2) != 0 {
             return (.inlinePatch, "main-text-permission")
         }
         #endif
@@ -333,7 +324,7 @@ enum IntegrityGuard {
         #if canImport(ObjectiveC.runtime) && canImport(Darwin)
         var count: UInt32 = 0
         guard let classes = objc_copyClassList(&count) else { return nil }
-        defer { free(classes) }
+        defer { free(UnsafeMutableRawPointer(classes)) }
         let main = Bundle.main.executablePath ?? ""
         for index in 0..<Int(count) {
             let cls = classes[index]
