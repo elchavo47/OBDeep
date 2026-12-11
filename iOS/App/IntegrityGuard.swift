@@ -140,7 +140,7 @@ enum IntegrityGuard {
         #endif
     }
 
-    private static func recordAddedImage(_ header: UnsafePointer<mach_header>?) {
+    static func recordAddedImage(_ header: UnsafePointer<mach_header>?) {
         guard let header else { return }
         var path = ""
         for index in 0..<_dyld_image_count() {
