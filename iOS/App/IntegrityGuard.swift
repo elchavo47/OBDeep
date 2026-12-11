@@ -12,9 +12,6 @@ import MachO
 #if canImport(ObjectiveC.runtime)
 import ObjectiveC.runtime
 #endif
-#if DEBUG && canImport(Security)
-import Security
-#endif
 
 /// Client-side integrity checks run in-process. None of this is tamper-proof on its own: a determined attacker on a
 /// compromised device can defeat any single in-process check. It is therefore one layer, backed by the server — a
@@ -1008,15 +1005,11 @@ extension IntegrityGuard {
     }
 
     private static func debugEntitlement(_ name: String) -> String {
-        #if canImport(Security)
-        guard let task = SecTaskCreateFromSelf(nil),
-              let value = SecTaskCopyValueForEntitlement(task, name as CFString, nil) else { return "unavailable" }
-        if let boolean = value as? NSNumber { return boolean.boolValue ? "true" : "false" }
-        if let string = value as? String { return string }
-        return String(describing: value)
-        #else
-        return "unavailable"
-        #endif
+        // The iOS app target does not expose SecTask entitlement APIs through the
+        // supported SDK surface. Keep this explicitly unavailable instead of
+        // using a private API or changing production behavior.
+        _ = name
+        return "unavailable (iOS SDK)"
     }
 
     private static func debugImages() -> [DebugImage] {
@@ -1033,7 +1026,7 @@ extension IntegrityGuard {
             }
             let provenance = systemImageTrust(loaded.path, header: loaded.header)
             result.append(DebugImage(
-                id: loaded.header,
+                id: UInt64(loaded.header),
                 path: loaded.path,
                 header: UInt64(loaded.header),
                 slide: slide,
@@ -1099,7 +1092,7 @@ extension IntegrityGuard {
             var behavior: Int32 = 0
             var userTag: Int32 = 0
             var shareMode: Int32 = 0
-            var isSubmap = 0
+            var isSubmap: Int32 = 0
             let result = obdeep_vm_region_recurse_metadata(&address, &size, &depth, &current, &maximum,
                                                            &inheritance, &behavior, &userTag, &shareMode, &isSubmap)
             guard result == 0, size > 0 else { break }
