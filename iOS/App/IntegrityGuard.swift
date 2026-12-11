@@ -39,28 +39,34 @@ enum IntegrityGuard {
         }
     }
 
-    /// Scans once and returns the first threat found, or nil when the environment looks clean. Returns nil on the
-    /// simulator so development builds are never flagged.
+    /// Full forensic scan. Weak diagnostics are kept separate from confirmed compromise: a weak result is reported
+    /// as telemetry, while the physical write gate below may still fail closed when verification is unavailable.
     static func scan() -> (threat: Threat, detail: String)? {
         #if targetEnvironment(simulator)
         return nil
         #else
         armAntiDebug()
-        if isTraced() { return (.debugger, "traced") }
-        if reparented() { return (.debugger, "ppid") }
-        if injectedEnv() { return (.hook, "env") }
-        if let image = foreignImage() { return image }
+        var weak: (threat: Threat, detail: String)?
+        if !antiDebugInitialized { weak = (.debugger, "anti-debug-api-unavailable") }
+        if let image = foreignImage() {
+            if image.threat.hardBlock { return image }
+            weak = image
+        }
         if let executable = executableMemoryThreat() { return executable }
         if let text = textFingerprintThreat() { return text }
         if let hook = objcImpHook() { return (.objcImpHook, hook) }
         if let symbol = reboundSymbol() { return (.symbolRebind, symbol) }
         if inlineHooked() { return (.inlinePatch, "critical-symbol-prologue") }
-        if controlPortOpen() { return (.frida, "ipc") }
-        if let path = compromiseArtefact() { return (.jailbreak, path) }
-        if symlinkedSystemPath() { return (.jailbreak, "symlink") }
-        if sandboxEscaped() { return (.jailbreak, "sandbox") }
+        if let key = injectedEnvironmentKey() { weak = weak ?? (.hook, "environment=\(key)") }
+        if let image = injectedImage() { weak = weak ?? (.hook, "image=\(image)") }
+        if isTraced() { weak = weak ?? (.debugger, "traced") }
+        if reparented() { weak = weak ?? (.debugger, "ppid") }
+        if controlPortOpen() { weak = weak ?? (.frida, "ipc") }
+        if let path = compromiseArtefact() { weak = weak ?? (.jailbreak, path) }
+        if symlinkedSystemPath() { weak = weak ?? (.jailbreak, "symlink") }
+        if sandboxEscaped() { weak = weak ?? (.jailbreak, "sandbox") }
         if cryptStripped() { return (.tamper, "crypt") }
-        return nil
+        return weak
         #endif
     }
 
@@ -123,9 +129,13 @@ enum IntegrityGuard {
 
     /// Denies future debugger attachment. The reactive sysctl check below remains authoritative for an already
     /// attached debugger; a failure to resolve ptrace is caught by the critical-symbol provenance check.
-    private static func armAntiDebug() {
-        disable_attach()
-    }
+    private static let antiDebugInitialized: Bool = {
+        // Swift static-let initialization is process-wide and synchronized. The C shim is resolved once instead of
+        // performing dlopen/dlsym on every foreground sync or write gate.
+        disable_attach() != 0
+    }()
+
+    private static func armAntiDebug() { _ = antiDebugInitialized }
 
     private struct LoadedImage: Hashable {
         let path: String
@@ -142,17 +152,37 @@ enum IntegrityGuard {
     private struct Provenance { let result: ImageTrust; let backingPath: String }
     private static var systemProvenanceCache: [String: Provenance] = [:]
 
+    private struct ImageSnapshot {
+        let publicImages: Set<LoadedImage>
+        let callbackImages: Set<LoadedImage>
+        let kernelHeaders: Set<UInt>?
+    }
+
+    private static let imageWatcherRegistration: Void = {
+        #if canImport(MachO)
+        _dyld_register_func_for_add_image(obdeepImageAdded)
+        #endif
+        // Do not mark the watcher installed until dyld registration has returned. Callback storage is independently
+        // protected by imageLock, so callbacks fired during registration are safe as well.
+        imageLock.lock()
+        imageWatcherInstalled = true
+        imageLock.unlock()
+    }()
+
     /// Registers before the first comparison. dyld invokes this callback for images that were already loaded,
     /// then for every later dlopen/add-image event. The callback set is deliberately independent from the public
     /// enumeration used below, so a hook that filters `_dyld_get_image_name` cannot hide both views.
     private static func installImageWatcher() {
+        _ = imageWatcherRegistration
+    }
+
+    private static func imageSnapshot() -> ImageSnapshot {
+        installImageWatcher()
+        let callback: Set<LoadedImage>
         imageLock.lock()
-        if imageWatcherInstalled { imageLock.unlock(); return }
-        imageWatcherInstalled = true
+        callback = callbackImages
         imageLock.unlock()
-        #if canImport(MachO)
-        _dyld_register_func_for_add_image(obdeepImageAdded)
-        #endif
+        return ImageSnapshot(publicImages: publicImages(), callbackImages: callback, kernelHeaders: kernelImageHeaders())
     }
 
     static func recordAddedImage(_ header: UnsafePointer<mach_header>?) {
@@ -250,19 +280,22 @@ enum IntegrityGuard {
         return result
     }
 
-    /// Strong signal: an image outside the app bundle and Apple system locations, or disagreement between the
-    /// dyld public enumeration and the add-image callback registry.
+    /// Image provenance is evaluated in this order: confirmed foreign, then unknown, then trusted. An unknown system
+    /// backing must never make us return before a later foreign image is examined.
     private static func foreignImage() -> (threat: Threat, detail: String)? {
-        installImageWatcher()
-        let api = publicImages()
-        imageLock.lock(); let callback = callbackImages; imageLock.unlock()
+        let snapshot = imageSnapshot()
+        let api = snapshot.publicImages
+        let callback = snapshot.callbackImages
+        guard !api.isEmpty else {
+            return (.systemProvenanceUnknown, "dyld_path=image-list·vm_backing_path=unavailable·provenance=unknown·source=dyld")
+        }
         let apiKeys = Set(api.map { $0.path + "#" + String($0.header) })
         let callbackKeys = Set(callback.map { $0.path + "#" + String($0.header) })
         if apiKeys != callbackKeys {
             let missing = callback.first { !apiKeys.contains($0.path + "#" + String($0.header)) }
             return (.foreignImage, "source-disagreement:" + (missing?.path ?? "dyld-image-list"))
         }
-        guard let kernelHeaders = kernelImageHeaders() else {
+        guard let kernelHeaders = snapshot.kernelHeaders else {
             return (.systemProvenanceUnknown, "dyld_path=image-list·vm_backing_path=unavailable·provenance=unknown·source=task_info")
         }
         if Set(api.map(\.header)) != kernelHeaders {
@@ -283,21 +316,98 @@ enum IntegrityGuard {
         return nil
     }
 
-    /// Independent minimal gate used at the physical write call-site as well as by scan(). It intentionally does
-    /// not call scan(), so replacing scan() with a stub does not remove this last foreign-image check.
-    static func independentWriteGate() -> (threat: Threat, detail: String)? {
-        #if targetEnvironment(simulator)
-        return nil
-        #else
-        installImageWatcher()
-        let images = publicImages()
-        for image in images {
-            let trust = systemImageTrust(image.path, header: image.header)
-            if trust.result == .foreign { return (.foreignImage, "dyld_path=\(image.path)·vm_backing_path=\(trust.backingPath.isEmpty ? "unavailable" : trust.backingPath)·provenance=foreign") }
+    enum WriteGateDecision {
+        case allow
+        case blockWriteWeak(threat: Threat, detail: String)
+        case blockWriteStrong(threat: Threat, detail: String)
+
+        var blocksWrite: Bool {
+            if case .allow = self { return false }
+            return true
         }
-        return executableMemoryThreat()
+
+        var report: (threat: Threat, detail: String)? {
+            switch self {
+            case .allow: return nil
+            case let .blockWriteWeak(threat, detail), let .blockWriteStrong(threat, detail):
+                return (threat, detail)
+            }
+        }
+    }
+
+    /// Low-latency gate used immediately before a physical ECU write. This is intentionally independent from the
+    /// full scan: replacing scan() with a stub must not remove the final write boundary. Unknown verification blocks
+    /// this write only; its Threat remains weak and cannot create server strikes or a device ban.
+    static func quickWriteGate() -> WriteGateDecision {
+        #if targetEnvironment(simulator)
+        return .allow
+        #else
+        armAntiDebug()
+        if !antiDebugInitialized {
+            return .blockWriteWeak(threat: .debugger, detail: "anti-debug-api-unavailable")
+        }
+        let snapshot = imageSnapshot()
+        guard !snapshot.publicImages.isEmpty else {
+            return .blockWriteWeak(threat: .systemProvenanceUnknown,
+                                   detail: "dyld_path=image-list·vm_backing_path=unavailable·provenance=unknown·source=dyld-empty")
+        }
+        guard let kernelHeaders = snapshot.kernelHeaders else {
+            return .blockWriteWeak(threat: .systemProvenanceUnknown,
+                                   detail: "dyld_path=image-list·vm_backing_path=unavailable·provenance=unknown·source=task_info")
+        }
+        if Set(snapshot.publicImages.map(\.header)) != kernelHeaders {
+            return .blockWriteStrong(threat: .foreignImage, detail: "source-disagreement:task-dyld-info")
+        }
+        let callbackKeys = Set(snapshot.callbackImages.map { $0.path + "#" + String($0.header) })
+        let publicKeys = Set(snapshot.publicImages.map { $0.path + "#" + String($0.header) })
+        if callbackKeys != publicKeys {
+            return .blockWriteStrong(threat: .foreignImage, detail: "source-disagreement:add-image")
+        }
+        if let env = injectedEnvironmentKey() {
+            return .blockWriteWeak(threat: .hook, detail: "environment=\(env)")
+        }
+        let traced = isTraced()
+        let abnormalParent = reparented()
+        if traced || abnormalParent {
+            return .blockWriteWeak(threat: .debugger, detail: traced ? "traced" : "ppid")
+        }
+        if let image = injectedImage() {
+            return .blockWriteWeak(threat: .hook, detail: "image=\(image)")
+        }
+        var unknown: (path: String, backing: String, header: UInt)?
+        for image in snapshot.publicImages {
+            let trust = systemImageTrust(image.path, header: image.header)
+            if trust.result == .foreign {
+                return .blockWriteStrong(threat: .foreignImage,
+                                         detail: "dyld_path=\(image.path)·vm_backing_path=\(trust.backingPath.isEmpty ? "unavailable" : trust.backingPath)·provenance=foreign·header=\(image.header)")
+            }
+            if trust.result == .unknown, unknown == nil {
+                unknown = (image.path, trust.backingPath, image.header)
+            }
+        }
+        if let unknown {
+            return .blockWriteWeak(threat: .systemProvenanceUnknown,
+                                   detail: "dyld_path=\(unknown.path)·vm_backing_path=\(unknown.backing.isEmpty ? "unavailable" : unknown.backing)·provenance=unknown·header=\(unknown.header)")
+        }
+        if let memory = executableMemoryThreat() {
+            return .blockWriteStrong(threat: memory.threat, detail: memory.detail)
+        }
+        if let hook = objcImpHook() {
+            return .blockWriteStrong(threat: .objcImpHook, detail: hook)
+        }
+        if let symbol = reboundSymbol() {
+            return .blockWriteStrong(threat: .symbolRebind, detail: symbol)
+        }
+        if inlineHooked() {
+            return .blockWriteStrong(threat: .inlinePatch, detail: "critical-symbol-prologue")
+        }
+        return .allow
         #endif
     }
+
+    /// Kept for existing callers; the decision model prevents weak write failures from being mistaken for a
+    /// server-level hard block.
+    static func independentWriteGate() -> WriteGateDecision { quickWriteGate() }
 
     /// W^X and anonymous executable memory are hard signals. The app does not use JavaScriptCore/WebKit JIT, so there
     /// is no anonymous-executable allowlist here. File-backed executable regions are accepted and still pass through
@@ -394,13 +504,25 @@ enum IntegrityGuard {
         var count: UInt32 = 0
         guard let classes = objc_copyClassList(&count) else { return nil }
         defer { free(UnsafeMutableRawPointer(classes)) }
-        let main = Bundle.main.executablePath ?? ""
+        // Take one immutable image snapshot for the whole method walk. Calling publicImages() inside every method
+        // made this O(classes × methods × images), and also allowed a moving dyld view during one scan.
+        let snapshot = imageSnapshot()
+        let headerByPath = Dictionary(uniqueKeysWithValues: snapshot.publicImages.map {
+            ($0.path.replacingOccurrences(of: "\\", with: "/"), $0.header)
+        })
+        let ownedPrefix = Bundle.main.bundlePath.replacingOccurrences(of: "\\", with: "/") + "/"
+        let ownedImages = Set(snapshot.publicImages.filter { image in
+            let path = image.path.replacingOccurrences(of: "\\", with: "/")
+            return path == (Bundle.main.executablePath ?? "") || path.hasPrefix(ownedPrefix)
+        }.map { $0.path.replacingOccurrences(of: "\\", with: "/") })
         for index in 0..<Int(count) {
             let cls = classes[index]
-            guard let classImage = class_getImageName(cls), String(cString: classImage) == main else { continue }
+            guard let classImage = class_getImageName(cls) else { continue }
+            let classImagePath = String(cString: classImage).replacingOccurrences(of: "\\", with: "/")
+            guard ownedImages.contains(classImagePath) else { continue }
             var methodCount: UInt32 = 0
             guard let methods = class_copyMethodList(cls, &methodCount) else { continue }
-            defer { free(methods) }
+            defer { free(UnsafeMutableRawPointer(methods)) }
             for methodIndex in 0..<Int(methodCount) {
                 let method = methods[methodIndex]
                 let imp = method_getImplementation(method)
@@ -408,31 +530,30 @@ enum IntegrityGuard {
                 guard dladdr(UnsafeRawPointer(imp), &info) != 0, let actual = info.dli_fname else {
                     return String(cString: class_getName(cls)) + ":anonymous-imp"
                 }
-                let actualPath = String(cString: actual)
-                let actualHeader = publicImages().first(where: { $0.path == actualPath })?.header
+                let actualPath = String(cString: actual).replacingOccurrences(of: "\\", with: "/")
+                let actualHeader = headerByPath[actualPath]
                 let actualTrust = actualHeader.map { systemImageTrust(actualPath, header: $0).result }
-                if actualTrust == .foreign || (actualTrust == nil && !trustedImagePath(actualPath)) {
+                let isOwned = ownedImages.contains(actualPath)
+                let isConfirmedForeign = !isOwned && actualTrust == .foreign
+                let isUntrustedWithoutProvenance = !isOwned && actualHeader == nil && !trustedImagePath(actualPath)
+                if isConfirmedForeign || isUntrustedWithoutProvenance {
                     let selector = NSStringFromSelector(method_getName(method))
                     return String(cString: class_getName(cls)) + ":" + selector + " -> " + actualPath
                 }
+                // A system path with unavailable backing provenance is not automatically foreign. The image-list and
+                // write-gate checks still fail closed for a physical write, while full scan reports it as weak.
                 let selector = NSStringFromSelector(method_getName(method))
                 let className = String(cString: class_getName(cls))
-                let critical = selector.localizedCaseInsensitiveContains("prepare")
-                    || selector.localizedCaseInsensitiveContains("coding")
-                    || selector.localizedCaseInsensitiveContains("restore")
-                    || selector.localizedCaseInsensitiveContains("verify")
-                    || className.localizedCaseInsensitiveContains("secure")
-                    || className.localizedCaseInsensitiveContains("coding")
-                if critical {
-                    let key = className + ":" + selector
-                    let current = UInt(bitPattern: imp)
-                    imageLock.lock()
-                    let previous = impBaseline[key]
-                    if previous == nil { impBaseline[key] = current }
-                    imageLock.unlock()
-                    if let previous, previous != current {
-                        return key + ":baseline-changed"
-                    }
+                // These are the actual ObjC runtime methods exported by the app's NSObject subclasses. We baseline
+                // every owned method instead of guessing selectors from substrings that may not exist in this build.
+                let key = className + ":" + selector
+                let current = UInt(bitPattern: imp)
+                imageLock.lock()
+                let previous = impBaseline[key]
+                if previous == nil { impBaseline[key] = current }
+                imageLock.unlock()
+                if let previous, previous != current {
+                    return key + ":baseline-changed:" + actualPath
                 }
             }
         }
@@ -442,13 +563,21 @@ enum IntegrityGuard {
 
     private static func reboundSymbol() -> String? {
         #if canImport(Darwin)
-        let handle = UnsafeMutableRawPointer(bitPattern: -2)
-        for symbol in ["open", "stat", "ptrace", "sysctl", "dlopen", "dlsym"] {
+        let handle = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        let snapshot = imageSnapshot()
+        for symbol in ["stat", "lstat", "sysctl", "getenv", "connect", "dlsym"] {
             guard let address = dlsym(handle, symbol) else { continue }
             var info = Dl_info()
             guard dladdr(address, &info) != 0, let raw = info.dli_fname else { return symbol + ":anonymous" }
-            let path = String(cString: raw)
-            if !path.hasPrefix("/System/Library/") && !path.hasPrefix("/usr/lib/") {
+            let path = String(cString: raw).replacingOccurrences(of: "\\", with: "/")
+            let header = snapshot.publicImages.first(where: { $0.path.replacingOccurrences(of: "\\", with: "/") == path })?.header
+            guard let header else {
+                // A system symbol whose image cannot be mapped is verification-unknown, not confirmed rebinding.
+                if !trustedImagePath(path) { return symbol + " -> " + path }
+                continue
+            }
+            let trust = systemImageTrust(path, header: header)
+            if trust.result == .foreign {
                 return symbol + " -> " + path
             }
         }
@@ -542,12 +671,24 @@ enum IntegrityGuard {
         #endif
     }
 
-    /// A dylib forced in through DYLD_INSERT_LIBRARIES — the usual way a tweak loads itself into the process.
-    private static func injectedEnv() -> Bool {
+    /// Returns an observed DYLD override. All values are kept as a weak client signal; the write gate blocks the
+    /// physical operation, but a variable alone does not become a permanent server ban.
+    private static func injectedEnvironmentKey() -> String? {
         #if canImport(Darwin)
-        return getenv(dx(envInsert)) != nil
+        let keys: [[UInt8]] = [
+            envInsert,
+            [30,3,22,30,5,28,21,8,25,31,5,28,22,27,14,5,20,27,23,31,9,10,27,25,31],
+            [30,3,22,30,5,19,23,27,29,31,5,9,15,28,28,19,2],
+            [30,3,22,30,5,27,23,28,19,5,28,27,17,31,5,18,27,9,18,31,9],
+            [30,3,22,30,5,9,18,27,8,31,30,5,8,31,29,19,21,20],
+            [30,3,22,30,5,12,31,8,9,19,21,20,31,30,5,22,19,24,8,27,8,3,5,10,27,14,18],
+        ]
+        for bytes in keys {
+            let key = dx(bytes)
+            if getenv(key) != nil { return key }
+        }
         #else
-        return false
+        return nil
         #endif
     }
 

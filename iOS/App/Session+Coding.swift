@@ -212,8 +212,14 @@ extension Session {
     func codingWrite(module: CodingModule, command: String, did: String, login: UInt32? = nil,
                      profile: CodingWriteProfile? = nil) async throws -> [UInt8] {
         try await codingSession(module: module) {
-            if !self.emulated, (IntegrityGuard.scan()?.threat.hardBlock ?? false) || (IntegrityGuard.independentWriteGate()?.threat.hardBlock ?? false) {
-                throw CodingAccessError.integrityBlocked
+            if !self.emulated {
+                let gate = IntegrityGuard.quickWriteGate()
+                if let report = gate.report {
+                    Task { _ = await self.codingAccount.reportIntegrity(kind: report.threat.rawValue, detail: report.detail) }
+                }
+                if (IntegrityGuard.scan()?.threat.hardBlock ?? false) || gate.blocksWrite {
+                    throw CodingAccessError.integrityBlocked
+                }
             }
             if let profile {
                 return try await self.codingWriteProfiled(command: command, did: did, login: login, profile: profile)
@@ -432,8 +438,14 @@ extension Session {
     func codingWriteTest(module: CodingModule, command: String, did: String, login: UInt32? = nil,
                          mode: CodingWriteTestMode) async throws -> [UInt8] {
         try await codingSession(module: module) {
-            if !self.emulated, (IntegrityGuard.scan()?.threat.hardBlock ?? false) || (IntegrityGuard.independentWriteGate()?.threat.hardBlock ?? false) {
-                throw CodingAccessError.integrityBlocked
+            if !self.emulated {
+                let gate = IntegrityGuard.quickWriteGate()
+                if let report = gate.report {
+                    Task { _ = await self.codingAccount.reportIntegrity(kind: report.threat.rawValue, detail: report.detail) }
+                }
+                if (IntegrityGuard.scan()?.threat.hardBlock ?? false) || gate.blocksWrite {
+                    throw CodingAccessError.integrityBlocked
+                }
             }
             self.adapter.note("TEST YAZMA MODU: \(mode.logName)")
             _ = try? await self.adapter.command("10 01", seconds: 3)

@@ -4,7 +4,9 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-void disable_attach(void);
+// Returns non-zero when the ptrace entry point could be resolved. This is an
+// initialization result only; an unavailable API is not itself a compromise.
+int disable_attach(void);
 
 // Small C boundary for APIs that are not imported consistently by Swift on iOS.
 int obdeep_vm_region_recurse(uint64_t *address,

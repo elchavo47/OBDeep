@@ -697,9 +697,16 @@ final class CodingAccount: ObservableObject {
     private struct ResultMsg: Encodable { let operation: String; let observed: String?; let result: String }
 
     private func enforceIntegrityBeforeCoding() throws {
-        guard let threat = IntegrityGuard.scan() else { return }
-        Task { _ = await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail) }
-        if threat.threat.hardBlock { throw ClientError.integrityBlocked }
+        if let threat = IntegrityGuard.scan() {
+            Task { _ = await reportIntegrity(kind: threat.threat.rawValue, detail: threat.detail) }
+            if threat.threat.hardBlock { throw ClientError.integrityBlocked }
+        }
+        let gate = IntegrityGuard.quickWriteGate()
+        if let report = gate.report {
+            // Verification-unavailable findings are weak telemetry, but a physical ECU write still fails closed.
+            Task { _ = await reportIntegrity(kind: report.threat.rawValue, detail: report.detail) }
+        }
+        if gate.blocksWrite { throw ClientError.integrityBlocked }
     }
 
     func prepareWrite(module: Int, feature: String, value: String, current: String, vin: String, speed: Int, rpm: Int, millivolts: Int, part: String? = nil, dataset: String? = nil, did: String? = nil) async throws -> WritePlan {

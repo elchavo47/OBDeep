@@ -409,13 +409,24 @@ struct AuthCard: View {
     /// Artwork header: the phone, adapter and car picture with the sign-in / sign-up title over its dark side.
     private var banner: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: mode == .login ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
-                .font(.system(size: 22, weight: .semibold))
-                .frame(width: 46, height: 46)
-                .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.shield.fill")
+                    .font(.caption.weight(.bold))
+                Text("OBDeep hesabı")
+                    .font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(.white.opacity(0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
+            .accessibilityHidden(true)
             Spacer(minLength: 8)
-            Text(LocalizedStringKey(mode == .login ? "Hesabına giriş yap" : "Hesap oluştur")).font(.title2.weight(.bold))
+            HStack(spacing: 10) {
+                Image(systemName: mode == .login ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+                Text(LocalizedStringKey(mode == .login ? "Hesabına giriş yap" : "Hesap oluştur"))
+                    .font(.title2.weight(.bold))
+            }
             Text(LocalizedStringKey(mode == .login ? "Kodlama için hesabınla devam et." : "Birkaç saniyede ücretsiz hesabını aç."))
                 .font(.subheadline).opacity(0.85)
                 .frame(maxWidth: 230, alignment: .leading)
@@ -423,7 +434,10 @@ struct AuthCard: View {
         .foregroundStyle(.white)
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
-        .background { HeroArtwork(name: "AuthHero", anchor: .center, shade: 0.82) }
+        .background {
+            HeroArtwork(name: "AuthHero", anchor: .center, shade: 0.78)
+                .overlay(LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.62)], startPoint: .top, endPoint: .bottom))
+        }
         .clipped()
     }
 
@@ -551,7 +565,8 @@ struct AuthCard: View {
             }
         }
         .padding(4)
-        .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(theme.border.opacity(0.7), lineWidth: 0.7))
     }
 
     private func field<Content: View>(_ theme: Palette, symbol: String, @ViewBuilder content: () -> Content) -> some View {
@@ -561,6 +576,7 @@ struct AuthCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 13)
         .background(theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.border.opacity(0.65), lineWidth: 0.7))
     }
 
     private func rule(_ text: LocalizedStringKey, ok: Bool, _ theme: Palette) -> some View {

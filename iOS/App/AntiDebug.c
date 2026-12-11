@@ -13,12 +13,17 @@
 
 typedef int (*obdeep_ptrace_fn)(int, pid_t, caddr_t, int);
 
-void disable_attach(void) {
+int disable_attach(void) {
     void *handle = dlopen(NULL, RTLD_GLOBAL | RTLD_NOW);
-    if (handle == NULL) return;
+    if (handle == NULL) return 0;
     obdeep_ptrace_fn ptrace_fn = (obdeep_ptrace_fn)dlsym(handle, "ptrace");
-    if (ptrace_fn != NULL) ptrace_fn(PT_DENY_ATTACH, 0, NULL, 0);
+    if (ptrace_fn == NULL) {
+        dlclose(handle);
+        return 0;
+    }
+    ptrace_fn(PT_DENY_ATTACH, 0, NULL, 0);
     dlclose(handle);
+    return 1;
 }
 
 int obdeep_vm_region_recurse(uint64_t *address,

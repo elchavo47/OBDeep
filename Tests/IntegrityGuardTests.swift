@@ -22,5 +22,22 @@ final class IntegrityGuardTests: XCTestCase {
         XCTAssertFalse(IntegrityGuard.Threat.systemProvenanceUnknown.hardBlock)
         XCTAssertTrue(IntegrityGuard.Threat.foreignImage.hardBlock)
     }
+
+    func testWriteFailureDoesNotChangeWeakServerSeverity() {
+        let decision = IntegrityGuard.WriteGateDecision.blockWriteWeak(
+            threat: .systemProvenanceUnknown,
+            detail: "provenance=unknown")
+        XCTAssertTrue(decision.blocksWrite)
+        XCTAssertEqual(decision.report?.threat, .systemProvenanceUnknown)
+        XCTAssertFalse(decision.report?.threat.hardBlock ?? true)
+    }
+
+    func testConfirmedCompromiseRemainsStrongAtWriteGate() {
+        let decision = IntegrityGuard.WriteGateDecision.blockWriteStrong(
+            threat: .foreignImage,
+            detail: "provenance=foreign")
+        XCTAssertTrue(decision.blocksWrite)
+        XCTAssertTrue(decision.report?.threat.hardBlock ?? false)
+    }
 }
 #endif
