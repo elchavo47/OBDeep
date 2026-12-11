@@ -17,5 +17,10 @@ final class IntegrityGuardTests: XCTestCase {
         XCTAssertFalse(IntegrityGuard.trustedImagePath("/tmp/random.dylib"))
         XCTAssertFalse(IntegrityGuard.trustedImagePath("/private/preboot/Cryptexes/Other/random.dylib"))
     }
+
+    func testUnknownSystemProvenanceIsWeak() {
+        XCTAssertFalse(IntegrityGuard.Threat.systemProvenanceUnknown.hardBlock)
+        XCTAssertTrue(IntegrityGuard.Threat.foreignImage.hardBlock)
+    }
 }
 #endif
