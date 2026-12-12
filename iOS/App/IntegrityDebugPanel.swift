@@ -146,7 +146,9 @@ struct IntegrityDebugPanel: View {
                 Text("Bu snapshot’ta writable veya backing path’siz executable region bulunmadı.")
                     .font(.caption).foregroundStyle(theme.muted)
             } else {
-                ForEach(snapshot.suspiciousRegions) { regionRow($0, highlighted: true) }
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(snapshot.suspiciousRegions) { regionRow($0, highlighted: true) }
+                }
             }
         }
         .panel(18)
@@ -157,7 +159,9 @@ struct IntegrityDebugPanel: View {
             sectionTitle("Tüm executable region’lar", color: theme.accent)
             Text("ADDRESS | SIZE | R/W/X | PATH | DYLD IMAGE | TRUST | REASON")
                 .font(.caption2.monospaced()).foregroundStyle(theme.muted)
-            ForEach(snapshot.regions) { regionRow($0, highlighted: false) }
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(snapshot.regions) { regionRow($0, highlighted: false) }
+            }
         }
         .panel(18)
     }

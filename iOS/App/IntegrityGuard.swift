@@ -52,7 +52,10 @@ enum IntegrityGuard {
             if image.threat.hardBlock { return image }
             weak = image
         }
-        if let executable = executableMemoryThreat() { return executable }
+        // An unresolved r-x/max-r-x Apple/runtime region is not an integrity event. It remains a write-gate
+        // concern only when the caller explicitly performs the physical-write verification; normal scans must not
+        // report every shared-cache page as system_provenance_unknown.
+        if let executable = executableMemoryThreat(), executable.threat.hardBlock { return executable }
         if let text = textFingerprintThreat() { return text }
         if let hook = objcImpHook() { return (.objcImpHook, hook) }
         if let symbol = reboundSymbol() { return (.symbolRebind, symbol) }
@@ -621,7 +624,9 @@ enum IntegrityGuard {
                 continue
             }
             guard (protection & 4) != 0 else {
-                address += size
+                let nextAddress = address.addingReportingOverflow(size)
+                guard !nextAddress.overflow else { break }
+                address = nextAddress.partialValue
                 continue
             }
 
@@ -662,10 +667,14 @@ enum IntegrityGuard {
                 // classifyExecutableRegion currently returns only the three region-policy threats above.
                 break
             }
-            address += size
+            let nextAddress = address.addingReportingOverflow(size)
+            guard !nextAddress.overflow else { break }
+            address = nextAddress.partialValue
         }
         if !visited { return (.systemProvenanceUnknown, "vm-map-unavailable·provenance=unknown") }
-        if let unknownDetail { return (.systemProvenanceUnknown, unknownDetail) }
+        // No strong evidence was found. In particular, executable && proc_regionfilename failed is common for
+        // Apple shared-cache/runtime pages and must not create a server telemetry event on every sync.
+        _ = unknownDetail
         #endif
         return nil
     }
@@ -1449,7 +1458,8 @@ extension IntegrityGuard {
         var address: UInt64 = 0
         var depth: UInt32 = 0
         var iterations = 0
-        while iterations < 200_000 {
+        // A corrupted/unsupported VM query must not spin forever or build an unbounded SwiftUI model.
+        while iterations < 8_192 {
             iterations += 1
             var size: UInt64 = 0
             var current: Int32 = 0
@@ -1495,7 +1505,12 @@ extension IntegrityGuard {
                 } else {
                     reason = "executable=true + file-backed path"
                 }
-                let samples = debugDLAddrSamples(start: address, size: size)
+                // dladdr is only needed for a suspicious/unresolved row. Avoid calling it for every normal shared
+                // cache page while the panel is opening; this also keeps the diagnostic path away from arbitrary
+                // pointer probes on thousands of ordinary executable mappings.
+                let samples: [DebugDLAddr] = (current & 2 != 0 || provenance.trust == "foreign" || matched == nil)
+                    ? debugDLAddrSamples(start: address, size: size)
+                    : []
                 regions.append(DebugRegion(
                     id: address,
                     start: address,
@@ -1541,8 +1556,15 @@ extension IntegrityGuard {
 
     private static func debugDLAddrSamples(start: UInt64, size: UInt64) -> [DebugDLAddr] {
         var addresses = [start]
-        if size > 1 { addresses.append(start + min(size - 1, 0x1000)) }
-        if size > 0x2000 { addresses.append(start + min(size - 1, size / 2)) }
+        if size > 1 {
+            let offset = min(size - 1, 0x1000)
+            let sample = start.addingReportingOverflow(offset)
+            if !sample.overflow { addresses.append(sample.partialValue) }
+        }
+        if size > 0x2000 {
+            let sample = start.addingReportingOverflow(min(size - 1, size / 2))
+            if !sample.overflow { addresses.append(sample.partialValue) }
+        }
         return Array(Set(addresses)).sorted().map { debugDLAddr($0) }
     }
 
