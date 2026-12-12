@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3.66"
-    CURRENT_PROJECT_VERSION: "82"
+    MARKETING_VERSION: "1.3.67"
+    CURRENT_PROJECT_VERSION: "83"
 targets:
   OBDeep:
     type: application
@@ -22,11 +22,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: iOS/App/OBDeep-Bridging-Header.h
-    postBuildScripts:
-      - name: Generate IntegrityManifest
-        basedOnDependencyAnalysis: false
-        script: |
-          python3 "${SRCROOT}/scripts/build_integrity_manifest.py"
     info:
       path: iOS/Info.plist
       properties:

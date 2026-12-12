@@ -55,9 +55,6 @@ struct CodingScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Kodlama").font(.largeTitle.bold()).tracking(-1)
-#if DEBUG
-            IntegrityDebugLauncher()
-#endif
             content
         }
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.88), value: screenState)
