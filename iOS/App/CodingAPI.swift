@@ -88,6 +88,54 @@ private struct Tokens: Codable {
 
 private struct ServerError: Decodable { let error: String; let message: String? }
 
+/// Redacted information about the last server exchange. It deliberately never stores bearer tokens, request bodies,
+/// or encrypted coding payloads. The temporary panel is useful in the shipped diagnostic IPA as well as Debug builds.
+struct ServerResponseDebug: Equatable {
+    let timestamp: Date
+    let method: String
+    let path: String
+    let statusCode: Int?
+    let responseBytes: Int
+    let stage: String?
+    let outcome: String
+    let detail: String
+    let responsePreview: String?
+}
+
+private enum CodingDebugStore {
+    private static let lock = NSLock()
+    private static var value: ServerResponseDebug?
+
+    static func record(method: String, path: String, statusCode: Int?, responseBytes: Int, stage: String? = nil,
+                       outcome: String, detail: String = "", responsePreview: String? = nil) {
+        let item = ServerResponseDebug(timestamp: Date(), method: method, path: path, statusCode: statusCode,
+                                       responseBytes: responseBytes, stage: stage, outcome: outcome,
+                                       detail: String(detail.prefix(500)),
+                                       responsePreview: responsePreview.map { String($0.prefix(1200)) })
+        lock.lock(); value = item; lock.unlock()
+    }
+
+    static func annotate(stage: String, outcome: String, detail: String) {
+        lock.lock()
+        if let old = value {
+            value = ServerResponseDebug(timestamp: old.timestamp, method: old.method, path: old.path,
+                                        statusCode: old.statusCode, responseBytes: old.responseBytes, stage: stage,
+                                        outcome: outcome, detail: String(detail.prefix(500)),
+                                        responsePreview: old.responsePreview)
+        } else {
+            value = ServerResponseDebug(timestamp: Date(), method: "", path: "", statusCode: nil, responseBytes: 0,
+                                        stage: stage, outcome: outcome, detail: String(detail.prefix(500)),
+                                        responsePreview: nil)
+        }
+        lock.unlock()
+    }
+
+    static func snapshot() -> ServerResponseDebug? {
+        lock.lock(); defer { lock.unlock() }
+        return value
+    }
+}
+
 private final class TLSDelegate: NSObject, URLSessionTaskDelegate {
     let host: String
     let pins: Set<Data>
@@ -188,12 +236,28 @@ struct CodingAPI {
         let data: Data
         let response: URLResponse
         do { (data, response) = try await session.data(for: request) }
-        catch { throw ClientError.offline }
-        guard let http = response as? HTTPURLResponse, data.count <= 4_000_000 else { throw ClientError.response }
+        catch {
+            CodingDebugStore.record(method: method, path: path, statusCode: nil, responseBytes: 0,
+                                    outcome: "network_error", detail: String(describing: error))
+            throw ClientError.offline
+        }
+        guard let http = response as? HTTPURLResponse else {
+            CodingDebugStore.record(method: method, path: path, statusCode: nil, responseBytes: data.count,
+                                    outcome: "invalid_http_response")
+            throw ClientError.response
+        }
+        guard data.count <= 4_000_000 else {
+            CodingDebugStore.record(method: method, path: path, statusCode: http.statusCode, responseBytes: data.count,
+                                    outcome: "response_too_large")
+            throw ClientError.response
+        }
         guard http.statusCode == 200 else {
             let reply = try? JSONDecoder().decode(ServerError.self, from: data)
             let errorCode = reply?.error.lowercased() ?? ""
             let serverMessage = reply?.message?.lowercased() ?? ""
+            CodingDebugStore.record(method: method, path: path, statusCode: http.statusCode, responseBytes: data.count,
+                                    outcome: "http_error", detail: reply?.error ?? "unrecognised_server_error",
+                                    responsePreview: Self.safeErrorPreview(data))
             let refreshReuseCodes: Set<String> = ["refresh_reuse", "refresh_token_reused", "refresh_reused", "token_reuse"]
             if http.statusCode == 401,
                refreshReuseCodes.contains(errorCode) || serverMessage.contains("ikinci kez kullan") ||
@@ -233,7 +297,27 @@ struct CodingAPI {
             default: throw ClientError.response
             }
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        CodingDebugStore.record(method: method, path: path, statusCode: http.statusCode, responseBytes: data.count,
+                                outcome: "http_ok")
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            CodingDebugStore.annotate(stage: "http", outcome: "json_decode_failed", detail: String(describing: error))
+            throw ClientError.response
+        }
+    }
+
+    private static func safeErrorPreview(_ data: Data) -> String? {
+        if var object = try? JSONSerialization.jsonObject(with: data), var dictionary = object as? [String: Any] {
+            for key in ["access_token", "refresh_token", "token", "password", "authorization"] {
+                dictionary.removeValue(forKey: key)
+            }
+            if let safe = try? JSONSerialization.data(withJSONObject: dictionary, options: [.sortedKeys]),
+               let text = String(data: safe, encoding: .utf8) {
+                return text
+            }
+        }
+        return String(data: data.prefix(1200), encoding: .utf8)
     }
 
     /// Public service state: maintenance with the panel's note, coding switch, registration switch.
@@ -245,16 +329,32 @@ struct CodingAPI {
 
     func codingEnvelope(token: String) async throws -> CodingEnvelope {
         let keys: CodingKeysResponse = try await request("api/v1/coding/keys", token: token)
-        return try CodingEnvelope(server: keys, knownSigningKey: Server.signingKey)
+        do {
+            return try CodingEnvelope(server: keys, knownSigningKey: Server.signingKey)
+        } catch {
+            CodingDebugStore.annotate(stage: "keys", outcome: "key_validation_failed", detail: String(describing: error))
+            throw ClientError.response
+        }
     }
 
     func codingRequest<Message: Encodable, Result: Decodable>(
         _ message: Message, stage: CodingOperationStage, crypto: CodingEnvelope, token: String, as type: Result.Type
     ) async throws -> Result {
         let outgoing = try crypto.request(message, stage: stage)
-        let incoming: CodingBox = try await request("api/v1/coding/" + stage.rawValue, method: "POST",
-                                                    body: outgoing.body, token: token)
-        return try crypto.response(incoming, stage: stage, stamp: outgoing.stamp, as: type)
+        let path = "api/v1/coding/" + stage.rawValue
+        let incoming: CodingBox
+        do {
+            incoming = try await request(path, method: "POST", body: outgoing.body, token: token)
+        } catch {
+            CodingDebugStore.annotate(stage: stage.rawValue, outcome: "http_request_failed", detail: String(describing: error))
+            throw error
+        }
+        do {
+            return try crypto.response(incoming, stage: stage, stamp: outgoing.stamp, as: type)
+        } catch {
+            CodingDebugStore.annotate(stage: stage.rawValue, outcome: "coding_response_verification_failed", detail: String(describing: error))
+            throw ClientError.response
+        }
     }
 
     fileprivate var storageKey: String { base.absoluteString }
@@ -400,12 +500,15 @@ final class CodingAccount: ObservableObject {
     @Published private(set) var support = ""
     @Published var notice: AccountNotice?
     @Published var error: String?
+    @Published private(set) var lastServerDebug: ServerResponseDebug?
 
     var premium: Bool { (premiumUntil ?? .distantPast) > Date() }
     var devicesUsed: Int { devices.count }
     private var api: CodingAPI? { try? CodingAPI() }
     private var lastSync: Date?
     private var syncing: Task<Void, Never>?
+
+    func refreshServerDebug() { lastServerDebug = CodingDebugStore.snapshot() }
 
     func load() {
         guard let api else { return }
@@ -430,6 +533,7 @@ final class CodingAccount: ObservableObject {
         await task.value
         syncing = nil
         lastSync = Date()
+        refreshServerDebug()
     }
 
     private func performSync() async {

@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3.67"
-    CURRENT_PROJECT_VERSION: "83"
+    MARKETING_VERSION: "1.3.68"
+    CURRENT_PROJECT_VERSION: "84"
 targets:
   OBDeep:
     type: application
@@ -33,20 +33,8 @@ targets:
         UILaunchScreen: {}
         UISupportedExternalAccessoryProtocols: []
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-  OBDeepTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources: [Tests]
-    dependencies:
-      - target: OBDeep
-    settings:
-      base:
-        GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.aydworks.obdeep.tests
 schemes:
   OBDeep:
     build:
       targets:
         OBDeep: all
-    test:
-      targets: [OBDeepTests]

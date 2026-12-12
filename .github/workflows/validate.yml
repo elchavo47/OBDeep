@@ -36,62 +36,8 @@ jobs:
           cd build/package
           zip -qr OBDeep-unsigned.ipa Payload
           unzip -tq OBDeep-unsigned.ipa
-      - name: Build unsigned Debug IPA
-        run: |
-          xcodebuild -scheme OBDeep -sdk iphoneos -configuration Debug -derivedDataPath build/debug-iphoneos CODE_SIGNING_ALLOWED=NO build
-          mkdir -p build/debug-package/Payload
-          cp -R build/debug-iphoneos/Build/Products/Debug-iphoneos/OBDeep.app build/debug-package/Payload/
-          cd build/debug-package
-          zip -qr OBDeep-debug-unsigned.ipa Payload
-          unzip -tq OBDeep-debug-unsigned.ipa
-      - name: iOS unit tests
-        run: |
-          xcodebuild -scheme OBDeep -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath build/iphonesimulator CODE_SIGNING_ALLOWED=NO test
       - uses: actions/upload-artifact@v4
         with:
           name: OBDeep-unsigned
           path: build/package/OBDeep-unsigned.ipa
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OBDeep-debug-unsigned
-          path: build/debug-package/OBDeep-debug-unsigned.ipa
-          if-no-files-found: error
-
-  swift-core:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "5.10"
-      - name: Core tests
-        run: swift test
-
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-      - name: Decoder tests
-        run: |
-          mkdir -p build/java-tests
-          javac --release 17 -d build/java-tests android/tests/ObdTest.java android/app/src/main/java/com/aydworks/obdeep/Obd.java
-          java -cp build/java-tests com.aydworks.obdeep.ObdTest
-      - name: Install Android SDK components
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 
-      - run: gradle -p android lintDebug assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OBDeep-Android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

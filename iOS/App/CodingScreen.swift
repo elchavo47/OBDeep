@@ -1,4 +1,8 @@
+import Foundation
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Coding tab. Server state (maintenance, coding switch, account rules) is re-checked when the tab opens, when the app
 /// returns to the foreground and on a timer while the tab is visible, so panel changes apply without a restart.
@@ -108,6 +112,9 @@ struct CodingScreen: View {
                     }
                 } else {
                     signInPrompt
+                }
+                if let debug = account.lastServerDebug {
+                    ServerResponseDebugPanel(debug: debug)
                 }
             }
             .transition(.opacity)
@@ -462,7 +469,10 @@ struct CodingScreen: View {
         if !force, loadedKey == key, !modules.isEmpty { return }
         loading = true
         problem = nil
-        defer { loading = false }
+        defer {
+            loading = false
+            account.refreshServerDebug()
+        }
         do {
             let list = try await account.modules(generation: generation)
             guard !Task.isCancelled else { return }
@@ -476,6 +486,84 @@ struct CodingScreen: View {
                 return
             }
             problem = error.localizedDescription
+        }
+    }
+}
+
+/// Temporary diagnostics for the coding tab. It shows redacted HTTP/crypto results without exposing tokens or
+/// encrypted coding payloads, so a 502/503 or signing-key mismatch can be identified on-device.
+private struct ServerResponseDebugPanel: View {
+    let debug: ServerResponseDebug
+    @Environment(\.colorScheme) private var scheme
+    @State private var copied = false
+    private var theme: Palette { Palette(night: scheme == .dark) }
+
+    private var statusText: String { debug.statusCode.map(String.init) ?? "yok" }
+
+    private var diagnosticText: String {
+        var lines = [
+            "OBDeep server response diagnostic",
+            "time=\(ISO8601DateFormatter().string(from: debug.timestamp))",
+            "method=\(debug.method)",
+            "path=\(debug.path)",
+            "status=\(statusText)",
+            "bytes=\(debug.responseBytes)",
+            "stage=\(debug.stage ?? "-")",
+            "outcome=\(debug.outcome)",
+            "detail=\(debug.detail)"
+        ]
+        if let preview = debug.responsePreview, !preview.isEmpty { lines.append("response=\(preview)") }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 10) {
+                IconTile(symbol: "ladybug.fill", color: theme.amber, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sunucu yanıtı debug").font(.headline)
+                    Text("Geçici tanı ekranı").font(.caption).foregroundStyle(theme.muted)
+                }
+                Spacer(minLength: 6)
+                Button {
+                    #if canImport(UIKit)
+                    UIPasteboard.general.string = diagnosticText
+                    #endif
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
+                } label: {
+                    Label(copied ? "Kopyalandı" : "Kopyala", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+            }
+            debugRow("HTTP", statusText)
+            debugRow("İstek", "\(debug.method) \(debug.path)")
+            debugRow("Aşama", debug.stage ?? "-")
+            debugRow("Sonuç", debug.outcome)
+            debugRow("Yanıt", "\(debug.responseBytes) byte")
+            if !debug.detail.isEmpty {
+                Text(debug.detail).font(.caption).foregroundStyle(theme.muted).textSelection(.enabled)
+            }
+            if let preview = debug.responsePreview, !preview.isEmpty {
+                Text(preview)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(theme.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .panel(14)
+    }
+
+    private func debugRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(theme.muted).frame(width: 54, alignment: .leading)
+            Text(value).font(.caption.monospaced()).foregroundStyle(theme.text).textSelection(.enabled)
+            Spacer(minLength: 0)
         }
     }
 }

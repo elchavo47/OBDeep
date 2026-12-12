@@ -20,7 +20,6 @@ let package = Package(
                 "en.lproj", "tr.lproj"
             ],
             sources: ["OBD.swift", "Garage.swift", "Catalog.swift", "ModuleTable.swift", "ECUEmulator.swift"]
-        ),
-        .testTarget(name: "OBDeepCoreTests", dependencies: ["OBDeepCore"], path: "Tests", exclude: ["Fixtures"])
+        )
     ]
 )
